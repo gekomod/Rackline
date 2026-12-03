@@ -77,7 +77,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Border x:Name="B" Background="{DynamicResource Surface}" CornerRadius="6" Padding="6,1" IsHitTestVisible="False">
-                                            <TextBlock x:Name="T" Text="{Binding Text}" FontSize="11" Foreground="{Binding Foreground, TargetNullValue={DynamicResource Muted}}"/>
+                                            <TextBlock x:Name="T" Text="{Binding Text}" FontSize="11" Foreground="{Binding Foreground, TargetNullValue={StaticResource Muted}}"/>
                                         </Border>
                                         <DataTemplate.Triggers>
                                             <DataTrigger Binding="{Binding Fast}" Value="True">
