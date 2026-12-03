@@ -266,6 +266,18 @@ public sealed class PollingService : IDisposable
             catch (Lextm.SharpSnmpLib.Security.DecryptionException) { error = "SNMP v3: błąd odszyfrowania — sprawdź hasło i protokół szyfrowania (AES/DES)."; }
             catch (Exception ex) { error = "SNMP: " + ex.Message; }
         }
+        // Server management controller (iLO / iDRAC) with a login: Redfish adds power, PSU voltage, NICs and logs —
+        // and keeps the device readable when SNMP is not configured on the controller.
+        if (d.Access is "snmp" or "ping" && RedfishProbe.CanUse(d, cred))
+        {
+            var target = result?.Live ?? new DeviceLive { Time = DateTime.Now, SysName = d.Live?.SysName ?? "", UptimeSeconds = 0 };
+            await RedfishProbe.EnrichAsync(d, cred!, target, d.Live, tp => _ui.Invoke(() => { d.CertThumbprint = tp; }));
+            if (result == null && target.RedfishTime != null && target.RedfishError == null)
+            {
+                result = new DeviceProbe.Result(target, d.SysDescr ?? (target.HardwareModel is { } hm ? "Kontroler serwera · " + hm : "Kontroler serwera (Redfish)"));
+                if (error != null) error = null;   // SNMP failed, but the controller answers over Redfish
+            }
+        }
         if (result == null)
         {
             try
@@ -279,7 +291,7 @@ public sealed class PollingService : IDisposable
         if (result != null)
         {
             var l = result.Live;
-            _metrics.Add(d.Host, new MetricSample(new DateTimeOffset(l.Time).ToUnixTimeSeconds(), l.Cpu, l.Memory, l.Temperature, l.PoeUsedW, l.WanInBps, l.WanOutBps, true));
+            _metrics.Add(d.Host, new MetricSample(new DateTimeOffset(l.Time).ToUnixTimeSeconds(), l.Cpu, l.Memory, l.Temperature, l.PoeUsedW, l.WanInBps, l.WanOutBps, true, l.PowerW));
             try
             {
                 string Port(int ifIndex) => l.Interfaces.FirstOrDefault(i => i.Index == ifIndex)?.Name ?? (ifIndex > 0 ? "ifIndex " + ifIndex : "");

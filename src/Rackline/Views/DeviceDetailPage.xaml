@@ -35,7 +35,7 @@
                         <ItemsControl ItemsSource="{Binding DataContext.Interfaces, RelativeSource={RelativeSource AncestorType=UserControl}}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="18,9">
+                                    <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="18,9">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="110"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="110"/><ColumnDefinition Width="56"/>
@@ -44,10 +44,10 @@
                                             <TextBlock Text="{Binding Port}" FontFamily="{StaticResource FontMono}" FontSize="12" FontWeight="Medium" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" ToolTip="{Binding Port}"/>
                                             <TextBlock Grid.Column="1" Text="{Binding Description}" FontWeight="Medium" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                             <c:StatusPill Grid.Column="2" Kind="{Binding Status}" Text="{Binding State}"/>
-                                            <TextBlock Grid.Column="3" Text="{Binding Vlan}" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="4" Text="{Binding Speed}" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="5" Text="{Binding Traffic}" Foreground="{StaticResource Text3}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
-                                            <TextBlock Grid.Column="6" Text="{Binding Poe}" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding Vlan}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="4" Text="{Binding Speed}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="5" Text="{Binding Traffic}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                                            <TextBlock Grid.Column="6" Text="{Binding Poe}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
@@ -66,21 +66,21 @@
         </Grid.RowDefinitions>
 
         <StackPanel>
-            <TextBlock Foreground="{StaticResource Muted}">
-                <Hyperlink Command="{Binding BackCommand}" Foreground="{StaticResource Primary}" TextDecorations="None">Urządzenia</Hyperlink>
+            <TextBlock Foreground="{DynamicResource Muted}">
+                <Hyperlink Command="{Binding BackCommand}" Foreground="{DynamicResource Primary}" TextDecorations="None">Urządzenia</Hyperlink>
                 <Run Text="{Binding Breadcrumb, StringFormat='› {0}', Mode=OneWay}"/>
             </TextBlock>
             <Grid Margin="0,14,0,0">
                 <StackPanel Orientation="Horizontal">
-                    <Border Width="48" Height="48" CornerRadius="13" Background="{StaticResource PrimarySoft}">
-                        <c:Icon Data="{Binding TypeIcon}" Size="22" Foreground="{StaticResource Primary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Border Width="48" Height="48" CornerRadius="13" Background="{DynamicResource PrimarySoft}">
+                        <c:Icon Data="{Binding TypeIcon}" Size="22" Foreground="{DynamicResource Primary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{Binding Device.Host}" FontSize="24" FontWeight="Bold"/>
                             <c:StatusPill Kind="{Binding Device.Status}" Text="{Binding Device.StatusLabel}" Margin="10,0,0,0"/>
                         </StackPanel>
-                        <TextBlock Text="{Binding Headline}" Foreground="{StaticResource Muted}" Margin="0,3,0,0"/>
+                        <TextBlock Text="{Binding Headline}" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
                     </StackPanel>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -95,11 +95,11 @@
                     </Button>
                 </StackPanel>
             </Grid>
-            <Border Background="#fffaeb" BorderBrush="#fedf89" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,12,0,0"
+            <Border Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource WarnBorder}" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,12,0,0"
                     Visibility="{Binding InMaintenance, Converter={StaticResource BoolVis}}">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Style="{StaticResource BtnLink}" Content="Zmień" Command="{Binding MaintenanceCommand}" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding MaintenanceText}" Foreground="#b54708" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding MaintenanceText}" Foreground="{DynamicResource WarnText}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
                 </DockPanel>
             </Border>
             <ListBox Style="{StaticResource Tabs}" ItemsSource="{Binding Tabs}" SelectedItem="{Binding Tab}" Margin="0,14,0,0"/>
@@ -127,8 +127,8 @@
                             <Border Style="{StaticResource Card}" Padding="16,14" Margin="7,0">
                                 <StackPanel>
                                     <Grid>
-                                        <TextBlock Text="{Binding Label}" FontSize="12" FontWeight="Medium" Foreground="{StaticResource Muted}"/>
-                                        <TextBlock Text="{Binding Sub}" FontSize="11" Foreground="{StaticResource Subtle}" HorizontalAlignment="Right"/>
+                                        <TextBlock Text="{Binding Label}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource Muted}"/>
+                                        <TextBlock Text="{Binding Sub}" FontSize="11" Foreground="{DynamicResource Subtle}" HorizontalAlignment="Right"/>
                                     </Grid>
                                     <TextBlock Text="{Binding Value}" FontSize="24" FontWeight="Bold" Margin="0,6"/>
                                     <c:LineChart Series="{Binding Spark}" Stroke="#6366f1" StrokeThickness="1.75" Height="28"/>
@@ -149,7 +149,7 @@
                                             <Border Width="10" Height="10" CornerRadius="3" BorderThickness="1" VerticalAlignment="Center"
                                                     Background="{Binding State, Converter={StaticResource PortBrush}, ConverterParameter=bg}"
                                                     BorderBrush="{Binding State, Converter={StaticResource PortBrush}, ConverterParameter=bd}"/>
-                                            <TextBlock Text="{Binding Label}" FontSize="12" Foreground="{StaticResource Text3}" Margin="6,0,0,0"/>
+                                            <TextBlock Text="{Binding Label}" FontSize="12" Foreground="{DynamicResource Text3}" Margin="6,0,0,0"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -161,20 +161,20 @@
                                     <ItemsControl ItemsSource="{Binding PortsTop}" ItemTemplate="{StaticResource PortTemplate}" ItemsPanel="{StaticResource Row}"/>
                                     <ItemsControl ItemsSource="{Binding PortsBottom}" ItemTemplate="{StaticResource PortTemplate}" ItemsPanel="{StaticResource Row}" Margin="0,5,0,0"/>
                                 </StackPanel>
-                                <Border BorderBrush="{StaticResource Divider}" BorderThickness="1,0,0,0" Padding="18,0,0,0" Margin="16,0,0,0" Visibility="{Binding HasUplinks, Converter={StaticResource BoolVis}}">
+                                <Border BorderBrush="{DynamicResource Divider}" BorderThickness="1,0,0,0" Padding="18,0,0,0" Margin="16,0,0,0" Visibility="{Binding HasUplinks, Converter={StaticResource BoolVis}}">
                                     <StackPanel>
-                                        <TextBlock Text="Uplinki 10G+" FontSize="11" FontWeight="Medium" Foreground="{StaticResource Muted}" Margin="0,0,0,5"/>
+                                        <TextBlock Text="Uplinki 10G+" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource Muted}" Margin="0,0,0,5"/>
                                         <ItemsControl ItemsSource="{Binding Uplinks}">
                                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <Border x:Name="U" Width="36" Height="22" CornerRadius="5" Margin="0,0,4,4" BorderThickness="1" BorderBrush="{StaticResource Faint}">
-                                                        <TextBlock x:Name="T" Text="{Binding Name}" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Subtle}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    <Border x:Name="U" Width="36" Height="22" CornerRadius="5" Margin="0,0,4,4" BorderThickness="1" BorderBrush="{DynamicResource Faint}">
+                                                        <TextBlock x:Name="T" Text="{Binding Name}" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource Subtle}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                     </Border>
                                                     <DataTemplate.Triggers>
                                                         <DataTrigger Binding="{Binding Up}" Value="True">
-                                                            <Setter TargetName="U" Property="Background" Value="{StaticResource Primary}"/>
-                                                            <Setter TargetName="U" Property="BorderBrush" Value="{StaticResource Primary}"/>
+                                                            <Setter TargetName="U" Property="Background" Value="{DynamicResource Primary}"/>
+                                                            <Setter TargetName="U" Property="BorderBrush" Value="{DynamicResource Primary}"/>
                                                             <Setter TargetName="T" Property="Foreground" Value="White"/>
                                                         </DataTrigger>
                                                     </DataTemplate.Triggers>
@@ -201,6 +201,37 @@
             <!-- Hardware tab (iDRAC / iLO) -->
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,0,-14,0" Padding="0,0,14,0" Visibility="{Binding IsHardware, Converter={StaticResource BoolVis}}">
                 <StackPanel>
+                <Border Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource WarnBorder}" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,0,0,14"
+                        Visibility="{Binding RedfishNote, Converter={StaticResource NullVis}}">
+                    <TextBlock Text="{Binding RedfishNote}" Foreground="{DynamicResource WarnText}" TextWrapping="Wrap"/>
+                </Border>
+                <ItemsControl ItemsSource="{Binding Gauges}" Margin="-7,0,-7,16" Visibility="{Binding HasGauges, Converter={StaticResource BoolVis}}">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource Card}" Padding="14,12" Margin="7,0">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Label}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource Muted}"/>
+                                    <Grid Height="86" Margin="0,8,0,2">
+                                        <c:Gauge Value="{Binding Fraction}" Mark="{Binding Mark}" Kind="{Binding Kind}" Width="136" Height="86" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="{Binding Value}" FontSize="19" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,42,0,0"/>
+                                    </Grid>
+                                    <TextBlock Text="{Binding Sub}" Style="{StaticResource Hint}" FontSize="11" TextAlignment="Center" TextWrapping="Wrap" MaxHeight="30" TextTrimming="CharacterEllipsis" ToolTip="{Binding Sub}"/>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Border Style="{StaticResource Card}" Padding="18,14" Margin="0,0,0,16" Visibility="{Binding HasPowerChart, Converter={StaticResource BoolVis}}">
+                    <StackPanel>
+                        <Grid>
+                            <TextBlock Text="Pobór mocy · 24 h" Style="{StaticResource CardTitle}"/>
+                            <TextBlock Text="{Binding PowerChartScale}" Style="{StaticResource Hint}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+                        <c:LineChart Series="{Binding PowerSeries}" Height="120" ShowGrid="True" FillArea="True" Margin="0,10,0,8"/>
+                        <TextBlock Text="{Binding PowerChartStats}" Style="{StaticResource Caption}"/>
+                    </StackPanel>
+                </Border>
                 <ItemsControl ItemsSource="{Binding HardwareTiles}" Margin="-7,0">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
@@ -209,7 +240,7 @@
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal">
                                         <Ellipse Width="8" Height="8" Fill="{Binding Status, Converter={StaticResource StatusBrush}, ConverterParameter=dot}" VerticalAlignment="Center" Margin="0,0,7,0"/>
-                                        <TextBlock Text="{Binding Label}" FontSize="12" FontWeight="Medium" Foreground="{StaticResource Muted}"/>
+                                        <TextBlock Text="{Binding Label}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource Muted}"/>
                                     </StackPanel>
                                     <TextBlock Text="{Binding Value}" FontSize="14" FontWeight="Bold" Margin="0,6,0,2" TextWrapping="Wrap" MaxHeight="40" TextTrimming="CharacterEllipsis" ToolTip="{Binding Value}"/>
                                     <TextBlock Text="{Binding Sub}" Style="{StaticResource Hint}" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding Sub}"/>
@@ -236,14 +267,14 @@
                                     <ItemsControl ItemsSource="{Binding Rows}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="18,8">
+                                                <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="18,8">
                                                     <Grid>
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="1.3*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1.6*"/><ColumnDefinition Width="100"/>
                                                         </Grid.ColumnDefinitions>
                                                         <TextBlock Text="{Binding Name}" FontWeight="Medium" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" Margin="0,0,10,0"/>
                                                         <TextBlock Grid.Column="1" Text="{Binding Value}" FontFamily="{StaticResource FontMono}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Value}" Margin="0,0,10,0"/>
-                                                        <TextBlock Grid.Column="2" Text="{Binding Detail}" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}" Margin="0,0,10,0"/>
+                                                        <TextBlock Grid.Column="2" Text="{Binding Detail}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}" Margin="0,0,10,0"/>
                                                         <Border Grid.Column="3" HorizontalAlignment="Left" CornerRadius="10" Padding="8,2" Background="{Binding Status, Converter={StaticResource StatusBrush}, ConverterParameter=bg}">
                                                             <TextBlock Text="{Binding StatusText}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding Status, Converter={StaticResource StatusBrush}, ConverterParameter=fg}"/>
                                                         </Border>
@@ -264,14 +295,18 @@
                         <ItemsControl ItemsSource="{Binding HardwareLog}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="0,7">
+                                    <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="0,7">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/><ColumnDefinition Width="110"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
                                             <Ellipse Width="8" Height="8" Fill="{Binding Severity, Converter={StaticResource StatusBrush}, ConverterParameter=dot}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                                             <TextBlock Grid.Column="1" Text="{Binding Time}" Style="{StaticResource Hint}" FontFamily="{StaticResource FontMono}" VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="2" Text="{Binding Message}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                            <Border Grid.Column="2" CornerRadius="6" Padding="6,1" Margin="0,0,10,0" VerticalAlignment="Center" Background="{DynamicResource SegBg}"
+                                                    Visibility="{Binding HasSource, Converter={StaticResource BoolVis}}">
+                                                <TextBlock Text="{Binding Source}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Text3}"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="3" Text="{Binding Message}" TextWrapping="Wrap" VerticalAlignment="Center"/>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
@@ -305,7 +340,7 @@
                         <ItemsControl ItemsSource="{Binding ClientRows}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="18,8">
+                                    <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="18,8">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="1.5*"/><ColumnDefinition Width="120"/><ColumnDefinition Width="140"/><ColumnDefinition Width="110"/><ColumnDefinition Width="70"/><ColumnDefinition Width="1*"/>
@@ -315,10 +350,10 @@
                                                 <TextBlock Text="{Binding InventoryHost, StringFormat='w inwentarzu: {0}'}" Style="{StaticResource Hint}" FontSize="11" Visibility="{Binding Known, Converter={StaticResource BoolVis}}"/>
                                             </StackPanel>
                                             <TextBlock Grid.Column="1" Text="{Binding Ip}" FontFamily="{StaticResource FontMono}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Grid.Column="2" Text="{Binding Mac}" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="3" Text="{Binding Link}" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="4" Text="{Binding Online}" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="5" Text="{Binding Traffic}" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding Mac}" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding Link}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="4" Text="{Binding Online}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="5" Text="{Binding Traffic}" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
@@ -356,10 +391,10 @@
                                     </StackPanel>
                                 </StackPanel>
                             </UniformGrid>
-                            <TextBlock Text="{Binding UpdMessage}" Foreground="{StaticResource PrimaryHover}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,14,0,0"
+                            <TextBlock Text="{Binding UpdMessage}" Foreground="{DynamicResource PrimaryHover}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,14,0,0"
                                        Visibility="{Binding UpdMessage, Converter={StaticResource NullVis}}"/>
-                            <Border Background="#fef3f2" CornerRadius="10" Padding="12,10" Margin="0,14,0,0" Visibility="{Binding UpdError, Converter={StaticResource NullVis}}">
-                                <TextBlock Text="{Binding UpdError}" Foreground="{StaticResource RedText}" TextWrapping="Wrap"/>
+                            <Border Background="{DynamicResource DangerBg}" CornerRadius="10" Padding="12,10" Margin="0,14,0,0" Visibility="{Binding UpdError, Converter={StaticResource NullVis}}">
+                                <TextBlock Text="{Binding UpdError}" Foreground="{DynamicResource RedText}" TextWrapping="Wrap"/>
                             </Border>
                         </StackPanel>
                     </Border>
@@ -369,7 +404,7 @@
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
                                 <Button Style="{StaticResource BtnBase}" Content="Aktualizuj firmware" Command="{Binding UpgradeFirmwareCommand}"
                                         Visibility="{Binding FwAvailable, Converter={StaticResource BoolVis}}"/>
-                                <Button Style="{StaticResource BtnBase}" Content="Uruchom ponownie" Margin="8,0,0,0" Command="{Binding RebootCommand}" Foreground="{StaticResource RedText}"/>
+                                <Button Style="{StaticResource BtnBase}" Content="Uruchom ponownie" Margin="8,0,0,0" Command="{Binding RebootCommand}" Foreground="{DynamicResource RedText}"/>
                             </StackPanel>
                             <StackPanel>
                                 <TextBlock Text="Firmware RouterBOARD" Style="{StaticResource CardTitle}"/>
@@ -389,7 +424,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Grid Margin="0,4,16,4">
-                                            <TextBlock Text="{Binding Key}" Foreground="{StaticResource Text3}"/>
+                                            <TextBlock Text="{Binding Key}" Foreground="{DynamicResource Text3}"/>
                                             <TextBlock Text="{Binding Value}" FontFamily="{StaticResource FontMono}" FontSize="12" HorizontalAlignment="Right"/>
                                         </Grid>
                                     </DataTemplate>
@@ -425,7 +460,7 @@
                     <ItemsControl ItemsSource="{Binding Neighbors}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="18,9">
+                                <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="18,9">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="110"/><ColumnDefinition Width="1.3*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="110"/><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="70"/>
@@ -435,10 +470,10 @@
                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
                                             <TextBlock Text="spoza inwentarza" Style="{StaticResource Hint}" FontSize="11" Visibility="{Binding Known, Converter={StaticResource BoolVis}, ConverterParameter=invert}"/>
                                         </StackPanel>
-                                        <TextBlock Grid.Column="2" Text="{Binding Port}" Foreground="{StaticResource Text3}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
-                                        <TextBlock Grid.Column="3" Text="{Binding Ip}" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="4" Text="{Binding Platform}" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Platform}" Margin="0,0,8,0"/>
-                                        <TextBlock Grid.Column="5" Text="{Binding Protocol}" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding Port}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                                        <TextBlock Grid.Column="3" Text="{Binding Ip}" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="4" Text="{Binding Platform}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Platform}" Margin="0,0,8,0"/>
+                                        <TextBlock Grid.Column="5" Text="{Binding Protocol}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
                                     </Grid>
                                 </Border>
                             </DataTemplate>
@@ -456,7 +491,7 @@
                     <ItemsControl ItemsSource="{Binding Events}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="0,10">
+                                <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="0,10">
                                     <Grid>
                                         <TextBlock Text="{Binding Message}" FontWeight="Medium"/>
                                         <TextBlock Text="{Binding Time}" Style="{StaticResource Hint}" HorizontalAlignment="Right"/>
@@ -469,16 +504,17 @@
             </Border>
             </ScrollViewer>
 
-            <!-- Side panel -->
-            <DockPanel Grid.Column="2">
-                <Border DockPanel.Dock="Top" Style="{StaticResource Card}" Padding="18,16">
+            <!-- Side panel (scrolls: on servers the information list is long and the power box would fall off the window) -->
+            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,0,-14,0" Padding="0,0,14,0">
+            <StackPanel>
+                <Border Style="{StaticResource Card}" Padding="18,16">
                     <StackPanel>
                         <TextBlock Text="Informacje" Style="{StaticResource CardTitle}" Margin="0,0,0,8"/>
                         <ItemsControl ItemsSource="{Binding Info}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Grid Margin="0,6">
-                                        <TextBlock Text="{Binding Key}" Foreground="{StaticResource Muted}"/>
+                                        <TextBlock Text="{Binding Key}" Foreground="{DynamicResource Muted}"/>
                                         <TextBlock Text="{Binding Value}" FontWeight="Medium" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" MaxWidth="160"/>
                                     </Grid>
                                 </DataTemplate>
@@ -486,25 +522,25 @@
                         </ItemsControl>
                         <Button Style="{StaticResource BtnLink}" Content="Eksport metryk (CSV)" Margin="0,10,0,0" Command="{Binding ExportCsvCommand}" HorizontalAlignment="Left"/>
                         <Button Style="{StaticResource BtnLink}" Content="Zdarzenia tego urządzenia" Margin="0,6,0,0" Command="{Binding EventsCommand}" HorizontalAlignment="Left"/>
-                        <Button Style="{StaticResource BtnLink}" Content="Usuń urządzenie z inwentarza" Foreground="{StaticResource RedText}" Margin="0,10,0,0" Command="{Binding DeleteCommand}" HorizontalAlignment="Left"/>
+                        <Button Style="{StaticResource BtnLink}" Content="Usuń urządzenie z inwentarza" Foreground="{DynamicResource RedText}" Margin="0,10,0,0" Command="{Binding DeleteCommand}" HorizontalAlignment="Left"/>
                     </StackPanel>
                 </Border>
-                <Border DockPanel.Dock="Top" Style="{StaticResource Card}" Padding="18,16" Margin="0,18,0,0">
+                <Border Style="{StaticResource Card}" Padding="18,16" Margin="0,18,0,0">
                     <StackPanel>
                         <TextBlock Text="Zasilanie" Style="{StaticResource CardTitle}" Margin="0,0,0,8"/>
                         <Grid Margin="0,4">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Button Style="{StaticResource BtnBase}" Width="122" Height="32" Content="Włącz" Command="{Binding PowerOnCommand}"/>
+                            <Button Style="{StaticResource BtnBase}" MinWidth="136" Padding="12,0" Height="32" Content="Włącz" Command="{Binding PowerOnCommand}"/>
                             <TextBlock Grid.Column="1" Text="{Binding PowerOnText}" Style="{StaticResource Hint}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" Margin="10,0,0,0"/>
                         </Grid>
                         <Grid Margin="0,4">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Button Style="{StaticResource BtnBase}" Width="122" Height="32" Content="Uruchom ponownie" Command="{Binding PowerRestartCommand}"/>
+                            <Button Style="{StaticResource BtnBase}" MinWidth="136" Padding="12,0" Height="32" Content="Uruchom ponownie" Command="{Binding PowerRestartCommand}"/>
                             <TextBlock Grid.Column="1" Text="{Binding PowerRestartText}" Style="{StaticResource Hint}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" Margin="10,0,0,0"/>
                         </Grid>
                         <Grid Margin="0,4">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Button Style="{StaticResource BtnBase}" Width="122" Height="32" Content="Wyłącz" Foreground="{StaticResource RedText}" Command="{Binding PowerOffCommand}"/>
+                            <Button Style="{StaticResource BtnBase}" MinWidth="136" Padding="12,0" Height="32" Content="Wyłącz" Foreground="{DynamicResource RedText}" Command="{Binding PowerOffCommand}"/>
                             <TextBlock Grid.Column="1" Text="{Binding PowerOffText}" Style="{StaticResource Hint}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" Margin="10,0,0,0"/>
                         </Grid>
                     </StackPanel>
@@ -520,7 +556,7 @@
                                             <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
-                                        <Ellipse Width="8" Height="8" Fill="#c7d2fe" VerticalAlignment="Top" Margin="0,5,10,0"/>
+                                        <Ellipse Width="8" Height="8" Fill="{DynamicResource PrimarySoft2}" VerticalAlignment="Top" Margin="0,5,10,0"/>
                                         <StackPanel Grid.Column="1">
                                             <TextBlock Text="{Binding Message}" FontWeight="Medium" TextWrapping="Wrap"/>
                                             <TextBlock Text="{Binding Time}" Style="{StaticResource Hint}"/>
@@ -531,7 +567,8 @@
                         </ItemsControl>
                     </StackPanel>
                 </Border>
-            </DockPanel>
+            </StackPanel>
+            </ScrollViewer>
         </Grid>
     </Grid>
 </UserControl>

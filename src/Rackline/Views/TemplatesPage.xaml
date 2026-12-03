@@ -49,7 +49,7 @@
                             <TextBox Style="{StaticResource Input}" Height="38" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Tag="Nazwa szablonu" FontWeight="SemiBold"/>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="10,0,0,0">
                                 <Button Style="{StaticResource BtnBase}" Content="Zapisz" Command="{Binding SaveCommand}"/>
-                                <Button Style="{StaticResource BtnBase}" Content="Usuń" Margin="8,0,0,0" Command="{Binding DeleteCommand}" Foreground="{StaticResource RedText}"/>
+                                <Button Style="{StaticResource BtnBase}" Content="Usuń" Margin="8,0,0,0" Command="{Binding DeleteCommand}" Foreground="{DynamicResource RedText}"/>
                             </StackPanel>
                         </Grid>
                         <TextBox Style="{StaticResource Input}" Height="36" Margin="0,8,0,0" Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}" Tag="Opis (opcjonalnie)"/>
@@ -68,14 +68,14 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <Border Background="{StaticResource SurfaceAlt}" CornerRadius="8" Padding="10,8" Margin="0,10,0,0" Visibility="{Binding PreviewText, Converter={StaticResource NullVis}}">
+                        <Border Background="{DynamicResource SurfaceAlt}" CornerRadius="8" Padding="10,8" Margin="0,10,0,0" Visibility="{Binding PreviewText, Converter={StaticResource NullVis}}">
                             <TextBox Text="{Binding PreviewText, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" TextWrapping="Wrap"
                                      FontFamily="{StaticResource FontMono}" FontSize="12" MaxHeight="140" VerticalScrollBarVisibility="Auto"/>
                         </Border>
                     </StackPanel>
                     <TextBox Text="{Binding Script, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" AcceptsTab="True" TextWrapping="NoWrap"
                              FontFamily="{StaticResource FontMono}" FontSize="12" Padding="10" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                             BorderBrush="{StaticResource BorderInput}" BorderThickness="1" Background="{StaticResource Surface}" MinHeight="120"/>
+                             BorderBrush="{DynamicResource BorderInput}" BorderThickness="1" Background="{DynamicResource Surface}" MinHeight="120"/>
                 </DockPanel>
             </Border>
 
@@ -100,7 +100,7 @@
                             <ItemsControl ItemsSource="{Binding Targets}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="0,8">
+                                        <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="0,8">
                                             <StackPanel>
                                                 <CheckBox Style="{StaticResource Check}" IsChecked="{Binding Selected}">
                                                     <StackPanel>
@@ -110,7 +110,7 @@
                                                 </CheckBox>
                                                 <StackPanel Orientation="Horizontal" Margin="26,4,0,0" Visibility="{Binding HasResult, Converter={StaticResource BoolVis}}">
                                                     <Ellipse Width="8" Height="8" Fill="{Binding Kind, Converter={StaticResource StatusBrush}, ConverterParameter=dot}" VerticalAlignment="Top" Margin="0,4,6,0"/>
-                                                    <TextBlock Text="{Binding Result}" TextWrapping="Wrap" FontSize="11" MaxWidth="230" Foreground="{StaticResource Text3}"/>
+                                                    <TextBlock Text="{Binding Result}" TextWrapping="Wrap" FontSize="11" MaxWidth="230" Foreground="{DynamicResource Text3}"/>
                                                 </StackPanel>
                                             </StackPanel>
                                         </Border>

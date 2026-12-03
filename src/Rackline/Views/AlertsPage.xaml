@@ -15,6 +15,7 @@
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <Button Style="{StaticResource BtnSecondary}" Content="Usuń rozwiązane" Command="{Binding ClearResolvedCommand}"/>
+                <Button Style="{StaticResource BtnSecondary}" Content="Usuń wszystkie" Margin="10,0,0,0" Foreground="{DynamicResource RedText}" Command="{Binding ClearAllCommand}" ToolTip="Usuń wszystkie alerty z listy (także aktywne)"/>
                 <Button Style="{StaticResource BtnSecondary}" Content="Ustawienia monitoringu" Margin="10,0,0,0" Command="{Binding RulesCommand}"/>
             </StackPanel>
         </Grid>
@@ -28,9 +29,9 @@
 
             <Border Style="{StaticResource Card}">
                 <DockPanel>
-                    <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="18,14">
+                    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="18,14">
                         <Grid>
-                            <ListBox Style="{StaticResource Segmented}" Background="{StaticResource Divider}" ItemsSource="{Binding Filters}" SelectedItem="{Binding Filter}" DisplayMemberPath="Label"/>
+                            <ListBox Style="{StaticResource Segmented}" Background="{DynamicResource Divider}" ItemsSource="{Binding Filters}" SelectedItem="{Binding Filter}" DisplayMemberPath="Label"/>
                             <TextBlock Text="Sortuj: najnowsze" Style="{StaticResource Caption}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                         </Grid>
                     </Border>
@@ -60,12 +61,12 @@
                                             <TextBlock Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"><Run Text="{Binding Host, Mode=OneWay}"/> · <Run Text="{Binding Client, Mode=OneWay}"/></TextBlock>
                                         </StackPanel>
                                         <c:StatusPill Grid.Column="3" Kind="{Binding Severity}" Text="{Binding SeverityLabel}" ShowDot="False"/>
-                                        <TextBlock Grid.Column="4" Text="{Binding State}" FontSize="12" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="4" Text="{Binding State}" FontSize="12" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
                                         <TextBlock Grid.Column="5" Text="{Binding Time}" Style="{StaticResource Hint}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                     </Grid>
                                     <DataTemplate.Triggers>
                                         <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
-                                            <Setter TargetName="Edge" Property="Background" Value="{StaticResource Primary}"/>
+                                            <Setter TargetName="Edge" Property="Background" Value="{DynamicResource Primary}"/>
                                         </DataTrigger>
                                     </DataTemplate.Triggers>
                                 </DataTemplate>
@@ -83,13 +84,13 @@
                         <StackPanel DockPanel.Dock="Top">
                             <c:StatusPill Kind="{Binding Selected.Severity}" Text="{Binding Selected.SeverityLabel}" ShowDot="False"/>
                             <TextBlock Text="{Binding Selected.Message}" FontSize="20" FontWeight="Bold" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                            <TextBlock Text="{Binding DetailSubtitle}" Foreground="{StaticResource Muted}" LineHeight="20" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            <TextBlock Text="{Binding DetailSubtitle}" Foreground="{DynamicResource Muted}" LineHeight="20" TextWrapping="Wrap" Margin="0,8,0,0"/>
                             <UniformGrid Columns="2" Margin="0,16,0,0">
                                 <Border Style="{StaticResource Tile}" Padding="12" Margin="0,0,5,0">
-                                    <StackPanel><TextBlock Text="Trwa / od" FontSize="11" Foreground="{StaticResource Muted}"/><TextBlock Text="{Binding Duration}" FontSize="18" FontWeight="Bold"/></StackPanel>
+                                    <StackPanel><TextBlock Text="Trwa / od" FontSize="11" Foreground="{DynamicResource Muted}"/><TextBlock Text="{Binding Duration}" FontSize="18" FontWeight="Bold"/></StackPanel>
                                 </Border>
                                 <Border Style="{StaticResource Tile}" Padding="12" Margin="5,0,0,0">
-                                    <StackPanel><TextBlock Text="Wpływ" FontSize="11" Foreground="{StaticResource Muted}"/><TextBlock Text="{Binding Impact}" FontSize="18" FontWeight="Bold"/></StackPanel>
+                                    <StackPanel><TextBlock Text="Wpływ" FontSize="11" Foreground="{DynamicResource Muted}"/><TextBlock Text="{Binding Impact}" FontSize="18" FontWeight="Bold"/></StackPanel>
                                 </Border>
                             </UniformGrid>
                         </StackPanel>
@@ -100,7 +101,7 @@
                                 <Button Style="{StaticResource BtnBase}" Content="Ping / traceroute" Margin="0,0,4,0" Command="{Binding PingCommand}"/>
                                 <Button Style="{StaticResource BtnBase}" Content="{Binding MuteText}" Margin="4,0,0,0" Command="{Binding MuteCommand}"/>
                             </UniformGrid>
-                            <Button Style="{StaticResource BtnLink}" Content="Usuń ten alert" Foreground="{StaticResource RedText}" HorizontalAlignment="Center" Margin="0,10,0,0" Command="{Binding DeleteCommand}"/>
+                            <Button Style="{StaticResource BtnLink}" Content="Usuń ten alert" Foreground="{DynamicResource RedText}" HorizontalAlignment="Center" Margin="0,10,0,0" Command="{Binding DeleteCommand}"/>
                         </StackPanel>
 
                         <StackPanel Margin="0,16,0,0">
@@ -121,7 +122,7 @@
                                                         <Ellipse Fill="{Binding Kind, Converter={StaticResource StatusBrush}, ConverterParameter=ring}"/>
                                                         <Ellipse Width="10" Height="10" Fill="{Binding Kind, Converter={StaticResource StatusBrush}, ConverterParameter=dot}"/>
                                                     </Grid>
-                                                    <Rectangle Width="1.5" Fill="{StaticResource Line}" Margin="0,6,0,0"/>
+                                                    <Rectangle Width="1.5" Fill="{DynamicResource Line}" Margin="0,6,0,0"/>
                                                 </DockPanel>
                                                 <TextBlock Grid.Column="1" Text="{Binding Message}" TextWrapping="Wrap" LineHeight="19" Margin="10,0,10,10"/>
                                                 <TextBlock Grid.Column="2" Text="{Binding Time}" Style="{StaticResource Hint}" HorizontalAlignment="Right"/>

@@ -6,13 +6,13 @@
         <Style x:Key="Terminal" TargetType="TextBox">
             <Setter Property="FontFamily" Value="{StaticResource FontMono}"/>
             <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="Foreground" Value="{StaticResource Text2}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text2}"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="IsReadOnly" Value="True"/>
             <Setter Property="IsReadOnlyCaretVisible" Value="True"/>
-            <Setter Property="CaretBrush" Value="{StaticResource Primary}"/>
-            <Setter Property="SelectionBrush" Value="{StaticResource PrimaryLight}"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource Primary}"/>
+            <Setter Property="SelectionBrush" Value="{DynamicResource PrimaryLight}"/>
             <Setter Property="TextWrapping" Value="NoWrap"/>
             <Setter Property="AcceptsReturn" Value="True"/>
             <Setter Property="AcceptsTab" Value="True"/>
@@ -38,32 +38,32 @@
                     <Button Style="{StaticResource BtnBase}" Height="34" Padding="12,0" Content="Zapisz przebieg" Margin="8,0,0,0" Command="{Binding SaveRecordingCommand}" ToolTip="Zapisz przebieg aktywnej sesji do pliku"/>
                 </StackPanel>
                 <Button DockPanel.Dock="Right" Style="{StaticResource BtnPlain}" Width="36" Height="36" HorizontalContentAlignment="Center" Command="{Binding NewSessionCommand}" ToolTip="Nowa sesja SSH" AutomationProperties.Name="Nowa sesja">
-                    <c:Icon Data="{StaticResource IcPlus}" Size="18" Foreground="{StaticResource Primary}"/>
+                    <c:Icon Data="{StaticResource IcPlus}" Size="18" Foreground="{DynamicResource Primary}"/>
                 </Button>
                 <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" PreviewMouseWheel="Tabs_PreviewMouseWheel">
                     <ItemsControl ItemsSource="{Binding Sessions}">
                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Button x:Name="Tab" Style="{StaticResource BtnPlain}" Height="36" Padding="14,0" Margin="0,0,6,0" Tag="#eef0f4" ToolTip="{Binding StateText}"
+                                <Button x:Name="Tab" Style="{StaticResource BtnPlain}" Height="36" Padding="14,0" Margin="0,0,6,0" Tag="{DynamicResource SegBg}" ToolTip="{Binding StateText}"
                                         Command="{Binding DataContext.ActivateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
                                     <StackPanel Orientation="Horizontal">
                                         <Ellipse Width="7" Height="7" Fill="{Binding Dot, Converter={StaticResource StatusBrush}, ConverterParameter=dot}" Margin="0,0,8,0"/>
-                                        <TextBlock x:Name="Host" Text="{Binding Host}" FontWeight="Medium" Foreground="{StaticResource Text3}"/>
-                                        <TextBlock Text="{Binding Kind}" FontSize="12" Foreground="{StaticResource Subtle}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="Host" Text="{Binding Host}" FontWeight="Medium" Foreground="{DynamicResource Text3}"/>
+                                        <TextBlock Text="{Binding Kind}" FontSize="12" Foreground="{DynamicResource Subtle}" Margin="8,0,0,0" VerticalAlignment="Center"/>
                                         <Button Style="{StaticResource BtnPlain}" Width="20" Height="20" Margin="6,0,-6,0" HorizontalContentAlignment="Center" ToolTip="Zamknij sesję"
                                                 Command="{Binding DataContext.CloseCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
-                                            <c:Icon Data="{StaticResource IcX}" Size="12" Foreground="{StaticResource Subtle}" StrokeThickness="2"/>
+                                            <c:Icon Data="{StaticResource IcX}" Size="12" Foreground="{DynamicResource Subtle}" StrokeThickness="2"/>
                                         </Button>
                                     </StackPanel>
                                 </Button>
                                 <DataTemplate.Triggers>
                                     <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                        <Setter TargetName="Tab" Property="Background" Value="White"/>
-                                        <Setter TargetName="Tab" Property="Tag" Value="White"/>
+                                        <Setter TargetName="Tab" Property="Background" Value="{DynamicResource Surface}"/>
+                                        <Setter TargetName="Tab" Property="Tag" Value="{DynamicResource Surface}"/>
                                         <Setter TargetName="Tab" Property="Effect" Value="{StaticResource SoftShadow}"/>
                                         <Setter TargetName="Host" Property="FontWeight" Value="SemiBold"/>
-                                        <Setter TargetName="Host" Property="Foreground" Value="{StaticResource Text}"/>
+                                        <Setter TargetName="Host" Property="Foreground" Value="{DynamicResource Text}"/>
                                     </DataTrigger>
                                 </DataTemplate.Triggers>
                             </DataTemplate>
@@ -83,7 +83,7 @@
                 <Border Style="{StaticResource Card}">
                     <Grid>
                         <DockPanel Visibility="{Binding HasSessions, Converter={StaticResource BoolVis}}">
-                            <Border DockPanel.Dock="Bottom" Height="36" Background="{StaticResource SurfaceAlt}" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" CornerRadius="0,0,14,14" Padding="18,0">
+                            <Border DockPanel.Dock="Bottom" Height="36" Background="{DynamicResource SurfaceAlt}" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" CornerRadius="0,0,14,14" Padding="18,0">
                                 <Grid>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding Active.Protocol}" Style="{StaticResource Caption}" Margin="0,0,18,0"/>
@@ -93,15 +93,15 @@
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="{Binding Recording, Converter={StaticResource BoolVis}}"
                                                 ToolTip="{Binding Active.LogPath}">
-                                        <Ellipse Width="7" Height="7" Fill="{StaticResource Red}" Margin="0,0,6,0"/>
+                                        <Ellipse Width="7" Height="7" Fill="{DynamicResource Red}" Margin="0,0,6,0"/>
                                         <TextBlock Text="Sesja nagrywana" Style="{StaticResource Caption}"/>
                                     </StackPanel>
                                 </Grid>
                             </Border>
-                            <Border DockPanel.Dock="Top" Background="#fffaeb" BorderBrush="#fedf89" BorderThickness="0,0,0,1" CornerRadius="14,14,0,0" Padding="18,8"
+                            <Border DockPanel.Dock="Top" Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource WarnBorder}" BorderThickness="0,0,0,1" CornerRadius="14,14,0,0" Padding="18,8"
                                     Visibility="{Binding Active.IsClosed, Converter={StaticResource BoolVis}}">
                                 <Grid>
-                                    <TextBlock Text="{Binding Active.StateText, StringFormat='Sesja nieaktywna · {0}'}" Foreground="#93370d" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,150,0"/>
+                                    <TextBlock Text="{Binding Active.StateText, StringFormat='Sesja nieaktywna · {0}'}" Foreground="{DynamicResource WarnTextStrong}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,150,0"/>
                                     <Button Style="{StaticResource BtnPrimary}" Height="30" Padding="12,0" Content="Połącz ponownie" HorizontalAlignment="Right" Command="{Binding ReconnectCommand}"/>
                                 </Grid>
                             </Border>
@@ -125,9 +125,9 @@
                                                     <StackPanel Orientation="Horizontal">
                                                         <Ellipse Width="7" Height="7" Fill="{Binding Status, Converter={StaticResource StatusBrush}, ConverterParameter=dot}" Margin="0,0,10,0"/>
                                                         <TextBlock Text="{Binding Host}" FontWeight="SemiBold"/>
-                                                        <TextBlock Text="{Binding Ip}" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{StaticResource Muted}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding Ip}" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{DynamicResource Muted}" Margin="10,0,0,0" VerticalAlignment="Center"/>
                                                     </StackPanel>
-                                                    <TextBlock Text="Połącz →" Foreground="{StaticResource Primary}" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+                                                    <TextBlock Text="Połącz →" Foreground="{DynamicResource Primary}" FontWeight="SemiBold" HorizontalAlignment="Right"/>
                                                 </Grid>
                                             </Button>
                                         </DataTemplate>
@@ -144,8 +144,8 @@
                 <!-- Split terminal (read-only view of another session) -->
                 <Border Grid.Column="2" Style="{StaticResource Card}" Visibility="{Binding IsSplit, Converter={StaticResource BoolVis}}">
                     <DockPanel>
-                        <Border DockPanel.Dock="Top" Background="{StaticResource SurfaceAlt}" BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" CornerRadius="14,14,0,0" Padding="18,8">
-                            <TextBlock Style="{StaticResource Caption}"><Run Text="{Binding Split.Host, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource Text}"/> · podgląd</TextBlock>
+                        <Border DockPanel.Dock="Top" Background="{DynamicResource SurfaceAlt}" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" CornerRadius="14,14,0,0" Padding="18,8">
+                            <TextBlock Style="{StaticResource Caption}"><Run Text="{Binding Split.Host, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource Text}"/> · podgląd</TextBlock>
                         </Border>
                         <TextBox x:Name="SplitTerm" Style="{StaticResource Terminal}" IsReadOnlyCaretVisible="False"/>
                     </DockPanel>
@@ -160,12 +160,12 @@
                     <TextBlock Text="Poświadczenie" Style="{StaticResource CardTitle}"/>
                     <Border Style="{StaticResource Tile}" Padding="10" Margin="0,10,0,0">
                         <StackPanel Orientation="Horizontal">
-                            <Border Width="32" Height="32" CornerRadius="9" Background="#ecfdf3">
-                                <c:Icon Data="{StaticResource IcLock}" Size="16" Foreground="#027a48" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Border Width="32" Height="32" CornerRadius="9" Background="{DynamicResource GreenSoft}">
+                                <c:Icon Data="{StaticResource IcLock}" Size="16" Foreground="{DynamicResource Green}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding Active.CredentialName, FallbackValue='—'}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="190"/>
-                                <TextBlock Text="{Binding Active.CredentialMeta, FallbackValue='brak aktywnej sesji'}" FontSize="11" Foreground="{StaticResource Muted}"/>
+                                <TextBlock Text="{Binding Active.CredentialMeta, FallbackValue='brak aktywnej sesji'}" FontSize="11" Foreground="{DynamicResource Muted}"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -188,7 +188,7 @@
                         <TextBlock Text="Fragmenty poleceń" Style="{StaticResource CardTitle}"/>
                         <Button Style="{StaticResource BtnLink}" Content="+ Nowy" HorizontalAlignment="Right" Command="{Binding NewSnippetCommand}"/>
                     </Grid>
-                    <ListBox DockPanel.Dock="Top" Style="{StaticResource Segmented}" Background="{StaticResource Divider}" Tag="10,5" ItemsSource="{Binding Vendors}" SelectedItem="{Binding Vendor}" Margin="8,10,8,6"/>
+                    <ListBox DockPanel.Dock="Top" Style="{StaticResource Segmented}" Background="{DynamicResource Divider}" Tag="10,5" ItemsSource="{Binding Vendors}" SelectedItem="{Binding Vendor}" Margin="8,10,8,6"/>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <ItemsControl ItemsSource="{Binding Snippets}">
                             <ItemsControl.ItemTemplate>
@@ -197,7 +197,7 @@
                                             Command="{Binding DataContext.SnippetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Click="Snippet_Click">
                                         <StackPanel>
                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
-                                            <TextBlock Text="{Binding Command}" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{StaticResource Primary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Command}" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource Primary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </Button>
                                 </DataTemplate>

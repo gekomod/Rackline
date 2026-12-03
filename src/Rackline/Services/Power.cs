@@ -68,7 +68,7 @@ public sealed class Redfish : IDisposable
 
     public sealed record SystemInfo(string Path, string PowerState, string Model, string Manufacturer, IReadOnlyList<string> ResetTypes, string ResetTarget);
 
-    public Redfish(Device d, CredentialProfile cred, Action<string> onTrusted, int port = 443)
+    public Redfish(Device d, CredentialProfile cred, Action<string> onTrusted, int port = 443, int timeoutSeconds = 20)
     {
         var handler = new HttpClientHandler
         {
@@ -81,13 +81,16 @@ public sealed class Redfish : IDisposable
             },
         };
         _base = $"https://{d.Ip}:{port}";
-        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
+        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(timeoutSeconds) };
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
             Convert.ToBase64String(Encoding.UTF8.GetBytes($"{cred.Username}:{Secrets.Unprotect(cred.PasswordEnc)}")));
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
     }
 
     public void Dispose() => _http.Dispose();
+
+    /// <summary>GET of any Redfish resource (absolute path, e.g. /redfish/v1/Chassis/1/Power).</summary>
+    public Task<JsonElement> GetJsonAsync(string path) => Get(path);
 
     private async Task<JsonElement> Get(string path)
     {

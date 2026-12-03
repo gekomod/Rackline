@@ -124,10 +124,10 @@ public sealed class BackupsViewModel : PageViewModel
         var devices = Db.Devices.Count(d => Shell.InScope(d.Client));
         Kpis = new[]
         {
-            new BackupKpi("Udane dziś", ok.ToString(), $"z {devices} {Fmt.Pl(devices, "urządzenia", "urządzeń", "urządzeń")}", Palette.B("#101828")),
+            new BackupKpi("Udane dziś", ok.ToString(), $"z {devices} {Fmt.Pl(devices, "urządzenia", "urządzeń", "urządzeń")}", Palette.Ink),
             new BackupKpi("Nieudane", failed.ToString(), failed == 0 ? "wszystkie kopie udane" : "szczegóły w alertach", Palette.B("#d92d20")),
             new BackupKpi("Wykryte zmiany", changed.ToString(), "od ostatniej kopii", Palette.B("#4f46e5")),
-            new BackupKpi("Archiwum", $"{versions:N0}".Replace('\u00a0', ' '), $"{Fmt.Pl(versions, "wersja", "wersje", "wersji")} konfiguracji", Palette.B("#101828")),
+            new BackupKpi("Archiwum", $"{versions:N0}".Replace('\u00a0', ' '), $"{Fmt.Pl(versions, "wersja", "wersje", "wersji")} konfiguracji", Palette.Ink),
         };
         OnPropertyChanged(nameof(Kpis));
     }

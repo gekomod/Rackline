@@ -304,6 +304,8 @@ public sealed class AppSettings
     public bool HideSampleBanner { get; set; }
     // Background work (tray)
     public bool CloseToTray { get; set; } = true;
+    /// <summary>Colour theme: "light", "dark" or "system" (follows Windows).</summary>
+    public string Theme { get; set; } = "light";
     public bool StartWithWindows { get; set; } = true;
     public bool TrayHintShown { get; set; }
     public bool TemplatesSeeded { get; set; }
@@ -467,6 +469,16 @@ public sealed class DeviceLive
     public string? HardwareModel { get; set; }
     public string? ServiceTag { get; set; }
     public double? PowerW { get; set; }
+    /// <summary>Redfish power readings (iLO / iDRAC): capacity and the controller's own min / average / max window.</summary>
+    public double? PowerCapacityW { get; set; }
+    public double? PowerMinW { get; set; }
+    public double? PowerAvgW { get; set; }
+    public double? PowerMaxW { get; set; }
+    public int? PowerWindowMin { get; set; }
+    /// <summary>Redfish (HTTPS API of iLO / iDRAC): last successful read and the last error (null = OK).</summary>
+    public DateTime? RedfishTime { get; set; }
+    public string? RedfishError { get; set; }
+    public DateTime? NicTime { get; set; }
     /// <summary>Sensors and inventory from iDRAC / iLO: temperatures, fans, power supplies, CPUs, memory, disks.</summary>
     public List<HwComponent> Hardware { get; set; } = new();
     public List<HwLogEntry> HardwareLog { get; set; } = new();
@@ -478,13 +490,16 @@ public sealed class DeviceLive
 
 public sealed class HwComponent
 {
-    public string Kind { get; set; } = "";       // temp | fan | psu | cpu | mem | disk
+    public string Kind { get; set; } = "";       // temp | fan | psu | cpu | mem | disk | nic | volt
     public string Name { get; set; } = "";
     public string Value { get; set; } = "";
     public string Detail { get; set; } = "";
     public string Status { get; set; } = "ok";   // ok | warn | critical | unknown
     public double? Number { get; set; }          // °C, RPM, W, GB…
     public double? UsedPercent { get; set; }     // disks: % used
+    /// <summary>Second reading: PSU input voltage (V), NIC speed (Mb/s), temperature critical threshold (°C), fan unit 1 = percent.</summary>
+    public double? Number2 { get; set; }
+    public double? Max { get; set; }             // capacity / threshold for gauges
 }
 
 public sealed class NetClient
@@ -503,6 +518,8 @@ public sealed class HwLogEntry
     public DateTime? Time { get; set; }
     public string Severity { get; set; } = "ok";
     public string Message { get; set; } = "";
+    /// <summary>Log the entry comes from: IML, IEL, SEL… (empty = SNMP).</summary>
+    public string Source { get; set; } = "";
 }
 
 public sealed class ArpEntry

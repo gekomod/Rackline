@@ -24,12 +24,12 @@
             <Border Style="{StaticResource Card}" Padding="16,12" Visibility="{Binding HasResults, Converter={StaticResource BoolVis}}">
                 <StackPanel>
                     <TextBlock Text="Wynik" Style="{StaticResource Hint}"/>
-                    <TextBlock FontSize="28" FontWeight="Bold"><Run Text="{Binding Score, Mode=OneWay}"/><Run Text=" / 100" FontSize="13" Foreground="{StaticResource Muted}"/></TextBlock>
+                    <TextBlock FontSize="28" FontWeight="Bold"><Run Text="{Binding Score, Mode=OneWay}"/><Run Text=" / 100" FontSize="13" Foreground="{DynamicResource Muted}"/></TextBlock>
                 </StackPanel>
             </Border>
             <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                <TextBlock Text="{Binding Status}" Foreground="{StaticResource Text3}" TextWrapping="Wrap"/>
-                <c:Meter Value="{Binding Progress}" Fill="{StaticResource Primary}" Margin="0,8,0,0" Visibility="{Binding Busy, Converter={StaticResource BoolVis}}"/>
+                <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Text3}" TextWrapping="Wrap"/>
+                <c:Meter Value="{Binding Progress}" Fill="{DynamicResource Primary}" Margin="0,8,0,0" Visibility="{Binding Busy, Converter={StaticResource BoolVis}}"/>
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0" Visibility="{Binding HasResults, Converter={StaticResource BoolVis}}">
                     <ComboBox Style="{StaticResource Combo}" Width="170" ItemsSource="{Binding Filters}" SelectedItem="{Binding Filter}"/>
                     <TextBlock Text="{Binding Counts}" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="12,0,0,0"/>
@@ -48,15 +48,15 @@
                                 <StackPanel Grid.Column="1" Margin="0,0,12,0">
                                     <TextBlock>
                                         <Hyperlink Command="{Binding DataContext.OpenDeviceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
-                                                   Foreground="{StaticResource Primary}" TextDecorations="None"><Run Text="{Binding Host, Mode=OneWay}" FontWeight="SemiBold"/></Hyperlink>
+                                                   Foreground="{DynamicResource Primary}" TextDecorations="None"><Run Text="{Binding Host, Mode=OneWay}" FontWeight="SemiBold"/></Hyperlink>
                                     </TextBlock>
                                     <TextBlock Text="{Binding Ip}" Style="{StaticResource Hint}" FontFamily="{StaticResource FontMono}"/>
                                     <TextBlock Text="{Binding Category}" Style="{StaticResource Hint}"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                    <TextBlock Text="{Binding Detail}" Foreground="{StaticResource Text3}" TextWrapping="Wrap" Margin="0,2,0,0" Visibility="{Binding HasDetail, Converter={StaticResource BoolVis}}"/>
-                                    <TextBlock TextWrapping="Wrap" Margin="0,4,0,0" FontSize="12"><Run Text="Zalecenie: " FontWeight="SemiBold" Foreground="{StaticResource PrimaryHover}"/><Run Text="{Binding Fix, Mode=OneWay}" Foreground="{StaticResource Text3}"/></TextBlock>
+                                    <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Text3}" TextWrapping="Wrap" Margin="0,2,0,0" Visibility="{Binding HasDetail, Converter={StaticResource BoolVis}}"/>
+                                    <TextBlock TextWrapping="Wrap" Margin="0,4,0,0" FontSize="12"><Run Text="Zalecenie: " FontWeight="SemiBold" Foreground="{DynamicResource PrimaryHover}"/><Run Text="{Binding Fix, Mode=OneWay}" Foreground="{DynamicResource Text3}"/></TextBlock>
                                 </StackPanel>
                             </Grid>
                         </Border>

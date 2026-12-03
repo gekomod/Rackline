@@ -4,8 +4,8 @@
         Title="Rackline" Icon="Assets/rackline.ico"
         Width="1440" Height="900" MinWidth="1180" MinHeight="740"
         WindowStartupLocation="CenterScreen"
-        Background="White"
-        FontFamily="{StaticResource FontSans}" FontSize="13" Foreground="{StaticResource Text}"
+        Background="{DynamicResource Surface}"
+        FontFamily="{StaticResource FontSans}" FontSize="13" Foreground="{DynamicResource Text}"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal">
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="40" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1" CornerRadius="0" UseAeroCaptionButtons="False"/>

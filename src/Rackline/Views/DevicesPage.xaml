@@ -33,34 +33,34 @@
             <Button Command="{Binding ShowInventoryCommand}" Margin="0,0,22,0" AutomationProperties.Name="Inwentarz">
                 <Button.Style>
                     <Style TargetType="Button" BasedOn="{StaticResource BtnLink}">
-                        <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+                        <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
                         <Style.Triggers>
-                            <DataTrigger Binding="{Binding ShowInventory}" Value="True"><Setter Property="Foreground" Value="{StaticResource PrimaryHover}"/></DataTrigger>
+                            <DataTrigger Binding="{Binding ShowInventory}" Value="True"><Setter Property="Foreground" Value="{DynamicResource PrimaryHover}"/></DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </Button.Style>
                 <StackPanel>
                     <TextBlock Text="Inwentarz" FontWeight="SemiBold"/>
-                    <Rectangle Height="2" Fill="{StaticResource Primary}" Margin="0,6,0,0" Visibility="{Binding ShowInventory, Converter={StaticResource BoolVis}}"/>
+                    <Rectangle Height="2" Fill="{DynamicResource Primary}" Margin="0,6,0,0" Visibility="{Binding ShowInventory, Converter={StaticResource BoolVis}}"/>
                 </StackPanel>
             </Button>
             <Button Command="{Binding ShowDiscoveredCommand}" AutomationProperties.Name="Wykryte w sieci">
                 <Button.Style>
                     <Style TargetType="Button" BasedOn="{StaticResource BtnLink}">
-                        <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+                        <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
                         <Style.Triggers>
-                            <DataTrigger Binding="{Binding ShowDiscovered}" Value="True"><Setter Property="Foreground" Value="{StaticResource PrimaryHover}"/></DataTrigger>
+                            <DataTrigger Binding="{Binding ShowDiscovered}" Value="True"><Setter Property="Foreground" Value="{DynamicResource PrimaryHover}"/></DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </Button.Style>
                 <StackPanel>
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="Wykryte w sieci" FontWeight="SemiBold"/>
-                        <Border CornerRadius="999" Padding="7,0" Margin="6,0,0,0" Background="{StaticResource PrimarySoft}">
-                            <TextBlock Text="{Binding DiscoveredCount}" FontSize="11" FontWeight="Bold" Foreground="{StaticResource PrimaryHover}"/>
+                        <Border CornerRadius="999" Padding="7,0" Margin="6,0,0,0" Background="{DynamicResource PrimarySoft}">
+                            <TextBlock Text="{Binding DiscoveredCount}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource PrimaryHover}"/>
                         </Border>
                     </StackPanel>
-                    <Rectangle Height="2" Fill="{StaticResource Primary}" Margin="0,6,0,0" Visibility="{Binding ShowDiscovered, Converter={StaticResource BoolVis}}"/>
+                    <Rectangle Height="2" Fill="{DynamicResource Primary}" Margin="0,6,0,0" Visibility="{Binding ShowDiscovered, Converter={StaticResource BoolVis}}"/>
                 </StackPanel>
             </Button>
         </StackPanel>
@@ -68,7 +68,7 @@
         <!-- Discovered devices -->
         <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,12,0,0" Visibility="{Binding ShowDiscovered, Converter={StaticResource BoolVis}}">
             <DockPanel>
-                <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="18,14">
+                <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="18,14">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -104,22 +104,22 @@
                         <ItemsControl ItemsSource="{Binding DiscoveredRows}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="20,8" Background="White">
+                                    <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="20,8" Background="{DynamicResource Surface}">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="1.6*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="1.8*"/><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="70"/><ColumnDefinition Width="170"/>
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Margin="0,0,8,0" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Text="{Binding Ip}" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{StaticResource Muted}"/>
+                                                <TextBlock Text="{Binding Ip}" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource Muted}"/>
                                             </StackPanel>
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding TypeLabel}" Foreground="{StaticResource Text2}"/>
+                                                <TextBlock Text="{Binding TypeLabel}" Foreground="{DynamicResource Text2}"/>
                                                 <c:StatusPill Kind="{Binding Kind}" Text="{Binding SnmpText}" Margin="0,3,0,0"/>
                                             </StackPanel>
-                                            <TextBlock Grid.Column="2" Text="{Binding Model}" Foreground="{StaticResource Text3}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding D.SysDescr}" Margin="0,0,8,0"/>
-                                            <TextBlock Grid.Column="3" Text="{Binding Source}" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Source}" Margin="0,0,8,0"/>
-                                            <TextBlock Grid.Column="4" Text="{Binding LastSeen}" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding Model}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding D.SysDescr}" Margin="0,0,8,0"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding Source}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Source}" Margin="0,0,8,0"/>
+                                            <TextBlock Grid.Column="4" Text="{Binding LastSeen}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
                                             <StackPanel Grid.Column="5" Orientation="Horizontal" HorizontalAlignment="Right">
                                                 <Button Style="{StaticResource BtnBase}" Height="32" Padding="12,0" Content="Ignoruj" Command="{Binding DataContext.IgnoreCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
                                                 <Button Style="{StaticResource BtnPrimary}" Height="32" Padding="12,0" Content="Dodaj" Margin="8,0,0,0"
@@ -138,20 +138,20 @@
         <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,12,0,0" Visibility="{Binding ShowInventory, Converter={StaticResource BoolVis}}">
             <DockPanel>
                 <!-- Toolbar -->
-                <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="18,14">
+                <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="18,14">
                     <StackPanel>
                         <Grid>
-                            <ListBox Style="{StaticResource Segmented}" Background="{StaticResource Divider}" ItemsSource="{Binding Types}" SelectedItem="{Binding Type}">
+                            <ListBox Style="{StaticResource Segmented}" Background="{DynamicResource Divider}" ItemsSource="{Binding Types}" SelectedItem="{Binding Type}">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <TextBlock><Run Text="{Binding Label, Mode=OneWay}"/> <Run Text="{Binding Count, Mode=OneWay}" Foreground="{StaticResource Subtle}"/></TextBlock>
+                                        <TextBlock><Run Text="{Binding Label, Mode=OneWay}"/> <Run Text="{Binding Count, Mode=OneWay}" Foreground="{DynamicResource Subtle}"/></TextBlock>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                 <Grid Width="260">
                                     <TextBox Style="{StaticResource InputSmall}" Padding="30,0,10,0" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Tag="     Szukaj…"/>
-                                    <c:Icon Data="{StaticResource IcSearch}" Size="15" Foreground="{StaticResource Subtle}" HorizontalAlignment="Left" Margin="12,0,0,0" IsHitTestVisible="False"/>
+                                    <c:Icon Data="{StaticResource IcSearch}" Size="15" Foreground="{DynamicResource Subtle}" HorizontalAlignment="Left" Margin="12,0,0,0" IsHitTestVisible="False"/>
                                 </Grid>
                                 <Button Style="{StaticResource BtnBase}" Margin="12,0,0,0" Command="{Binding ToggleFiltersCommand}">
                                     <StackPanel Orientation="Horizontal">
@@ -171,7 +171,7 @@
 
                 <!-- Footer / pager -->
                 <Grid DockPanel.Dock="Bottom" Margin="20,12">
-                    <TextBlock Text="{Binding Footer}" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Footer}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
                     <ItemsControl ItemsSource="{Binding Pages}" HorizontalAlignment="Right">
                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
@@ -182,8 +182,8 @@
                                 </Button>
                                 <DataTemplate.Triggers>
                                     <DataTrigger Binding="{Binding IsCurrent}" Value="True">
-                                        <Setter TargetName="B" Property="Background" Value="{StaticResource PrimarySoft}"/>
-                                        <Setter TargetName="T" Property="Foreground" Value="{StaticResource PrimaryHover}"/>
+                                        <Setter TargetName="B" Property="Background" Value="{DynamicResource PrimarySoft}"/>
+                                        <Setter TargetName="T" Property="Foreground" Value="{DynamicResource PrimaryHover}"/>
                                         <Setter TargetName="T" Property="FontWeight" Value="SemiBold"/>
                                     </DataTrigger>
                                 </DataTemplate.Triggers>
@@ -222,27 +222,27 @@
                                                 <ColumnDefinition Width="1.5*"/><ColumnDefinition Width="0.8*"/><ColumnDefinition Width="1*"/>
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Orientation="Horizontal">
-                                                <Border Width="36" Height="36" CornerRadius="10" Background="{StaticResource Divider}">
-                                                    <c:Icon x:Name="TypeIcon" Data="{StaticResource IcServer}" Size="17" Foreground="{StaticResource Text3}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                <Border Width="36" Height="36" CornerRadius="10" Background="{DynamicResource Divider}">
+                                                    <c:Icon x:Name="TypeIcon" Data="{StaticResource IcServer}" Size="17" Foreground="{DynamicResource Text3}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                 </Border>
                                                 <StackPanel Margin="12,0,8,0" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding Host}" FontWeight="SemiBold"/>
-                                                    <TextBlock Text="{Binding Ip}" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{StaticResource Muted}"/>
+                                                    <TextBlock Text="{Binding Ip}" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource Muted}"/>
                                                 </StackPanel>
                                             </StackPanel>
                                             <c:StatusPill Grid.Column="1" Kind="{Binding Status}" Text="{Binding StatusLabel}"/>
-                                            <TextBlock Grid.Column="2" Text="{Binding Model}" Foreground="{StaticResource Text2}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
-                                            <TextBlock Grid.Column="3" Text="{Binding System}" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
-                                            <TextBlock Grid.Column="4" Text="{Binding Client}" Foreground="{StaticResource Text2}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
-                                            <TextBlock Grid.Column="5" Text="{Binding Uptime}" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
-                                            <TextBlock x:Name="Bk" Grid.Column="6" Text="{Binding LastBackup}" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding Model}" Foreground="{DynamicResource Text2}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding System}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+                                            <TextBlock Grid.Column="4" Text="{Binding Client}" Foreground="{DynamicResource Text2}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+                                            <TextBlock Grid.Column="5" Text="{Binding Uptime}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="Bk" Grid.Column="6" Text="{Binding LastBackup}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
                                         </Grid>
                                     </Button>
                                     <DataTemplate.Triggers>
                                         <DataTrigger Binding="{Binding Type}" Value="Switch"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcNetwork}"/></DataTrigger>
                                         <DataTrigger Binding="{Binding Type}" Value="Router"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcRouter}"/></DataTrigger>
                                         <DataTrigger Binding="{Binding Type}" Value="AccessPoint"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcWifi}"/></DataTrigger>
-                                        <DataTrigger Binding="{Binding LastBackupFailed}" Value="True"><Setter TargetName="Bk" Property="Foreground" Value="{StaticResource RedText}"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding LastBackupFailed}" Value="True"><Setter TargetName="Bk" Property="Foreground" Value="{DynamicResource RedText}"/></DataTrigger>
                                     </DataTemplate.Triggers>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>

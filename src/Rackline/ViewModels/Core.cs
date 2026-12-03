@@ -76,6 +76,14 @@ public sealed class MainViewModel : ObservableObject
 
     public void ShowShell() => Screen = new ShellViewModel(this, CurrentUser!);
 
+    /// <summary>Re-creates the views of the current screen (after a theme change: colours made by converters).</summary>
+    public void RefreshScreen()
+    {
+        var s = _screen;
+        Screen = null;
+        Screen = s;
+    }
+
     public void Logout()
     {
         (Screen as ShellViewModel)?.Dispose();
@@ -314,6 +322,14 @@ public sealed class ShellViewModel : ObservableObject
         SearchCommand = new RelayCommand(() => { var q = Search.Trim(); Search = ""; Navigate(FinderViewModel.LooksLikeAddress(q) ? "finder" : "devices", q); });
         LogoutCommand = new RelayCommand(() => Confirm("Wylogować się?", "Zostaniesz przeniesiony do ekranu logowania.", "Wyloguj", false, _main.Logout));
         CloseDialogCommand = new RelayCommand(CloseDialog);
+        ToggleThemeCommand = new RelayCommand(() =>
+        {
+            Store.Db.Settings.Theme = ThemeManager.IsDark ? "light" : "dark";
+            Store.Save();
+            ThemeManager.Apply(Store.Db.Settings.Theme);
+            OnPropertyChanged(nameof(ThemeIcon)); OnPropertyChanged(nameof(ThemeTip));
+            _main.RefreshScreen();
+        });
 
         _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
         _toastTimer.Tick += (_, _) => { _toastTimer.Stop(); Toast = null; };
@@ -467,6 +483,9 @@ public sealed class ShellViewModel : ObservableObject
     public RelayCommand SearchCommand { get; }
     public RelayCommand LogoutCommand { get; }
     public RelayCommand CloseDialogCommand { get; }
+    public RelayCommand ToggleThemeCommand { get; }
+    public Geometry ThemeIcon => Res.Geo(ThemeManager.IsDark ? "IcSun" : "IcMoon");
+    public string ThemeTip => ThemeManager.IsDark ? "Tryb jasny" : "Tryb ciemny";
 
     public bool InScope(string client) => (AllowedClients is not { } allowed || allowed.Contains(client)) && (ClientFilter == null || client == ClientFilter);
 

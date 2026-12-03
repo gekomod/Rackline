@@ -58,7 +58,7 @@ public sealed class Meter : FrameworkElement
     public static readonly DependencyProperty FillProperty = DependencyProperty.Register(nameof(Fill), typeof(Brush), typeof(Meter),
         new FrameworkPropertyMetadata(Brushes.SlateBlue, FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty TrackProperty = DependencyProperty.Register(nameof(Track), typeof(Brush), typeof(Meter),
-        new FrameworkPropertyMetadata(new SolidColorBrush(Color.FromRgb(0xf2, 0xf4, 0xf7)), FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
     public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
     public Brush Fill { get => (Brush)GetValue(FillProperty); set => SetValue(FillProperty, value); }
@@ -69,7 +69,7 @@ public sealed class Meter : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight, r = h / 2;
-        dc.DrawRoundedRectangle(Track, null, new Rect(0, 0, w, h), r, r);
+        dc.DrawRoundedRectangle(Track ?? ThemeBrush.Get(this, "Track"), null, new Rect(0, 0, w, h), r, r);
         var fw = Math.Clamp(Value, 0, 100) / 100.0 * w;
         if (fw > 0) dc.DrawRoundedRectangle(Fill, null, new Rect(0, 0, Math.Max(fw, h), h), r, r);
     }
@@ -101,10 +101,6 @@ public sealed class LineChart : FrameworkElement
     public bool ShowGrid { get => (bool)GetValue(ShowGridProperty); set => SetValue(ShowGridProperty, value); }
     public bool FillArea { get => (bool)GetValue(FillAreaProperty); set => SetValue(FillAreaProperty, value); }
 
-    private static readonly Pen GridPen = Freeze(new Pen(new SolidColorBrush(Color.FromRgb(0xf2, 0xf4, 0xf7)), 1));
-    private static readonly Pen BasePen = Freeze(new Pen(new SolidColorBrush(Color.FromRgb(0xea, 0xec, 0xf0)), 1));
-
-    private static Pen Freeze(Pen p) { p.Freeze(); return p; }
 
     protected override void OnRender(DrawingContext dc)
     {
@@ -114,6 +110,8 @@ public sealed class LineChart : FrameworkElement
 
         if (ShowGrid)
         {
+            var GridPen = new Pen(ThemeBrush.Get(this, "Divider"), 1);
+            var BasePen = new Pen(ThemeBrush.Get(this, "Line"), 1);
             for (int i = 0; i < 3; i++)
             {
                 var y = Math.Round(top + (bottom - top) * i / 3) + 0.5;
@@ -153,5 +151,72 @@ public sealed class LineChart : FrameworkElement
             for (int i = 1; i < s.Count; i++) ctx.LineTo(p(s, i), true, true);
         }
         dc.DrawGeometry(null, new Pen(brush, StrokeThickness) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, g);
+    }
+}
+
+/// <summary>Theme brush lookup for code-drawn controls (falls back to a neutral grey).</summary>
+public static class ThemeBrush
+{
+    public static Brush Get(FrameworkElement e, string key) => e.TryFindResource(key) as Brush ?? Brushes.LightGray;
+}
+
+/// <summary>
+/// Semicircle gauge (240° arc): track, value arc coloured by <see cref="Kind"/> (ok / warn / critical) and an optional
+/// marker at <see cref="Mark"/> (e.g. the average or a threshold). Value and Mark are fractions 0..1.
+/// </summary>
+public sealed class Gauge : FrameworkElement
+{
+    public static readonly DependencyProperty ValueProperty = DependencyProperty.Register(nameof(Value), typeof(double), typeof(Gauge),
+        new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty MarkProperty = DependencyProperty.Register(nameof(Mark), typeof(double), typeof(Gauge),
+        new FrameworkPropertyMetadata(-1.0, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty KindProperty = DependencyProperty.Register(nameof(Kind), typeof(StatusKind), typeof(Gauge),
+        new FrameworkPropertyMetadata(StatusKind.Ok, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty ThicknessProperty = DependencyProperty.Register(nameof(Thickness), typeof(double), typeof(Gauge),
+        new FrameworkPropertyMetadata(9.0, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
+    public double Mark { get => (double)GetValue(MarkProperty); set => SetValue(MarkProperty, value); }
+    public StatusKind Kind { get => (StatusKind)GetValue(KindProperty); set => SetValue(KindProperty, value); }
+    public double Thickness { get => (double)GetValue(ThicknessProperty); set => SetValue(ThicknessProperty, value); }
+
+    private const double Sweep = 240, Start = 150;   // degrees, clockwise from the positive x axis (screen coordinates)
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        double w = ActualWidth, h = ActualHeight;
+        if (w <= 0 || h <= 0) return;
+        var t = Thickness;
+        var r = Math.Min(w / 2, h / (1 + Math.Sin(Math.PI / 6))) - t / 2 - 1;   // arc spans below the centre by sin(30°)
+        if (r <= 4) return;
+        var c = new Point(w / 2, t / 2 + 1 + r);
+
+        Point At(double frac)
+        {
+            var a = (Start + Sweep * Math.Clamp(frac, 0, 1)) * Math.PI / 180;
+            return new Point(c.X + r * Math.Cos(a), c.Y + r * Math.Sin(a));
+        }
+        void Arc(double from, double to, Brush brush)
+        {
+            if (to - from <= 0.0005) return;
+            var g = new StreamGeometry();
+            using (var ctx = g.Open())
+            {
+                ctx.BeginFigure(At(from), false, false);
+                ctx.ArcTo(At(to), new Size(r, r), 0, (to - from) * Sweep > 180, SweepDirection.Clockwise, true, false);
+            }
+            dc.DrawGeometry(null, new Pen(brush, t) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, g);
+        }
+
+        Arc(0, 1, ThemeBrush.Get(this, "Track"));
+        var color = Infrastructure.Palette.Status[Kind == StatusKind.Muted ? StatusKind.Info : Kind].Dot;
+        Arc(0, Math.Clamp(Value, 0, 1), color);
+        if (Mark is >= 0 and <= 1)
+        {
+            var a = (Start + Sweep * Mark) * Math.PI / 180;
+            var p1 = new Point(c.X + (r - t / 2 - 2) * Math.Cos(a), c.Y + (r - t / 2 - 2) * Math.Sin(a));
+            var p2 = new Point(c.X + (r + t / 2 + 2) * Math.Cos(a), c.Y + (r + t / 2 + 2) * Math.Sin(a));
+            dc.DrawLine(new Pen(ThemeBrush.Get(this, "Text3"), 2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, p1, p2);
+        }
     }
 }

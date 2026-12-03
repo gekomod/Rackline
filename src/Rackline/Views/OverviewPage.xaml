@@ -33,14 +33,14 @@
                         <Border Style="{StaticResource Card}" Padding="20,18">
                             <StackPanel>
                                 <Grid>
-                                    <TextBlock Text="{Binding Label}" FontWeight="Medium" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Label}" FontWeight="Medium" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
                                     <Border Width="32" Height="32" CornerRadius="9" HorizontalAlignment="Right" Background="{Binding Kind, Converter={StaticResource StatusBrush}, ConverterParameter=bg}">
                                         <Ellipse Width="10" Height="10" Fill="{Binding Kind, Converter={StaticResource StatusBrush}, ConverterParameter=dot}"/>
                                     </Border>
                                 </Grid>
                                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                     <TextBlock Text="{Binding Value}" FontSize="30" FontWeight="Bold"/>
-                                    <TextBlock Text="{Binding Unit}" FontSize="14" FontWeight="Medium" Foreground="{StaticResource Subtle}" Margin="8,0,0,4" VerticalAlignment="Bottom"/>
+                                    <TextBlock Text="{Binding Unit}" FontSize="14" FontWeight="Medium" Foreground="{DynamicResource Subtle}" Margin="8,0,0,4" VerticalAlignment="Bottom"/>
                                 </StackPanel>
                                 <TextBlock Text="{Binding Meta}" Style="{StaticResource Caption}" Margin="0,10,0,0" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
@@ -86,12 +86,12 @@
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
                                             <c:Meter Value="{Binding Health}" Fill="{Binding HealthBar}"/>
-                                            <TextBlock FontSize="11" Foreground="{StaticResource Muted}" Margin="0,6,0,0">
+                                            <TextBlock FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,6,0,0">
                                                 <Run Text="SLA 30 dni ·"/> <Run Text="{Binding Sla, Mode=OneWay}"/>
                                             </TextBlock>
                                         </StackPanel>
                                         <c:StatusPill Grid.Column="2" Kind="{Binding AlertKind}" Text="{Binding AlertText}"/>
-                                        <c:Icon Grid.Column="3" Data="{StaticResource IcChevronRight}" Size="16" Foreground="{StaticResource Subtle}" HorizontalAlignment="Right"/>
+                                        <c:Icon Grid.Column="3" Data="{StaticResource IcChevronRight}" Size="16" Foreground="{DynamicResource Subtle}" HorizontalAlignment="Right"/>
                                     </Grid>
                                 </Button>
                             </DataTemplate>
@@ -147,7 +147,7 @@
                         <StackPanel Margin="0,0,170,0">
                             <TextBlock Text="Ruch WAN" Style="{StaticResource CardTitle}"/>
                             <TextBlock Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis">
-                                <Hyperlink Command="{Binding OpenWanCommand}" Foreground="{StaticResource Muted}" TextDecorations="None"><Run Text="{Binding WanTitle, Mode=OneWay}"/></Hyperlink>
+                                <Hyperlink Command="{Binding OpenWanCommand}" Foreground="{DynamicResource Muted}" TextDecorations="None"><Run Text="{Binding WanTitle, Mode=OneWay}"/></Hyperlink>
                             </TextBlock>
                         </StackPanel>
                         <ComboBox Style="{StaticResource Combo}" Height="30" FontSize="12" Width="160" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip="Router, z którego pokazywany jest ruch WAN"
@@ -159,15 +159,15 @@
                         </ComboBox>
                     </Grid>
                     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,8,0,0">
-                        <Ellipse Width="8" Height="8" Fill="{StaticResource Primary}"/>
-                        <TextBlock FontSize="12" Foreground="{StaticResource Text3}" Margin="6,0,16,0">Pobieranie <Bold><Run Text="{Binding WanInText, Mode=OneWay}"/></Bold></TextBlock>
-                        <Ellipse Width="8" Height="8" Fill="{StaticResource Teal}"/>
-                        <TextBlock FontSize="12" Foreground="{StaticResource Text3}" Margin="6,0,0,0">Wysyłanie <Bold><Run Text="{Binding WanOutText, Mode=OneWay}"/></Bold></TextBlock>
+                        <Ellipse Width="8" Height="8" Fill="{DynamicResource Primary}"/>
+                        <TextBlock FontSize="12" Foreground="{DynamicResource Text3}" Margin="6,0,16,0">Pobieranie <Bold><Run Text="{Binding WanInText, Mode=OneWay}"/></Bold></TextBlock>
+                        <Ellipse Width="8" Height="8" Fill="{DynamicResource Teal}"/>
+                        <TextBlock FontSize="12" Foreground="{DynamicResource Text3}" Margin="6,0,0,0">Wysyłanie <Bold><Run Text="{Binding WanOutText, Mode=OneWay}"/></Bold></TextBlock>
                     </StackPanel>
                     <ItemsControl DockPanel.Dock="Bottom" ItemsSource="{Binding WanLabels}">
                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
-                            <DataTemplate><TextBlock Text="{Binding}" FontSize="11" Foreground="{StaticResource Subtle}" HorizontalAlignment="Center"/></DataTemplate>
+                            <DataTemplate><TextBlock Text="{Binding}" FontSize="11" Foreground="{DynamicResource Subtle}" HorizontalAlignment="Center"/></DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                     <TextBlock DockPanel.Dock="Bottom" Text="{Binding WanNote}" Style="{StaticResource Hint}" FontSize="11" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"/>
@@ -185,7 +185,7 @@
                             <DataTemplate>
                                 <StackPanel Margin="0,8,0,0">
                                     <Grid>
-                                        <TextBlock FontWeight="SemiBold"><Run Text="{Binding Name, Mode=OneWay}"/> <Run Text="{Binding Client, StringFormat='· {0}', Mode=OneWay}" FontWeight="Normal" Foreground="{StaticResource Subtle}"/></TextBlock>
+                                        <TextBlock FontWeight="SemiBold"><Run Text="{Binding Name, Mode=OneWay}"/> <Run Text="{Binding Client, StringFormat='· {0}', Mode=OneWay}" FontWeight="Normal" Foreground="{DynamicResource Subtle}"/></TextBlock>
                                         <TextBlock Text="{Binding Value, StringFormat={}{0}%}" FontWeight="SemiBold" HorizontalAlignment="Right"/>
                                     </Grid>
                                     <c:Meter Value="{Binding Value}" Fill="{Binding Bar}" Margin="0,6,0,0"/>

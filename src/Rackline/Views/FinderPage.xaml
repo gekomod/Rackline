@@ -29,9 +29,9 @@
                                 <StackPanel>
                                     <Grid>
                                         <StackPanel>
-                                            <TextBlock FontSize="15" FontWeight="Bold"><Run Text="{Binding Mac, Mode=OneWay}" FontFamily="{StaticResource FontMono}"/>  <Run Text="{Binding Vendor, Mode=OneWay}" FontWeight="Normal" Foreground="{StaticResource Muted}" FontSize="12"/></TextBlock>
-                                            <TextBlock Margin="0,3,0,0" Foreground="{StaticResource Text3}"><Run Text="IP: "/><Run Text="{Binding Ips, Mode=OneWay}" FontFamily="{StaticResource FontMono}"/><Run Text="   "/><Run Text="{Binding Names, Mode=OneWay}"/></TextBlock>
-                                            <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" Foreground="{StaticResource PrimaryHover}" Margin="0,6,0,0"/>
+                                            <TextBlock FontSize="15" FontWeight="Bold"><Run Text="{Binding Mac, Mode=OneWay}" FontFamily="{StaticResource FontMono}"/>  <Run Text="{Binding Vendor, Mode=OneWay}" FontWeight="Normal" Foreground="{DynamicResource Muted}" FontSize="12"/></TextBlock>
+                                            <TextBlock Margin="0,3,0,0" Foreground="{DynamicResource Text3}"><Run Text="IP: "/><Run Text="{Binding Ips, Mode=OneWay}" FontFamily="{StaticResource FontMono}"/><Run Text="   "/><Run Text="{Binding Names, Mode=OneWay}"/></TextBlock>
+                                            <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryHover}" Margin="0,6,0,0"/>
                                         </StackPanel>
                                         <Button Style="{StaticResource BtnLink}" Content="{Binding InventoryText}" HorizontalAlignment="Right" VerticalAlignment="Top"
                                                 Command="{Binding DataContext.OpenDeviceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Inventory}"
@@ -40,7 +40,7 @@
                                     <ItemsControl ItemsSource="{Binding Places}" Margin="0,10,0,0">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="0,7">
+                                                <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="0,7">
                                                     <Grid>
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="170"/><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="260"/>
@@ -51,7 +51,7 @@
                                                             </TextBlock.Style>
                                                         </TextBlock>
                                                         <TextBlock Grid.Column="1" Text="{Binding Port}" FontFamily="{StaticResource FontMono}" FontSize="12"/>
-                                                        <TextBlock Grid.Column="2" Text="{Binding How}" Foreground="{StaticResource Text3}" TextWrapping="Wrap" Margin="0,0,10,0"/>
+                                                        <TextBlock Grid.Column="2" Text="{Binding How}" Foreground="{DynamicResource Text3}" TextWrapping="Wrap" Margin="0,0,10,0"/>
                                                         <TextBlock Grid.Column="3" Text="{Binding Seen}" Style="{StaticResource Hint}"/>
                                                     </Grid>
                                                 </Border>

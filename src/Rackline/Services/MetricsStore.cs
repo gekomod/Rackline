@@ -8,7 +8,7 @@ using Rackline.Models;
 namespace Rackline.Services;
 
 /// <summary>One poll result. Traffic is in bits per second. <see cref="Up"/> = device answered (availability / SLA).</summary>
-public sealed record MetricSample(long T, double? Cpu, double? Mem, double? Temp, double? Poe, double? WanIn, double? WanOut, bool? Up = null)
+public sealed record MetricSample(long T, double? Cpu, double? Mem, double? Temp, double? Poe, double? WanIn, double? WanOut, bool? Up = null, double? Power = null)
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public DateTime Time => DateTimeOffset.FromUnixTimeSeconds(T).LocalDateTime;
@@ -60,7 +60,22 @@ public sealed class HistoryStore : IDisposable
                                                   source TEXT NOT NULL, name TEXT, first INTEGER NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (mac, ip, seen_by, port));
             CREATE INDEX IF NOT EXISTS ix_sight_ip ON sightings(ip);
             """);
+        // 3.8: server power draw (W) from iLO / iDRAC
+        foreach (var table in new[] { "samples", "agg" })
+            if (!HasColumn(table, "pwr")) Exec($"ALTER TABLE {table} ADD COLUMN pwr REAL;");
         ImportLegacy(Path.Combine(dataDirectory, "metrics"));
+    }
+
+    private bool HasColumn(string table, string column)
+    {
+        lock (_gate)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = $"PRAGMA table_info({table});";
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) if (string.Equals(r.GetString(1), column, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
     }
 
     private void Exec(string sql, params (string, object?)[] args)
@@ -78,8 +93,8 @@ public sealed class HistoryStore : IDisposable
 
     public void Add(string host, MetricSample s)
     {
-        Exec("INSERT OR REPLACE INTO samples(host, t, cpu, mem, temp, poe, wan_in, wan_out, up) VALUES ($h, $t, $c, $m, $te, $p, $i, $o, $u);",
-            ("$h", host), ("$t", s.T), ("$c", s.Cpu), ("$m", s.Mem), ("$te", s.Temp), ("$p", s.Poe), ("$i", s.WanIn), ("$o", s.WanOut), ("$u", s.Up is { } u ? (u ? 1 : 0) : null));
+        Exec("INSERT OR REPLACE INTO samples(host, t, cpu, mem, temp, poe, wan_in, wan_out, up, pwr) VALUES ($h, $t, $c, $m, $te, $p, $i, $o, $u, $w);",
+            ("$h", host), ("$t", s.T), ("$c", s.Cpu), ("$m", s.Mem), ("$te", s.Temp), ("$p", s.Poe), ("$i", s.WanIn), ("$o", s.WanOut), ("$u", s.Up is { } u ? (u ? 1 : 0) : null), ("$w", s.Power));
         if (DateTime.Now - _lastCompact > TimeSpan.FromMinutes(30)) Compact();
     }
 
@@ -95,9 +110,9 @@ public sealed class HistoryStore : IDisposable
             {
                 cmd.Transaction = tx;
                 cmd.CommandText = $"""
-                    INSERT INTO agg(host, t, cpu, mem, temp, poe, wan_in, wan_out, wan_in_max, wan_out_max, up_n, n)
+                    INSERT INTO agg(host, t, cpu, mem, temp, poe, wan_in, wan_out, wan_in_max, wan_out_max, up_n, n, pwr)
                     SELECT host, (t / {Bucket}) * {Bucket}, AVG(cpu), AVG(mem), AVG(temp), AVG(poe), AVG(wan_in), AVG(wan_out), MAX(wan_in), MAX(wan_out),
-                           SUM(CASE WHEN up = 1 OR (up IS NULL AND (cpu IS NOT NULL OR mem IS NOT NULL OR wan_in IS NOT NULL)) THEN 1 ELSE 0 END), COUNT(*)
+                           SUM(CASE WHEN up = 1 OR (up IS NULL AND (cpu IS NOT NULL OR mem IS NOT NULL OR wan_in IS NOT NULL)) THEN 1 ELSE 0 END), COUNT(*), AVG(pwr)
                     FROM samples WHERE t < $cut GROUP BY host, t / {Bucket}
                     ON CONFLICT(host, t) DO UPDATE SET
                         cpu = CASE WHEN excluded.cpu IS NULL THEN agg.cpu WHEN agg.cpu IS NULL THEN excluded.cpu ELSE (agg.cpu * agg.n + excluded.cpu * excluded.n) / (agg.n + excluded.n) END,
@@ -106,6 +121,7 @@ public sealed class HistoryStore : IDisposable
                         poe = CASE WHEN excluded.poe IS NULL THEN agg.poe WHEN agg.poe IS NULL THEN excluded.poe ELSE (agg.poe * agg.n + excluded.poe * excluded.n) / (agg.n + excluded.n) END,
                         wan_in = CASE WHEN excluded.wan_in IS NULL THEN agg.wan_in WHEN agg.wan_in IS NULL THEN excluded.wan_in ELSE (agg.wan_in * agg.n + excluded.wan_in * excluded.n) / (agg.n + excluded.n) END,
                         wan_out = CASE WHEN excluded.wan_out IS NULL THEN agg.wan_out WHEN agg.wan_out IS NULL THEN excluded.wan_out ELSE (agg.wan_out * agg.n + excluded.wan_out * excluded.n) / (agg.n + excluded.n) END,
+                        pwr = CASE WHEN excluded.pwr IS NULL THEN agg.pwr WHEN agg.pwr IS NULL THEN excluded.pwr ELSE (agg.pwr * agg.n + excluded.pwr * excluded.n) / (agg.n + excluded.n) END,
                         wan_in_max = MAX(COALESCE(agg.wan_in_max, 0), COALESCE(excluded.wan_in_max, 0)),
                         wan_out_max = MAX(COALESCE(agg.wan_out_max, 0), COALESCE(excluded.wan_out_max, 0)),
                         up_n = agg.up_n + excluded.up_n, n = agg.n + excluded.n;
@@ -134,9 +150,9 @@ public sealed class HistoryStore : IDisposable
         {
             using var cmd = _db.CreateCommand();
             cmd.CommandText = """
-                SELECT t, cpu, mem, temp, poe, wan_in, wan_out, CASE WHEN n > 0 THEN up_n * 1.0 / n END FROM agg WHERE host = $h AND t >= $f AND t <= $t
+                SELECT t, cpu, mem, temp, poe, wan_in, wan_out, CASE WHEN n > 0 THEN up_n * 1.0 / n END, pwr FROM agg WHERE host = $h AND t >= $f AND t <= $t
                 UNION ALL
-                SELECT t, cpu, mem, temp, poe, wan_in, wan_out, up FROM samples WHERE host = $h AND t >= $f AND t <= $t
+                SELECT t, cpu, mem, temp, poe, wan_in, wan_out, up, pwr FROM samples WHERE host = $h AND t >= $f AND t <= $t
                 ORDER BY 1;
                 """;
             cmd.Parameters.AddWithValue("$h", host);
@@ -144,7 +160,7 @@ public sealed class HistoryStore : IDisposable
             cmd.Parameters.AddWithValue("$t", t);
             using var r = cmd.ExecuteReader();
             while (r.Read())
-                list.Add(new MetricSample(r.GetInt64(0), D(r, 1), D(r, 2), D(r, 3), D(r, 4), D(r, 5), D(r, 6), r.IsDBNull(7) ? null : r.GetDouble(7) >= 0.5));
+                list.Add(new MetricSample(r.GetInt64(0), D(r, 1), D(r, 2), D(r, 3), D(r, 4), D(r, 5), D(r, 6), r.IsDBNull(7) ? null : r.GetDouble(7) >= 0.5, D(r, 8)));
         }
         return list;
     }
@@ -157,7 +173,7 @@ public sealed class HistoryStore : IDisposable
         var step = Math.Max(1, (long)Math.Ceiling(window.TotalSeconds / maxPoints));
         return inWindow.GroupBy(s => s.T / step).Select(g => new MetricSample(g.Key * step,
             Avg(g.Select(s => s.Cpu)), Avg(g.Select(s => s.Mem)), Avg(g.Select(s => s.Temp)), Avg(g.Select(s => s.Poe)),
-            Avg(g.Select(s => s.WanIn)), Avg(g.Select(s => s.WanOut)))).OrderBy(s => s.T).ToList();
+            Avg(g.Select(s => s.WanIn)), Avg(g.Select(s => s.WanOut)), null, Avg(g.Select(s => s.Power)))).OrderBy(s => s.T).ToList();
     }
 
     private static double? Avg(IEnumerable<double?> xs)
@@ -195,11 +211,11 @@ public sealed class HistoryStore : IDisposable
         var rows = Range(host, from, to);
         var pl = CultureInfo.GetCultureInfo("pl-PL");
         string N(double? v, string fmt = "0.##") => v?.ToString(fmt, pl) ?? "";
-        var sb = new StringBuilder("czas;cpu_%;pamiec_%;temperatura_C;poe_W;wan_pobieranie_Mbps;wan_wysylanie_Mbps;dostepny\r\n");
+        var sb = new StringBuilder("czas;cpu_%;pamiec_%;temperatura_C;poe_W;wan_pobieranie_Mbps;wan_wysylanie_Mbps;dostepny;pobor_mocy_W\r\n");
         foreach (var s in rows)
             sb.Append(s.Time.ToString("yyyy-MM-dd HH:mm:ss")).Append(';').Append(N(s.Cpu)).Append(';').Append(N(s.Mem)).Append(';').Append(N(s.Temp)).Append(';')
               .Append(N(s.Poe)).Append(';').Append(N(s.WanIn / 1e6, "0.###")).Append(';').Append(N(s.WanOut / 1e6, "0.###")).Append(';')
-              .Append(s.Up switch { true => "tak", false => "nie", _ => "" }).Append("\r\n");
+              .Append(s.Up switch { true => "tak", false => "nie", _ => "" }).Append(';').Append(N(s.Power, "0")).Append("\r\n");
         File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
         return rows.Count;
     }

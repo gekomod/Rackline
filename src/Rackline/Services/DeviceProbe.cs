@@ -112,7 +112,8 @@ public static class DeviceProbe
         if (previous == null) return;
         if (!inventory)
         {
-            live.Hardware.AddRange(previous.Hardware.Where(h => h.Kind is "cpu" or "mem" or "disk"));
+            live.Hardware.AddRange(previous.Hardware.Where(h => h.Kind is "cpu" or "mem" or "disk" or "nic"));
+            live.NicTime = previous.NicTime;
             live.HardwareModel ??= previous.HardwareModel;
             live.ServiceTag ??= previous.ServiceTag;
             live.InventoryTime = previous.InventoryTime;
@@ -280,6 +281,25 @@ public static class DeviceProbe
                 var gb = Num(r, 6) / 1024.0 / 1024.0;
                 live.Hardware.Add(new HwComponent { Kind = "mem", Name = Txt(r, 13), Value = $"{gb:0.#} GB", Number = gb, Status = HpCondition(Num(r, 20)) });
             }
+            // cpqNicIfPhysAdapterTable: .4 MAC, .5 slot (0 = embedded), .10 port, .11 duplex (3 full), .12 condition,
+            // .14 status (2 ok, 3 general failure, 4 link failure), .33 speed (bit/s)
+            foreach (var (idx, r) in Table(snmp, "1.3.6.1.4.1.232.18.2.3.1.1", 4, 5, 10, 11, 12, 14, 33))
+            {
+                var mac = r.TryGetValue(4, out var mv) && mv.Data is Lextm.SharpSnmpLib.OctetString mo && mo.GetRaw().Length == 6
+                    ? string.Join(":", mo.GetRaw().Select(b => b.ToString("X2"))) : "";
+                if (mac.Length == 0 && !Has(r, 14)) continue;
+                var speed = Num(r, 33) > 100_000 ? Num(r, 33) / 1_000_000.0 : Num(r, 33);
+                var link = Num(r, 14) switch { 2 => true, 4 => false, _ => (bool?)null };
+                live.Hardware.Add(new HwComponent
+                {
+                    Kind = "nic", Name = Num(r, 5) > 0 ? $"Karta w slocie {Num(r, 5)} · port {Num(r, 10)}" : $"Karta wbudowana · port {(Num(r, 10) > 0 ? Num(r, 10) : idx.Split('.').Last())}",
+                    Value = mac.Length > 0 ? mac : "—",
+                    Detail = string.Join(" · ", new[] { link == true ? "link" : link == false ? "brak linku" : "", speed > 0 ? (speed >= 1000 ? $"{speed / 1000:0.#} Gb/s" : $"{speed:0} Mb/s") : "", Num(r, 11) == 3 ? "full duplex" : Num(r, 11) == 2 ? "half duplex" : "" }.Where(x => x.Length > 0)),
+                    Number = link switch { true => 1, false => 0, _ => null }, Number2 = speed > 0 ? speed : null,
+                    Status = Num(r, 12) switch { 3 => "warn", 4 => "critical", _ => link == true ? "ok" : "unknown" },
+                });
+            }
+            live.NicTime = DateTime.Now;
             // cpqDaPhyDrvTable: .3 model, .6 status (2 ok, 3 failed, 4 predictive failure), .45 size MB, .64 location
             foreach (var (idx, r) in Table(snmp, "1.3.6.1.4.1.232.3.2.5.1.1", 3, 6, 45, 64))
             {

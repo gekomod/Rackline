@@ -62,6 +62,23 @@ public sealed class AlertsViewModel : PageViewModel
                 Shell.ShowToast($"Usunięto {n} {Fmt.Pl(n, "alert", "alerty", "alertów")}");
             });
         }, () => Shell.CanOperate && Db.Alerts.Any(a => a.IsResolved && Shell.InScope(a.Client)));
+        ClearAllCommand = new RelayCommand(() =>
+        {
+            var all = Db.Alerts.Where(a => Shell.InScope(a.Client)).ToList();
+            var activeN = all.Count(a => !a.IsResolved);
+            var scope = Shell.ClientFilter != null ? $" klienta {Shell.ClientFilter}" : "";
+            Shell.Confirm($"Usunąć wszystkie alerty{scope} ({all.Count})?",
+                "Wszystkie alerty — także aktywne — zostaną trwale usunięte z listy. Historia w Zdarzeniach zostaje." +
+                (activeN > 0 ? $" Problemy, które nadal występują ({activeN}), pojawią się ponownie przy następnym odczycie urządzeń." : ""),
+                "Usuń wszystkie", true, () =>
+                {
+                    var set = all.ToHashSet();
+                    Db.Alerts.RemoveAll(set.Contains);
+                    Shell.Save();
+                    Shell.Navigate("alerts");
+                    Shell.ShowToast($"Usunięto {all.Count} {Fmt.Pl(all.Count, "alert", "alerty", "alertów")}");
+                });
+        }, () => Shell.CanOperate && Db.Alerts.Any(a => Shell.InScope(a.Client)));
     }
 
     public override string Title => "Alerty";
@@ -96,6 +113,7 @@ public sealed class AlertsViewModel : PageViewModel
     public RelayCommand RulesCommand { get; }
     public RelayCommand DeleteCommand { get; }
     public RelayCommand ClearResolvedCommand { get; }
+    public RelayCommand ClearAllCommand { get; }
 
     private void Apply()
     {

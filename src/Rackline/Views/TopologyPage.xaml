@@ -36,8 +36,8 @@
                             <DrawingBrush TileMode="Tile" Viewport="0,0,22,22" ViewportUnits="Absolute" Viewbox="0,0,22,22" ViewboxUnits="Absolute">
                                 <DrawingBrush.Drawing>
                                     <DrawingGroup>
-                                        <GeometryDrawing Brush="White" Geometry="M0,0 H22 V22 H0Z"/>
-                                        <GeometryDrawing Brush="#e4e7ec"><GeometryDrawing.Geometry><EllipseGeometry Center="1,1" RadiusX="1" RadiusY="1"/></GeometryDrawing.Geometry></GeometryDrawing>
+                                        <GeometryDrawing Brush="Transparent" Geometry="M0,0 H22 V22 H0Z"/>
+                                        <GeometryDrawing Brush="#4098a2b3"><GeometryDrawing.Geometry><EllipseGeometry Center="1,1" RadiusX="1" RadiusY="1"/></GeometryDrawing.Geometry></GeometryDrawing>
                                     </DrawingGroup>
                                 </DrawingBrush.Drawing>
                             </DrawingBrush>
@@ -64,7 +64,7 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
-                            <TextBlock Canvas.Left="30" Canvas.Top="{Binding IsolatedY}" Text="{Binding IsolatedCaption}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Subtle}"
+                            <TextBlock Canvas.Left="30" Canvas.Top="{Binding IsolatedY}" Text="{Binding IsolatedCaption}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Subtle}"
                                        Visibility="{Binding HasIsolated, Converter={StaticResource BoolVis}}"/>
                             <ItemsControl ItemsSource="{Binding Labels}">
                                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -76,13 +76,13 @@
                                 </ItemsControl.ItemContainerStyle>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border x:Name="B" Background="White" CornerRadius="6" Padding="6,1" IsHitTestVisible="False">
-                                            <TextBlock x:Name="T" Text="{Binding Text}" FontSize="11" Foreground="{Binding Foreground, TargetNullValue={StaticResource Muted}}"/>
+                                        <Border x:Name="B" Background="{DynamicResource Surface}" CornerRadius="6" Padding="6,1" IsHitTestVisible="False">
+                                            <TextBlock x:Name="T" Text="{Binding Text}" FontSize="11" Foreground="{Binding Foreground, TargetNullValue={DynamicResource Muted}}"/>
                                         </Border>
                                         <DataTemplate.Triggers>
                                             <DataTrigger Binding="{Binding Fast}" Value="True">
-                                                <Setter TargetName="B" Property="Background" Value="{StaticResource PrimarySoft}"/>
-                                                <Setter TargetName="T" Property="Foreground" Value="{StaticResource PrimaryHover}"/>
+                                                <Setter TargetName="B" Property="Background" Value="{DynamicResource PrimarySoft}"/>
+                                                <Setter TargetName="T" Property="Foreground" Value="{DynamicResource PrimaryHover}"/>
                                             </DataTrigger>
                                         </DataTemplate.Triggers>
                                     </DataTemplate>
@@ -103,14 +103,14 @@
                                         <Button Style="{StaticResource BtnPlain}" Padding="0" Tag="Transparent" AutomationProperties.Name="{Binding Name}" ToolTip="{Binding Model}"
                                                 Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
                                             <Grid>
-                                                <Border x:Name="Glow" CornerRadius="15" Margin="-4" Background="{StaticResource PrimarySoft2}" Visibility="Collapsed"/>
-                                                <Border x:Name="Card" Width="150" Height="56" CornerRadius="12" Background="White" BorderThickness="1" BorderBrush="{StaticResource Line}" Padding="12,0" Effect="{StaticResource SoftShadow}">
+                                                <Border x:Name="Glow" CornerRadius="15" Margin="-4" Background="{DynamicResource PrimarySoft2}" Visibility="Collapsed"/>
+                                                <Border x:Name="Card" Width="150" Height="56" CornerRadius="12" Background="{DynamicResource Surface}" BorderThickness="1" BorderBrush="{DynamicResource Line}" Padding="12,0" Effect="{StaticResource SoftShadow}">
                                                     <StackPanel VerticalAlignment="Center">
                                                         <StackPanel Orientation="Horizontal">
                                                             <Ellipse x:Name="Dot" Width="7" Height="7" Fill="{Binding Status, Converter={StaticResource StatusBrush}, ConverterParameter=dot}" Margin="0,0,7,0"/>
                                                             <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis" MaxWidth="112"/>
                                                         </StackPanel>
-                                                        <TextBlock Text="{Binding Model}" FontSize="11" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Text="{Binding Model}" FontSize="11" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
                                                     </StackPanel>
                                                 </Border>
                                             </Grid>
@@ -123,12 +123,12 @@
                                                 <Setter TargetName="Card" Property="BorderBrush" Value="#fda29b"/>
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding IsUnknown}" Value="True">
-                                                <Setter TargetName="Card" Property="BorderBrush" Value="#d0d5dd"/>
-                                                <Setter TargetName="Card" Property="Background" Value="#fcfcfd"/>
-                                                <Setter TargetName="Dot" Property="Fill" Value="#d0d5dd"/>
+                                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Faint}"/>
+                                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource SurfaceAlt}"/>
+                                                <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource Faint}"/>
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding IsInternet}" Value="True">
-                                                <Setter TargetName="Card" Property="BorderBrush" Value="#d0d5dd"/>
+                                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Faint}"/>
                                                 <Setter TargetName="Card" Property="Effect" Value="{x:Null}"/>
                                                 <Setter TargetName="Dot" Property="Visibility" Value="Collapsed"/>
                                             </DataTrigger>
@@ -151,30 +151,30 @@
                     </StackPanel>
 
                     <!-- Legend -->
-                    <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="16" Background="White" CornerRadius="10" Padding="12,8" Effect="{StaticResource SoftShadow}">
+                    <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="16" Background="{DynamicResource Surface}" CornerRadius="10" Padding="12,8" Effect="{StaticResource SoftShadow}">
                         <StackPanel Orientation="Horizontal">
-                            <Rectangle Width="18" Height="2.5" RadiusX="1" RadiusY="1" Fill="{StaticResource PrimaryLight}" VerticalAlignment="Center"/>
-                            <TextBlock Text="10G+" FontSize="12" Foreground="{StaticResource Text3}" Margin="6,0,16,0"/>
+                            <Rectangle Width="18" Height="2.5" RadiusX="1" RadiusY="1" Fill="{DynamicResource PrimaryLight}" VerticalAlignment="Center"/>
+                            <TextBlock Text="10G+" FontSize="12" Foreground="{DynamicResource Text3}" Margin="6,0,16,0"/>
                             <Rectangle Width="18" Height="1.5" Fill="#c7cdd8" VerticalAlignment="Center"/>
-                            <TextBlock Text="1G i mniej" FontSize="12" Foreground="{StaticResource Text3}" Margin="6,0,16,0"/>
-                            <Line X1="0" X2="18" Stroke="{StaticResource Red}" StrokeThickness="1.5" StrokeDashArray="3 3" VerticalAlignment="Center"/>
-                            <TextBlock Text="Problem z łączem" FontSize="12" Foreground="{StaticResource Text3}" Margin="6,0,0,0"/>
+                            <TextBlock Text="1G i mniej" FontSize="12" Foreground="{DynamicResource Text3}" Margin="6,0,16,0"/>
+                            <Line X1="0" X2="18" Stroke="{DynamicResource Red}" StrokeThickness="1.5" StrokeDashArray="3 3" VerticalAlignment="Center"/>
+                            <TextBlock Text="Problem z łączem" FontSize="12" Foreground="{DynamicResource Text3}" Margin="6,0,0,0"/>
                         </StackPanel>
                     </Border>
 
                     <!-- Zoom -->
-                    <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="16" Background="White" CornerRadius="10" Effect="{StaticResource SoftShadow}">
+                    <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="16" Background="{DynamicResource Surface}" CornerRadius="10" Effect="{StaticResource SoftShadow}">
                         <StackPanel>
                             <Button Style="{StaticResource BtnPlain}" Width="36" Height="36" HorizontalContentAlignment="Center" Command="{Binding ZoomInCommand}" ToolTip="Powiększ">
-                                <c:Icon Data="{StaticResource IcPlus}" Size="16" Foreground="{StaticResource Text3}"/>
+                                <c:Icon Data="{StaticResource IcPlus}" Size="16" Foreground="{DynamicResource Text3}"/>
                             </Button>
-                            <Rectangle Height="1" Fill="{StaticResource Divider}"/>
+                            <Rectangle Height="1" Fill="{DynamicResource Divider}"/>
                             <Button Style="{StaticResource BtnPlain}" Width="36" Height="36" HorizontalContentAlignment="Center" Command="{Binding ZoomOutCommand}" ToolTip="Pomniejsz">
-                                <Rectangle Width="11" Height="1.6" Fill="{StaticResource Text3}"/>
+                                <Rectangle Width="11" Height="1.6" Fill="{DynamicResource Text3}"/>
                             </Button>
-                            <Rectangle Height="1" Fill="{StaticResource Divider}"/>
+                            <Rectangle Height="1" Fill="{DynamicResource Divider}"/>
                             <Button Style="{StaticResource BtnPlain}" Width="36" Height="36" HorizontalContentAlignment="Center" Command="{Binding FitCommand}" ToolTip="Dopasuj do okna">
-                                <c:Icon Data="{StaticResource IcUpDown}" Size="15" Foreground="{StaticResource Text3}"/>
+                                <c:Icon Data="{StaticResource IcUpDown}" Size="15" Foreground="{DynamicResource Text3}"/>
                             </Button>
                         </StackPanel>
                     </Border>
@@ -185,16 +185,16 @@
             <DockPanel Grid.Column="2">
                 <Border DockPanel.Dock="Top" Style="{StaticResource Card}" Padding="18" Visibility="{Binding Selected, Converter={StaticResource NullVis}}">
                     <StackPanel>
-                        <TextBlock Text="Zaznaczony węzeł" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Primary}"/>
+                        <TextBlock Text="Zaznaczony węzeł" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Primary}"/>
                         <TextBlock Text="{Binding SelectedName}" FontSize="20" FontWeight="Bold" Margin="0,12,0,0" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Text="{Binding SelectedSub}" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectedSub}"/>
+                        <TextBlock Text="{Binding SelectedSub}" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectedSub}"/>
                         <ItemsControl ItemsSource="{Binding SelectedStats}" Margin="0,12,-10,0">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Border Style="{StaticResource Tile}" Margin="0,0,10,10">
                                         <StackPanel>
-                                            <TextBlock Text="{Binding Key}" FontSize="11" Foreground="{StaticResource Muted}"/>
+                                            <TextBlock Text="{Binding Key}" FontSize="11" Foreground="{DynamicResource Muted}"/>
                                             <TextBlock Text="{Binding Value}" FontSize="16" FontWeight="Bold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Value}"/>
                                         </StackPanel>
                                     </Border>
@@ -229,9 +229,9 @@
                                         </Border>
                                         <DataTemplate.Triggers>
                                             <DataTrigger Binding="{Binding IsWarn}" Value="True">
-                                                <Setter TargetName="Box" Property="Background" Value="#fffaeb"/>
-                                                <Setter TargetName="Title" Property="Foreground" Value="#93370d"/>
-                                                <Setter TargetName="Text" Property="Foreground" Value="#b54708"/>
+                                                <Setter TargetName="Box" Property="Background" Value="{DynamicResource WarnBg}"/>
+                                                <Setter TargetName="Title" Property="Foreground" Value="{DynamicResource WarnTextStrong}"/>
+                                                <Setter TargetName="Text" Property="Foreground" Value="{DynamicResource WarnText}"/>
                                             </DataTrigger>
                                         </DataTemplate.Triggers>
                                     </DataTemplate>

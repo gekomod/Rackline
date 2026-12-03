@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:c="clr-namespace:Rackline.Controls"
              xmlns:v="clr-namespace:Rackline.Views"
-             Background="White">
+             Background="{DynamicResource Surface}">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="40"/>
@@ -33,7 +33,7 @@
                         <Border Width="18" Height="18" CornerRadius="5" BorderBrush="White" BorderThickness="2.5"/>
                     </Border>
                     <TextBlock Text="Zaloguj się" FontSize="28" FontWeight="Bold" Margin="0,18,0,0"/>
-                    <TextBlock Text="Witaj ponownie. Zaloguj się do konsoli MSP." FontSize="14" Foreground="{StaticResource Muted}" Margin="0,6,0,0"/>
+                    <TextBlock Text="Witaj ponownie. Zaloguj się do konsoli MSP." FontSize="14" Foreground="{DynamicResource Muted}" Margin="0,6,0,0"/>
 
                     <TextBlock Text="E-mail" Style="{StaticResource FieldLabel}" Margin="0,28,0,6"/>
                     <TextBox x:Name="EmailBox" Style="{StaticResource Input}" Text="{Binding Email, UpdateSourceTrigger=PropertyChanged}"/>
@@ -46,26 +46,26 @@
                         <PasswordBox x:Name="Password" Style="{StaticResource PasswordInput}"/>
                         <TextBox x:Name="PasswordPlain" Style="{StaticResource Input}" Padding="12,0,40,0" Visibility="Collapsed"/>
                         <Button Style="{StaticResource BtnPlain}" HorizontalAlignment="Right" Width="32" Height="32" Margin="0,0,6,0" Tag="Transparent" Click="TogglePassword_Click" ToolTip="Pokaż / ukryj hasło" IsTabStop="False">
-                            <c:Icon x:Name="EyeIcon" Data="{StaticResource IcEye}" Size="17" Foreground="{StaticResource Subtle}" HorizontalAlignment="Center"/>
+                            <c:Icon x:Name="EyeIcon" Data="{StaticResource IcEye}" Size="17" Foreground="{DynamicResource Subtle}" HorizontalAlignment="Center"/>
                         </Button>
                     </Grid>
 
                     <CheckBox Style="{StaticResource Check}" IsChecked="{Binding Remember}" Content="Zapamiętaj to urządzenie na 30 dni" Margin="0,16,0,0"/>
 
-                    <Border Background="#fef3f2" CornerRadius="10" Padding="12,10" Margin="0,20,0,0" Visibility="{Binding Error, Converter={StaticResource NullVis}}">
-                        <TextBlock Text="{Binding Error}" Foreground="{StaticResource RedText}" TextWrapping="Wrap"/>
+                    <Border Background="{DynamicResource DangerBg}" CornerRadius="10" Padding="12,10" Margin="0,20,0,0" Visibility="{Binding Error, Converter={StaticResource NullVis}}">
+                        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource RedText}" TextWrapping="Wrap"/>
                     </Border>
-                    <Border Background="{StaticResource PrimarySoft}" CornerRadius="10" Padding="12,10" Margin="0,20,0,0" Visibility="{Binding Info, Converter={StaticResource NullVis}}">
-                        <TextBlock Text="{Binding Info}" Foreground="{StaticResource PrimaryHover}" TextWrapping="Wrap"/>
+                    <Border Background="{DynamicResource PrimarySoft}" CornerRadius="10" Padding="12,10" Margin="0,20,0,0" Visibility="{Binding Info, Converter={StaticResource NullVis}}">
+                        <TextBlock Text="{Binding Info}" Foreground="{DynamicResource PrimaryHover}" TextWrapping="Wrap"/>
                     </Border>
 
                     <Button Style="{StaticResource BtnPrimary}" Height="44" FontSize="14" Margin="0,28,0,0" Content="Zaloguj się" IsDefault="True"
                             Click="Login_Click"/>
 
-                    <Border Background="{StaticResource Hover}" CornerRadius="10" Padding="12,10" Margin="0,28,0,0">
+                    <Border Background="{DynamicResource Hover}" CornerRadius="10" Padding="12,10" Margin="0,28,0,0">
                         <StackPanel Orientation="Horizontal">
-                            <c:Icon Data="{StaticResource IcShield}" Size="15" Foreground="{StaticResource Green}" Margin="0,0,8,0"/>
-                            <TextBlock Text="{Binding Server}" FontSize="12" Foreground="{StaticResource Text3}" TextTrimming="CharacterEllipsis" MaxWidth="330" ToolTip="{Binding Server}"/>
+                            <c:Icon Data="{StaticResource IcShield}" Size="15" Foreground="{DynamicResource Green}" Margin="0,0,8,0"/>
+                            <TextBlock Text="{Binding Server}" FontSize="12" Foreground="{DynamicResource Text3}" TextTrimming="CharacterEllipsis" MaxWidth="330" ToolTip="{Binding Server}"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -95,29 +95,29 @@
                     </Rectangle>
                     <DockPanel Margin="56">
                         <StackPanel DockPanel.Dock="Top" MaxWidth="460" HorizontalAlignment="Left">
-                            <TextBlock Text="Rackline dla dostawców usług IT" FontWeight="SemiBold" Foreground="{StaticResource Primary}"/>
+                            <TextBlock Text="Rackline dla dostawców usług IT" FontWeight="SemiBold" Foreground="#4f46e5"/>
                             <TextBlock Text="Wszyscy klienci, cała sieć — w jednym oknie." FontSize="40" FontWeight="Bold" Foreground="#1e1b4b" TextWrapping="Wrap" LineHeight="44" Margin="0,16,0,0"/>
                             <TextBlock Text="Serwery, switche i routery od wielu producentów. Monitoring, konsola SSH i kopie konfiguracji bez przełączania narzędzi." FontSize="15" Foreground="#3730a3" TextWrapping="Wrap" LineHeight="24" Margin="0,16,0,0"/>
                         </StackPanel>
-                        <TextBlock DockPanel.Dock="Bottom" Text="{Binding Version}" FontSize="12" Foreground="{StaticResource PrimaryHover}"/>
+                        <TextBlock DockPanel.Dock="Bottom" Text="{Binding Version}" FontSize="12" Foreground="#4338ca"/>
                         <StackPanel Width="360" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,0,32">
                             <Border CornerRadius="14" Background="#D9FFFFFF" Padding="16,14">
                                 <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.12" Color="#312e81"/></Border.Effect>
                                 <StackPanel Orientation="Horizontal">
-                                    <Border Width="34" Height="34" CornerRadius="17" Background="#ecfdf3"><Ellipse Width="8" Height="8" Fill="{StaticResource Green}"/></Border>
+                                    <Border Width="34" Height="34" CornerRadius="17" Background="#ecfdf3"><Ellipse Width="8" Height="8" Fill="#12b76a"/></Border>
                                     <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="Kopia konfiguracji wykonana" FontWeight="SemiBold"/>
-                                        <TextBlock Text="core-sw-01 · Cisco C9300 · bez zmian" Style="{StaticResource Caption}"/>
+                                        <TextBlock Text="Kopia konfiguracji wykonana" FontWeight="SemiBold" Foreground="#101828"/>
+                                        <TextBlock Text="core-sw-01 · Cisco C9300 · bez zmian" FontSize="12" Foreground="#667085"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
                             <Border CornerRadius="14" Background="#D9FFFFFF" Padding="16,14" Margin="40,10,0,0">
                                 <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.12" Color="#312e81"/></Border.Effect>
                                 <StackPanel Orientation="Horizontal">
-                                    <Border Width="34" Height="34" CornerRadius="17" Background="{StaticResource PrimarySoft}"><Ellipse Width="8" Height="8" Fill="#6366f1"/></Border>
+                                    <Border Width="34" Height="34" CornerRadius="17" Background="#eef2ff"><Ellipse Width="8" Height="8" Fill="#6366f1"/></Border>
                                     <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="Wykryto zmianę konfiguracji" FontWeight="SemiBold"/>
-                                        <TextBlock Text="rt-ug-01 · +4 / −2 linie" Style="{StaticResource Caption}"/>
+                                        <TextBlock Text="Wykryto zmianę konfiguracji" FontWeight="SemiBold" Foreground="#101828"/>
+                                        <TextBlock Text="rt-ug-01 · +4 / −2 linie" FontSize="12" Foreground="#667085"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>

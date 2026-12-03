@@ -48,7 +48,7 @@
                         <ItemsControl ItemsSource="{Binding Users}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="20,8">
+                                    <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="20,8">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="2.2*"/><ColumnDefinition Width="1.1*"/><ColumnDefinition Width="1.6*"/><ColumnDefinition Width="0.8*"/><ColumnDefinition Width="0.9*"/><ColumnDefinition Width="110"/><ColumnDefinition Width="150"/>
@@ -62,17 +62,17 @@
                                                     <TextBlock Text="{Binding Email}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
                                                 </StackPanel>
                                             </StackPanel>
-                                            <Border Grid.Column="1" CornerRadius="999" Padding="10,3" Background="{StaticResource Divider}" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding Role}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Text2}"/>
+                                            <Border Grid.Column="1" CornerRadius="999" Padding="10,3" Background="{DynamicResource Divider}" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Role}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Text2}"/>
                                             </Border>
-                                            <TextBlock Grid.Column="2" Text="{Binding Scope}" Foreground="{StaticResource Text3}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
-                                            <TextBlock Grid.Column="3" Text="{Binding Mfa}" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="4" Text="{Binding LastActive}" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding Scope}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding Mfa}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="4" Text="{Binding LastActive}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
                                             <c:StatusPill Grid.Column="5" Kind="{Binding Status}" Text="{Binding State}"/>
                                             <StackPanel Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Right">
                                                 <Button Style="{StaticResource BtnBase}" Height="32" Padding="12,0" Content="Edytuj" ToolTip="Rola, dostęp, hasło, zawieszenie"
                                                         Command="{Binding DataContext.EditUserCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
-                                                <Button Style="{StaticResource BtnBase}" Height="32" Padding="12,0" Content="Usuń" Margin="8,0,0,0" Foreground="{StaticResource RedText}"
+                                                <Button Style="{StaticResource BtnBase}" Height="32" Padding="12,0" Content="Usuń" Margin="8,0,0,0" Foreground="{DynamicResource RedText}"
                                                         Command="{Binding DataContext.DeleteUserCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
                                             </StackPanel>
                                         </Grid>
@@ -112,7 +112,7 @@
                                             <Style TargetType="Border">
                                                 <Setter Property="Background" Value="Transparent"/>
                                                 <Style.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{StaticResource Hover}"/></Trigger>
+                                                    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource Hover}"/></Trigger>
                                                 </Style.Triggers>
                                             </Style>
                                         </Border.Style>
@@ -154,7 +154,7 @@
                         </Border>
                         <TextBlock Text="Konfiguracja na urządzeniach:" FontWeight="SemiBold" Margin="0,12,0,4"/>
                         <TextBox Text="{Binding ReceiverHowTo, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontFamily="{StaticResource FontMono}" FontSize="11"
-                                 Background="{StaticResource SurfaceAlt}" BorderThickness="0" Padding="10,8"/>
+                                 Background="{DynamicResource SurfaceAlt}" BorderThickness="0" Padding="10,8"/>
                     </StackPanel>
                 </Border>
             </StackPanel>
@@ -166,7 +166,7 @@
             <Border Style="{StaticResource Card}" Padding="20">
                 <StackPanel>
                     <TextBlock Text="Konto" Style="{StaticResource CardTitle}"/>
-                    <TextBlock Text="{Binding Account}" Foreground="{StaticResource Muted}" Margin="0,4,0,14"/>
+                    <TextBlock Text="{Binding Account}" Foreground="{DynamicResource Muted}" Margin="0,4,0,14"/>
                     <StackPanel Orientation="Horizontal">
                         <Button Style="{StaticResource BtnBase}" Content="Zmień hasło" Command="{Binding ChangePasswordCommand}"/>
                         <Button Style="{StaticResource BtnBase}" Content="Wyloguj" Margin="10,0,0,0" Command="{Binding LogoutCommand}"/>
@@ -176,7 +176,7 @@
             <Border Style="{StaticResource Card}" Padding="20" Margin="0,18,0,0">
                 <StackPanel>
                     <TextBlock Text="Dane lokalne" Style="{StaticResource CardTitle}"/>
-                    <TextBlock Text="Aplikacja działa bez zewnętrznej bazy. Wszystkie dane są zapisywane w pliku JSON na tym komputerze:" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                    <TextBlock Text="Aplikacja działa bez zewnętrznej bazy. Wszystkie dane są zapisywane w pliku JSON na tym komputerze:" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,8"/>
                     <Border Style="{StaticResource Tile}">
                         <TextBlock Text="{Binding DataPath}" FontFamily="{StaticResource FontMono}" FontSize="12" TextWrapping="Wrap"/>
                     </Border>
@@ -202,7 +202,7 @@
                 <ItemsControl ItemsSource="{Binding Clients}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="20,10">
+                            <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="20,10">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="2*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="150"/>
@@ -213,13 +213,13 @@
                                         </Border>
                                         <TextBlock Text="{Binding Client.Name}" FontWeight="SemiBold" Margin="12,0,0,0" VerticalAlignment="Center"/>
                                     </StackPanel>
-                                    <TextBlock Grid.Column="1" Foreground="{StaticResource Text3}" VerticalAlignment="Center"><Run Text="{Binding Online, Mode=OneWay}"/> z <Run Text="{Binding Devices, Mode=OneWay}"/> online</TextBlock>
-                                    <TextBlock Grid.Column="2" Foreground="{StaticResource Text3}" VerticalAlignment="Center" Text="{Binding Alerts, StringFormat='Aktywne alerty: {0}'}"/>
-                                    <TextBlock Grid.Column="3" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Text="{Binding Client.Sla, StringFormat='SLA {0}'}"/>
+                                    <TextBlock Grid.Column="1" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"><Run Text="{Binding Online, Mode=OneWay}"/> z <Run Text="{Binding Devices, Mode=OneWay}"/> online</TextBlock>
+                                    <TextBlock Grid.Column="2" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" Text="{Binding Alerts, StringFormat='Aktywne alerty: {0}'}"/>
+                                    <TextBlock Grid.Column="3" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Text="{Binding Client.Sla, StringFormat='SLA {0}'}"/>
                                     <StackPanel Grid.Column="4" Orientation="Horizontal" HorizontalAlignment="Right">
                                         <Button Style="{StaticResource BtnBase}" Height="32" Padding="12,0" Content="Edytuj"
                                                 Command="{Binding DataContext.EditClientCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
-                                        <Button Style="{StaticResource BtnBase}" Height="32" Padding="12,0" Content="Usuń" Margin="8,0,0,0" Foreground="{StaticResource RedText}"
+                                        <Button Style="{StaticResource BtnBase}" Height="32" Padding="12,0" Content="Usuń" Margin="8,0,0,0" Foreground="{DynamicResource RedText}"
                                                 Command="{Binding DataContext.DeleteClientCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
                                     </StackPanel>
                                 </Grid>
@@ -248,22 +248,22 @@
                     <ItemsControl ItemsSource="{Binding Credentials}" Margin="0,8,0,0">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="20,12">
+                                <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="20,12">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="140"/><ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <Border Width="32" Height="32" CornerRadius="9" Background="#ecfdf3">
-                                            <c:Icon Data="{StaticResource IcLock}" Size="16" Foreground="#027a48" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <Border Width="32" Height="32" CornerRadius="9" Background="{DynamicResource GreenSoft}">
+                                            <c:Icon Data="{StaticResource IcLock}" Size="16" Foreground="{DynamicResource Green}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Border>
                                         <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
                                             <TextBlock Text="{Binding Summary}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
-                                        <TextBlock Grid.Column="2" Text="{Binding Usage}" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding Usage}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
                                         <StackPanel Grid.Column="3" Orientation="Horizontal">
                                             <Button Style="{StaticResource BtnBase}" Height="32" Content="Edytuj" Command="{Binding DataContext.EditCredentialCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
-                                            <Button Style="{StaticResource BtnBase}" Height="32" Content="Usuń" Margin="8,0,0,0" Foreground="{StaticResource RedText}" Command="{Binding DataContext.DeleteCredentialCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                            <Button Style="{StaticResource BtnBase}" Height="32" Content="Usuń" Margin="8,0,0,0" Foreground="{DynamicResource RedText}" Command="{Binding DataContext.DeleteCredentialCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
                                         </StackPanel>
                                     </Grid>
                                 </Border>
@@ -298,7 +298,7 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Grid Margin="0,5">
-                                    <TextBlock Text="{Binding Key}" Foreground="{StaticResource Muted}"/>
+                                    <TextBlock Text="{Binding Key}" Foreground="{DynamicResource Muted}"/>
                                     <TextBlock Text="{Binding Value}" FontWeight="Medium" HorizontalAlignment="Right"/>
                                 </Grid>
                             </DataTemplate>
@@ -328,14 +328,14 @@
                         </StackPanel>
                     </Grid>
                     <Border Style="{StaticResource Tile}" Margin="0,14,0,0">
-                        <TextBlock Text="{Binding LocalSubnetsText}" FontSize="12" Foreground="{StaticResource Text3}" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding LocalSubnetsText}" FontSize="12" Foreground="{DynamicResource Text3}" TextWrapping="Wrap"/>
                     </Border>
                     <TextBlock Text="Brak dodatkowych zakresów — dodaj sieci klientów osiągalne z tego komputera (np. przez VPN)." Style="{StaticResource Hint}" Margin="2,10,0,0"
                                Visibility="{Binding Ranges.Count, Converter={StaticResource NullVis}, ConverterParameter=invert}"/>
                     <ItemsControl ItemsSource="{Binding Ranges}" Margin="0,6,0,0">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="0,8">
+                                <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="0,8">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="150"/>
@@ -348,7 +348,7 @@
                                         <TextBlock x:Name="State" Grid.Column="2" Text="włączony" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,12,0"/>
                                         <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right">
                                             <Button Style="{StaticResource BtnBase}" Height="30" Padding="12,0" Content="Edytuj" Command="{Binding DataContext.EditRangeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
-                                            <Button Style="{StaticResource BtnBase}" Height="30" Padding="12,0" Content="Usuń" Margin="8,0,0,0" Foreground="{StaticResource RedText}" Command="{Binding DataContext.DeleteRangeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                            <Button Style="{StaticResource BtnBase}" Height="30" Padding="12,0" Content="Usuń" Margin="8,0,0,0" Foreground="{DynamicResource RedText}" Command="{Binding DataContext.DeleteRangeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
                                         </StackPanel>
                                     </Grid>
                                 </Border>
@@ -364,15 +364,15 @@
                 <StackPanel>
                     <TextBlock Text="Pliki" Style="{StaticResource CardTitle}"/>
                     <Grid Margin="0,10,0,0">
-                        <TextBlock Text="Historia metryk (48 h dokładnie, 31 dni uśrednione)" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                        <TextBlock Text="Historia metryk (48 h dokładnie, 31 dni uśrednione)" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
                         <Button Style="{StaticResource BtnLink}" Content="Otwórz" HorizontalAlignment="Right" Command="{Binding OpenFolderCommand}" CommandParameter="{Binding MetricsPath}"/>
                     </Grid>
                     <Grid Margin="0,8,0,0">
-                        <TextBlock Text="Wersje konfiguracji urządzeń" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                        <TextBlock Text="Wersje konfiguracji urządzeń" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
                         <Button Style="{StaticResource BtnLink}" Content="Otwórz" HorizontalAlignment="Right" Command="{Binding OpenFolderCommand}" CommandParameter="{Binding ConfigsPath}"/>
                     </Grid>
                     <Grid Margin="0,8,0,0">
-                        <TextBlock Text="Nagrania sesji SSH" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                        <TextBlock Text="Nagrania sesji SSH" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
                         <Button Style="{StaticResource BtnLink}" Content="Otwórz" HorizontalAlignment="Right" Command="{Binding OpenFolderCommand}" CommandParameter="{Binding SessionsPath}"/>
                     </Grid>
                 </StackPanel>
@@ -416,7 +416,7 @@
                         <ItemsControl ItemsSource="{Binding Channels}" Margin="0,10,0,0">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="0,12">
+                                    <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="0,12">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="110"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
@@ -425,7 +425,7 @@
                                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
                                                 <c:StatusPill Kind="{Binding Kind}" Text="{Binding State}" HorizontalAlignment="Left" Margin="0,4,0,0"/>
                                             </StackPanel>
-                                            <TextBlock Grid.Column="1" Text="{Binding Summary}" Foreground="{StaticResource Text3}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Summary}" Foreground="{DynamicResource Text3}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
                                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Button Style="{StaticResource BtnBase}" Height="32" Padding="10,0" Content="Konfiguruj"
                                                         Command="{Binding DataContext.ConfigureChannelCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
@@ -459,7 +459,7 @@
                                             <Ellipse Width="8" Height="8" Fill="{Binding Kind, Converter={StaticResource StatusBrush}, ConverterParameter=dot}" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                             <TextBlock Text="{Binding Channel}" FontWeight="Medium"/>
                                         </StackPanel>
-                                        <TextBlock Grid.Column="2" Text="{Binding Text}" TextWrapping="Wrap" Foreground="{StaticResource Text3}"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding Text}" TextWrapping="Wrap" Foreground="{DynamicResource Text3}"/>
                                     </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
@@ -493,13 +493,13 @@
                         <ItemsControl ItemsSource="{Binding ThresholdRows}" Margin="0,10,0,0">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="0,10">
+                                    <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="0,10">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="200"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Text="{Binding Scope}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="1" Text="{Binding Values}" Foreground="{StaticResource Text3}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Values}" Foreground="{DynamicResource Text3}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
                                             <Button Grid.Column="2" Style="{StaticResource BtnBase}" Height="32" Padding="10,0" Content="Edytuj"
                                                     Visibility="{Binding Target, Converter={StaticResource NullVis}}"
                                                     Command="{Binding DataContext.EditClientThresholdsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
@@ -551,7 +551,7 @@
                         <ItemsControl ItemsSource="{Binding BackupFiles}" Margin="0,6,0,0">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="0,10">
+                                    <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="0,10">
                                         <Grid>
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                             <StackPanel>
@@ -559,7 +559,7 @@
                                                 <TextBlock Text="{Binding Info}" Style="{StaticResource Hint}"/>
                                                 <TextBlock Text="{Binding Name}" Style="{StaticResource Hint}" FontFamily="{StaticResource FontMono}" FontSize="11"/>
                                             </StackPanel>
-                                            <TextBlock Grid.Column="1" Text="{Binding Size}" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Size}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
                                             <Button Grid.Column="2" Style="{StaticResource BtnBase}" Height="32" Padding="10,0" Content="Przywróć" VerticalAlignment="Center"
                                                     Command="{Binding DataContext.RestoreBackupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
                                         </Grid>

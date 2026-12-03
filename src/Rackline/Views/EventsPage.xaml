@@ -51,14 +51,14 @@
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="70"/><ColumnDefinition Width="22"/><ColumnDefinition Width="150"/><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/>
                                                         </Grid.ColumnDefinitions>
-                                                        <TextBlock Text="{Binding Time}" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,6,0,0"/>
+                                                        <TextBlock Text="{Binding Time}" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,6,0,0"/>
                                                         <Grid Grid.Column="1">
-                                                            <Border Width="2" Background="{StaticResource Divider}" HorizontalAlignment="Center"/>
+                                                            <Border Width="2" Background="{DynamicResource Divider}" HorizontalAlignment="Center"/>
                                                             <Ellipse Width="10" Height="10" VerticalAlignment="Top" Margin="0,8,0,0" Fill="{Binding Severity, Converter={StaticResource StatusBrush}, ConverterParameter=dot}"/>
                                                         </Grid>
                                                         <TextBlock Grid.Column="2" Margin="6,5,8,0" TextTrimming="CharacterEllipsis">
                                                             <Hyperlink Command="{Binding DataContext.OpenDeviceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
-                                                                       Foreground="{StaticResource Primary}" TextDecorations="None"><Run Text="{Binding Host, Mode=OneWay}"/></Hyperlink>
+                                                                       Foreground="{DynamicResource Primary}" TextDecorations="None"><Run Text="{Binding Host, Mode=OneWay}"/></Hyperlink>
                                                         </TextBlock>
                                                         <TextBlock Grid.Column="3" Text="{Binding Kind}" Style="{StaticResource Hint}" Margin="0,6,8,0"/>
                                                         <StackPanel Grid.Column="4" Margin="0,4,0,6">

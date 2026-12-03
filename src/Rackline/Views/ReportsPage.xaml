@@ -33,7 +33,7 @@
             <Border Style="{StaticResource Card}" Padding="22" Margin="0,18,0,0">
                 <StackPanel>
                     <TextBlock Text="Zawartość raportu" Style="{StaticResource CardTitle}"/>
-                    <TextBlock TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{StaticResource Text3}" LineHeight="20">
+                    <TextBlock TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource Text3}" LineHeight="20">
                         • Podsumowanie: średnia dostępność, liczba urządzeń, awarie i ostrzeżenia, kopie udane / nieudane<LineBreak/>
                         • Dostępność każdego urządzenia (% odczytów z odpowiedzią), szacowany przestój, średnie CPU i RAM<LineBreak/>
                         • Incydenty: początek, urządzenie, zdarzenie, czas trwania do rozwiązania<LineBreak/>

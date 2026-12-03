@@ -59,6 +59,24 @@ ackline.db` (SQLite) + `metrics\`, `configs\`, `sessions\`, `backups\` |
   aktualizacje, zasilanie i szablony — tylko Administrator; Inżynier sieci — edycja urządzeń i operacje; Technik L1 — operacje;
   Audytor — podgląd. „Dostęp do klientów” (jeden lub kilku po przecinku) ogranicza wszystkie widoki, raporty i zdarzenia.
 
+## iLO / iDRAC przez Redfish, gauge, tryb ciemny (3.8)
+
+- **Redfish przy każdym odczycie** (`Services/RedfishProbe.cs`): gdy urządzenie to iLO / iDRAC i ma login kontrolera
+  (poświadczenie z hasłem; wystarczy konto tylko do odczytu), do odczytu SNMP dochodzi HTTPS Redfish: pobór mocy z pojemnością
+  i min / śr. / maks. kontrolera, zasilacze z napięciem wejściowym, napięcia, temperatury z progami, wentylatory (% lub RPM).
+  Karty sieciowe (EthernetInterfaces → HPE BaseNetworkAdapters → Chassis NetworkAdapters, plus port samego iLO) co 15 min,
+  logi IML / IEL / SEL (`$expand=.`, stronicowanie, do 300 wpisów) co 5 min. Błąd Redfish nie przerywa odczytu SNMP —
+  widać go w banerze karty „Sprzęt” razem z czasem ostatniego udanego odczytu. iLO bez SNMP też działa (sam Redfish).
+- Karty sieciowe także z SNMP iLO (`cpqNicIfPhysAdapterTable`, 1.3.6.1.4.1.232.18.2.3.1.1).
+- **Karta „Sprzęt”**: gauge (pobór mocy / pojemność, napięcie wejściowe, temperatura wlotu, CPU, wentylatory), wykres poboru
+  mocy z 24 h (kolumna `pwr` w `samples` / `agg` w `history.db`, eksport CSV `pobor_mocy_W`), grupy „Napięcia” i „Karty sieciowe”,
+  źródło przy każdym wpisie logu. Panel boczny przewija się (pełny box „Zasilanie”).
+- **Alerty → „Usuń wszystkie”** (w zakresie widocznych klientów; aktywne problemy wrócą przy następnym odczycie).
+- **Tryb ciemny**: przycisk księżyc / słońce na pasku tytułu; `Settings.Theme` = light | dark | system.
+  `Infrastructure/ThemeManager.cs` trzyma pary kolorów jasny / ciemny i podmienia pędzle w `Application.Resources`
+  (dlatego w XAML pędzle motywu są `DynamicResource`); kolory budowane w kodzie biorą się z `Palette` (przebudowa przy zmianie).
+  Nowy kolor w widoku = klucz w `ThemeManager.Colors` + `Theme.xaml`, nigdy `#hex` na sztywno.
+
 ## Baza danych (SQLite)
 
 - `rackline.db` — SQLite z dziennikiem WAL; każdy zapis to jedna transakcja (awaria prądu nie zostawi połowy zapisu).

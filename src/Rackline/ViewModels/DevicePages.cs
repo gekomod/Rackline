@@ -950,6 +950,14 @@ public sealed class DeviceDetailViewModel : PageViewModel
     public IReadOnlyList<HwGroup> HardwareGroups { get; private set; } = Array.Empty<HwGroup>();
     public IReadOnlyList<HwLogRow> HardwareLog { get; private set; } = Array.Empty<HwLogRow>();
     public string HardwareLogTitle { get; private set; } = "";
+    public IReadOnlyList<HwGauge> Gauges { get; private set; } = Array.Empty<HwGauge>();
+    public bool HasGauges => Gauges.Count > 0;
+    public IReadOnlyList<double> PowerSeries { get; private set; } = Array.Empty<double>();
+    public bool HasPowerChart => PowerSeries.Count > 1;
+    public string PowerChartStats { get; private set; } = "";
+    public string PowerChartScale { get; private set; } = "";
+    /// <summary>Hint above the hardware tab: Redfish login missing or Redfish error (null = nothing to say).</summary>
+    public string? RedfishNote { get; private set; }
     public bool IsOverview => Tab == "Przegląd";
     public bool IsInterfaces => Tab == "Interfejsy";
     public bool IsEvents => Tab == "Zdarzenia";
@@ -1047,8 +1055,10 @@ public sealed class DeviceDetailViewModel : PageViewModel
             metrics.Add(new Metric { Label = "Stan sprzętu", Sub = bad > 0 ? $"{bad} {Fmt.Pl(bad, "problem", "problemy", "problemów")}" : "wszystkie podzespoły",
                 Value = live.HardwareStatus switch { "ok" => "OK", "warn" => "Ostrzeżenie", "critical" => "Krytyczny", _ => "—" } });
             metrics.Add(new Metric { Label = "Temperatura", Sub = "CPU (maks.)", Value = live.Temperature is { } t ? $"{t:0.#} °C" : "—", Spark = Spark(s => s.Temp, 100) });
-            metrics.Add(new Metric { Label = "Pobór mocy", Sub = "całkowity", Value = live.PowerW is { } watts ? $"{watts:0} W" : "—" });
-            metrics.Add(new Metric { Label = "Wentylatory", Sub = $"{fans.Count} szt. · średnio", Value = fans.Count > 0 ? $"{fans.Average(f => f.Number!.Value):N0} RPM" : "—" });
+            var pmax = Math.Max(live.PowerCapacityW ?? 0, history.Select(s => s.Power ?? 0).DefaultIfEmpty().Max() * 1.15);
+            metrics.Add(new Metric { Label = "Pobór mocy", Sub = live.PowerAvgW is { } avgW ? $"śr. {avgW:0} W" : "całkowity", Value = live.PowerW is { } watts ? $"{watts:0} W" : "—", Spark = Spark(s => s.Power, pmax) });
+            var pct = fans.Count > 0 && fans.All(f => f.Number2 == 1 || f.Value.EndsWith("%"));
+            metrics.Add(new Metric { Label = "Wentylatory", Sub = $"{fans.Count} szt. · średnio", Value = fans.Count > 0 ? (pct ? $"{fans.Average(f => f.Number!.Value):0} %" : $"{fans.Average(f => f.Number!.Value):N0} RPM") : "—" });
         }
         else if (live != null)
         {
@@ -1161,9 +1171,15 @@ public sealed class DeviceDetailViewModel : PageViewModel
             }).ToList();
         ClientsTitle = $"{clients.Count} {Fmt.Pl(clients.Count, "klient", "klientów", "klientów")} · LAN {clients.Count(c => c.Link == "LAN")} · Wi-Fi {clients.Count(c => c.Link.StartsWith("Wi-Fi"))}";
         if (_tab == "Klienci" && clients.Count == 0) _tab = "Przegląd";
+        var cred = Hub.CredentialFor(Device);
+        RedfishNote = !Redfish.Supported(Device) ? null
+            : !RedfishProbe.CanUse(Device, cred) ? "Podaj login i hasło iLO / iDRAC w edycji urządzenia (wystarczy konto tylko do odczytu) — Rackline odczyta wtedy przez Redfish pobór mocy, napięcia zasilaczy, karty sieciowe i dziennik IML / IEL."
+            : live?.RedfishError is { } re ? re + (live.RedfishTime is { } rt ? $" (ostatni udany odczyt {rt:dd.MM HH:mm})" : "")
+            : null;
         if (!HasHardware)
         {
             HardwareTiles = Array.Empty<HwTile>(); HardwareGroups = Array.Empty<HwGroup>(); HardwareLog = Array.Empty<HwLogRow>();
+            Gauges = Array.Empty<HwGauge>(); PowerSeries = Array.Empty<double>();
             if (_tab == "Sprzęt") _tab = "Przegląd";
             return;
         }
@@ -1192,12 +1208,19 @@ public sealed class DeviceDetailViewModel : PageViewModel
             var items = hw.Where(h => h.Kind == kind).ToList();
             if (items.Count == 0) return;
             var bad = items.Count(i => i.Status is "warn" or "critical");
-            groups.Add(new HwGroup(title, bad > 0 ? $"{bad} z {items.Count} wymaga uwagi" : $"{items.Count} · OK", Worst(items),
-                items.Select(i => new HwRow(i.Name, i.Value, i.Detail, K(i.Status), i.Status switch { "ok" => "OK", "warn" => "Ostrzeżenie", "critical" => "Krytyczny", _ => "Nieznany" })).ToList()));
+            var nic = kind == "nic";
+            var summary = bad > 0 ? $"{bad} z {items.Count} wymaga uwagi"
+                : nic ? $"{items.Count(i => i.Number == 1)} z {items.Count} z linkiem" : $"{items.Count} · OK";
+            groups.Add(new HwGroup(title, summary, Worst(items),
+                items.Select(i => new HwRow(i.Name, i.Value, i.Detail, nic && i.Status is "ok" or "unknown" ? (i.Number == 1 ? StatusKind.Ok : StatusKind.Muted) : K(i.Status),
+                    nic && i.Status is "ok" or "unknown" ? (i.Number == 1 ? "Link" : i.Number == 0 ? "Brak linku" : "—")
+                    : i.Status switch { "ok" => "OK", "warn" => "Ostrzeżenie", "critical" => "Krytyczny", _ => "Nieznany" })).ToList()));
         }
         Group("temp", "Temperatury");
         Group("fan", "Wentylatory");
         Group("psu", "Zasilacze");
+        Group("volt", "Napięcia");
+        Group("nic", "Karty sieciowe");
         Group("cpu", "Procesory");
         Group("mem", "Pamięć");
         Group("disk", "Dyski");
@@ -1205,10 +1228,101 @@ public sealed class DeviceDetailViewModel : PageViewModel
         HardwareGroups = groups;
         HardwareTiles = HardwareTiles.Where(t => t.Value != "—").ToList();
 
-        HardwareLog = live.HardwareLog.Take(100).Select(e => new HwLogRow(
-            e.Time is { } t ? t.ToString(t.Year == DateTime.Now.Year ? "dd.MM HH:mm" : "dd.MM.yyyy HH:mm") : "—", e.Message, K(e.Severity))).ToList();
-        HardwareLogTitle = $"Dziennik sprzętu ({live.HardwareLog.Count}{(live.HardwareLog.Count > 100 ? ", pokazano 100 najnowszych" : "")})";
+        HardwareLog = live.HardwareLog.Take(150).Select(e => new HwLogRow(
+            e.Time is { } t ? t.ToString(t.Year == DateTime.Now.Year ? "dd.MM HH:mm" : "dd.MM.yyyy HH:mm") : "—", e.Message, K(e.Severity), e.Source)).ToList();
+        var sources = live.HardwareLog.Select(e => e.Source).Where(x => x.Length > 0).Distinct().ToList();
+        HardwareLogTitle = $"Dziennik sprzętu{(sources.Count > 0 ? " · " + string.Join(", ", sources) : "")} ({live.HardwareLog.Count}{(live.HardwareLog.Count > 150 ? ", pokazano 150 najnowszych" : "")})";
+        BuildGauges(live);
     }
+
+    private void BuildGauges(DeviceLive live)
+    {
+        var hw = live.Hardware;
+        var gauges = new List<HwGauge>();
+        static StatusKind Level(double frac, double warn, double crit) => frac >= crit ? StatusKind.Down : frac >= warn ? StatusKind.Warn : StatusKind.Ok;
+
+        // Power draw against the supplies' capacity (marker = controller's average)
+        if (live.PowerW is { } w and > 0)
+        {
+            var cap = live.PowerCapacityW ?? hw.Where(h => h.Kind == "psu").Sum(h => h.Max ?? 0);
+            var max = cap > 0 ? cap : Math.Max(w, live.PowerMaxW ?? 0) * 1.5;
+            var sub = string.Join(" · ", new[]
+            {
+                cap > 0 ? $"z {cap:0} W" : "",
+                live.PowerAvgW is { } avg ? $"śr. {avg:0} W" : "",
+                live.PowerMaxW is { } pk ? $"maks. {pk:0} W" + (live.PowerWindowMin is { } win and > 0 ? $" ({(win >= 60 ? win / 60 + " h" : win + " min")})" : "") : "",
+            }.Where(x => x.Length > 0));
+            gauges.Add(new HwGauge("Pobór mocy", $"{w:0} W", sub, w / max, live.PowerAvgW is { } a2 ? a2 / max : -1, Level(w / max, 0.75, 0.9)));
+        }
+
+        // Input voltage of the power supplies (230 V or 120 V grid)
+        var volts = hw.Where(h => h.Kind == "psu" && h.Number2 is > 0).ToList();
+        if (volts.Count > 0)
+        {
+            var v = volts.Average(h => h.Number2!.Value);
+            var high = v > 160;
+            double lo = high ? 180 : 90, hi = high ? 260 : 140, nom = high ? 230 : 120;
+            var off = Math.Abs(v - nom) / nom;
+            var spread = volts.Max(h => h.Number2!.Value) - volts.Min(h => h.Number2!.Value);
+            gauges.Add(new HwGauge("Napięcie wejściowe", $"{v:0} V",
+                string.Join(" · ", volts.Select(h => $"{ShortPsu(h.Name)} {h.Number2:0} V")) + (spread >= 10 ? " · różnica faz / zasilań" : ""),
+                (v - lo) / (hi - lo), (nom - lo) / (hi - lo), off > 0.1 ? StatusKind.Down : off > 0.06 || spread >= 15 ? StatusKind.Warn : StatusKind.Ok));
+        }
+
+        // Inlet (ambient) temperature and the hottest CPU
+        var temps = hw.Where(h => h.Kind == "temp" && h.Number is > 0).ToList();
+        var inlet = temps.FirstOrDefault(h => h.Name.Contains("Inlet", StringComparison.OrdinalIgnoreCase) || h.Name.Contains("Ambient", StringComparison.OrdinalIgnoreCase)
+                                              || h.Name.Contains("otoczenie", StringComparison.OrdinalIgnoreCase) || h.Name.Contains("wlot", StringComparison.OrdinalIgnoreCase));
+        if (inlet != null)
+        {
+            var limit = inlet.Max is > 0 ? inlet.Max!.Value : 42;
+            gauges.Add(new HwGauge("Temperatura wlotu", $"{inlet.Number:0.#} °C", $"próg {limit:0} °C · {inlet.Name}", inlet.Number!.Value / (limit * 1.15), limit / (limit * 1.15),
+                Level(inlet.Number!.Value / limit, 0.85, 1.0)));
+        }
+        var cpu = temps.Where(h => h.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase) || h.Name.StartsWith("Proc", StringComparison.OrdinalIgnoreCase)).OrderByDescending(h => h.Number).FirstOrDefault()
+                  ?? (inlet == null ? temps.OrderByDescending(h => h.Number).FirstOrDefault() : null);
+        if (cpu != null)
+        {
+            var limit = cpu.Max is > 0 ? cpu.Max!.Value : 95;
+            gauges.Add(new HwGauge(cpu.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase) ? "Temperatura CPU" : "Temperatura (maks.)", $"{cpu.Number:0.#} °C",
+                $"próg {limit:0} °C · {cpu.Name}", cpu.Number!.Value / limit, -1, Level(cpu.Number!.Value / limit, 0.85, 0.95)));
+        }
+
+        // Fans: % of maximum speed, or RPM relative to the fastest fan
+        var fans = hw.Where(h => h.Kind == "fan" && h.Number is > 0).ToList();
+        if (fans.Count > 0)
+        {
+            var pct = fans.All(f => f.Number2 == 1 || f.Value.EndsWith("%"));
+            var avg = fans.Average(f => f.Number!.Value);
+            var frac = pct ? avg / 100 : avg / Math.Max(1, fans.Max(f => f.Number!.Value) * 1.25);
+            var bad = fans.Count(f => f.Status is "warn" or "critical");
+            gauges.Add(new HwGauge("Wentylatory", pct ? $"{avg:0} %" : $"{avg:N0} RPM",
+                $"{fans.Count} szt.{(pct ? $" · maks. {fans.Max(f => f.Number):0} %" : "")}{(bad > 0 ? $" · {bad} z problemem" : "")}", frac, -1,
+                bad > 0 ? StatusKind.Down : pct && avg >= 80 ? StatusKind.Warn : StatusKind.Ok));
+        }
+        Gauges = gauges;
+
+        // Power draw over 24 h (history.db)
+        var hist = Hub.Metrics.Query(Device.Host, TimeSpan.FromHours(24), 160).Where(s => s.Power is > 0).ToList();
+        if (hist.Count > 1)
+        {
+            var vals = hist.Select(s => s.Power!.Value).ToList();
+            double vmin = vals.Min(), vmax = vals.Max();
+            var top = Math.Ceiling(vmax * 1.1 / 10) * 10;
+            var bottom = Math.Max(0, Math.Floor(vmin * 0.85 / 10) * 10);
+            PowerSeries = vals.Select(x => (x - bottom) / Math.Max(1, top - bottom)).ToList();
+            PowerChartStats = $"min {vmin:0} W · śr. {vals.Average():0} W · maks. {vmax:0} W · energia ≈ {vals.Average() * (hist[^1].Time - hist[0].Time).TotalHours / 1000:0.##} kWh";
+            PowerChartScale = $"{bottom:0}–{top:0} W · od {hist[0].Time:dd.MM HH:mm}";
+        }
+        else
+        {
+            PowerSeries = Array.Empty<double>();
+            PowerChartStats = "";
+            PowerChartScale = "";
+        }
+    }
+
+    private static string ShortPsu(string name) => name.Replace("Zasilacz ", "PSU ").Replace("Power Supply ", "PSU ").Replace("PS", "PSU ").Replace("PSU U", "PSU").Replace("  ", " ").Trim();
 
     private static string PortLabel(IfStat i)
     {
@@ -1222,7 +1336,11 @@ public sealed class DeviceDetailViewModel : PageViewModel
 public sealed record HwTile(string Label, string Value, string Sub, StatusKind Status);
 public sealed record HwRow(string Name, string Value, string Detail, StatusKind Status, string StatusText);
 public sealed record HwGroup(string Title, string Summary, StatusKind Status, IReadOnlyList<HwRow> Rows);
-public sealed record HwLogRow(string Time, string Message, StatusKind Severity);
+public sealed record HwLogRow(string Time, string Message, StatusKind Severity, string Source = "")
+{
+    public bool HasSource => Source.Length > 0;
+}
+public sealed record HwGauge(string Label, string Value, string Sub, double Fraction, double Mark, StatusKind Kind);
 
 public sealed record NetClientRow(string Name, string Ip, string Mac, string Link, string Online, string Traffic, string? InventoryHost)
 {

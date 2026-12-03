@@ -67,6 +67,7 @@ public partial class App : Application
         if (startHidden && !settings.StartWithWindows && !CustomDataFolder) { Exiting = true; Shutdown(); return; }
         if (!CustomDataFolder) TrayIcon.ApplyAutostart(settings.StartWithWindows);
 
+        Infrastructure.ThemeManager.Apply(settings.Theme);   // before any view is created
         MainWindow = new MainWindow { DataContext = Model };
         MainWindow.Closing += OnMainWindowClosing;
         _tray = new TrayIcon(ShowMainWindow, ExitApplication);
