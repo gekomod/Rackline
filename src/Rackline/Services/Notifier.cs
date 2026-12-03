@@ -1,0 +1,227 @@
+using System.Globalization;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Windows.Threading;
+using MailKit.Net.Smtp;
+using MailKit.Security;
+using MimeKit;
+using Rackline.Data;
+using Rackline.Models;
+
+namespace Rackline.Services;
+
+/// <summary>One delivery attempt (shown in Ustawienia → Powiadomienia).</summary>
+public sealed record NotificationLogEntry(DateTime Time, string Channel, bool Ok, string Text);
+
+/// <summary>
+/// Sends alerts outside the application: Windows notifications (tray), e-mail (SMTP), Telegram and Discord.
+/// Alerts raised within a short window are grouped into one message; quiet hours, pause and minimum
+/// severity are respected. Sending happens in the background and never blocks polling.
+/// </summary>
+public sealed class Notifier
+{
+    private sealed record Item(Alert Alert, Device Device, string Detail, bool Resolved, StatusKind Severity, DateTime Time);
+
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private readonly LocalStore _store;
+    private readonly Dispatcher _ui;
+    private readonly List<Item> _pending = new();
+    private readonly DispatcherTimer _flush;
+    private readonly List<NotificationLogEntry> _log = new();
+
+    /// <summary>Windows notification (set by the tray icon): (title, text, isError).</summary>
+    public Action<string, string, bool>? ShowToast { get; set; }
+    public event Action? LogChanged;
+    public IReadOnlyList<NotificationLogEntry> Log { get { lock (_log) return _log.ToList(); } }
+
+    public Notifier(LocalStore store, Dispatcher ui)
+    {
+        _store = store;
+        _ui = ui;
+        _flush = new DispatcherTimer(TimeSpan.FromSeconds(20), DispatcherPriority.Background, (_, _) => Flush(), ui);
+        _flush.Stop();
+        Alerts.Changed += OnAlert;
+    }
+
+    private NotificationSettings S => _store.Db.Settings.Notify;
+
+    private static int Rank(StatusKind k) => k switch { StatusKind.Down => 3, StatusKind.Warn => 2, StatusKind.Info => 1, _ => 0 };
+    private static int Rank(string min) => min switch { "Down" => 3, "Info" => 1, _ => 2 };
+
+    private void OnAlert(Alert alert, Device device, string detail, bool resolved)
+    {
+        var severity = alert.Severity;
+        if (resolved)
+        {
+            var parts = detail.Split('|');
+            detail = parts[0];
+            if (parts.Length > 1 && Enum.TryParse<StatusKind>(parts[^1], out var was)) severity = was;
+            if (!S.NotifyResolved) return;
+        }
+        if (Rank(severity) < Rank(S.MinSeverity)) return;
+        var item = new Item(alert, device, detail, resolved, severity, DateTime.Now);
+
+        // Windows notification: immediately (unless paused / quiet).
+        if (S.WindowsEnabled && Allowed(severity))
+            ShowToast?.Invoke(Title(item), $"{device.Host} · {detail}", severity == StatusKind.Down && !resolved);
+
+        lock (_pending) _pending.Add(item);
+        if (!_flush.IsEnabled) _flush.Start();   // group everything raised in the next 20 s
+    }
+
+    /// <summary>Pause, quiet hours (critical alerts may pass) — applies to all channels.</summary>
+    public bool Allowed(StatusKind severity, DateTime? now = null)
+    {
+        var t = now ?? DateTime.Now;
+        if (S.PausedUntil is { } p && p > t) return false;
+        if (!S.QuietEnabled) return true;
+        if (S.QuietAllowCritical && severity == StatusKind.Down) return true;
+        return !InQuietHours(S.QuietFrom, S.QuietTo, t);
+    }
+
+    public static bool InQuietHours(string from, string to, DateTime t)
+    {
+        if (!TimeSpan.TryParse(from, CultureInfo.InvariantCulture, out var f) || !TimeSpan.TryParse(to, CultureInfo.InvariantCulture, out var e)) return false;
+        var now = t.TimeOfDay;
+        return f <= e ? now >= f && now < e : now >= f || now < e;   // window may cross midnight
+    }
+
+    private static string Title(Item i) => i.Resolved ? "Rozwiązano" : i.Severity switch
+    {
+        StatusKind.Down => "AWARIA", StatusKind.Warn => "Ostrzeżenie", _ => "Informacja",
+    };
+
+    private void Flush()
+    {
+        _flush.Stop();
+        List<Item> items;
+        lock (_pending) { items = _pending.Where(i => Allowed(i.Severity)).ToList(); _pending.Clear(); }
+        if (items.Count == 0) return;
+        var s = S;
+        var channels = new List<(string Name, Func<string, string, Task> Send)>();
+        if (s.EmailEnabled) channels.Add(("E-mail", SendEmailAsync));
+        if (s.TelegramEnabled) channels.Add(("Telegram", (subject, body) => SendTelegramAsync(subject + "\n\n" + body)));
+        if (s.DiscordEnabled) channels.Add(("Discord", (subject, body) => SendDiscordAsync($"**{subject}**\n{body}")));
+        if (channels.Count == 0) return;
+
+        var (subj, text) = Compose(items);
+        foreach (var (name, send) in channels)
+            _ = Task.Run(async () =>
+            {
+                try { await send(subj, text); AddLog(name, true, subj); }
+                catch (Exception ex) { AddLog(name, false, $"{subj} — {Describe(ex)}"); }
+            });
+    }
+
+    private static (string Subject, string Body) Compose(IReadOnlyList<Item> items)
+    {
+        var worst = items.Where(i => !i.Resolved).Select(i => i.Severity).DefaultIfEmpty(StatusKind.Ok).MaxBy(Rank);
+        string subject;
+        if (items.Count == 1)
+        {
+            var i = items[0];
+            subject = $"[Rackline] {Title(i)}: {i.Device.Host} — {(i.Resolved ? i.Alert.Message + " (rozwiązano)" : i.Alert.Message)}";
+        }
+        else subject = $"[Rackline] {items.Count} zdarzeń{(worst == StatusKind.Down ? " — AWARIA" : "")}: {string.Join(", ", items.Select(i => i.Device.Host).Distinct().Take(4))}";
+
+        var sb = new StringBuilder();
+        foreach (var i in items)
+        {
+            sb.AppendLine($"{(i.Resolved ? "✅" : i.Severity == StatusKind.Down ? "🔴" : i.Severity == StatusKind.Warn ? "🟠" : "🔵")} {Title(i)} · {i.Time:dd.MM HH:mm}");
+            sb.AppendLine($"{i.Device.Host} ({i.Device.Ip}) · {i.Device.Client}");
+            sb.AppendLine(i.Resolved ? $"{i.Alert.Message} — {i.Detail}" : $"{i.Alert.Message}{(i.Detail != i.Alert.Message ? " — " + i.Detail : "")}");
+            sb.AppendLine();
+        }
+        sb.Append("— Rackline · ").Append(Environment.MachineName);
+        return (subject, sb.ToString());
+    }
+
+    private void AddLog(string channel, bool ok, string text)
+    {
+        lock (_log)
+        {
+            _log.Insert(0, new NotificationLogEntry(DateTime.Now, channel, ok, text));
+            if (_log.Count > 100) _log.RemoveAt(_log.Count - 1);
+        }
+        _ui.BeginInvoke(() => LogChanged?.Invoke());
+    }
+
+    private static string Describe(Exception ex) => ex switch
+    {
+        AuthenticationException => "logowanie do serwera SMTP odrzucone — sprawdź użytkownika i hasło (dla Gmail/Microsoft 365 hasło aplikacji)",
+        SslHandshakeException => "błąd SSL/TLS — sprawdź port i tryb zabezpieczeń (587 = STARTTLS, 465 = SSL)",
+        HttpRequestException h => "błąd połączenia: " + h.Message,
+        TaskCanceledException => "przekroczono czas",
+        TimeoutException or System.IO.IOException => "serwer nie odpowiada w czasie — sprawdź adres, port i tryb zabezpieczeń (zapora / antywirus mogą blokować SMTP)",
+        System.Net.Sockets.SocketException so => "nie można połączyć: " + so.Message,
+        _ => ex.Message,
+    };
+
+    // ── Channels ───────────────────────────────────────────────
+
+    private async Task SendEmailAsync(string subject, string body)
+    {
+        var s = S;
+        var to = s.EmailTo.Split(',', ';', ' ').Where(x => x.Contains('@')).ToList();
+        if (s.SmtpHost.Length == 0 || to.Count == 0) throw new InvalidOperationException("Uzupełnij serwer SMTP i adresatów.");
+        var msg = new MimeMessage();
+        msg.From.Add(MailboxAddress.Parse(s.EmailFrom.Length > 0 ? s.EmailFrom : s.SmtpUser));
+        foreach (var t in to) msg.To.Add(MailboxAddress.Parse(t));
+        msg.Subject = subject;
+        msg.Body = new TextPart("plain") { Text = body };
+        using var smtp = new SmtpClient { Timeout = 20000 };
+        var security = s.SmtpSecurity switch { "SSL" => SecureSocketOptions.SslOnConnect, "Brak" => SecureSocketOptions.None, _ => SecureSocketOptions.StartTls };
+        await smtp.ConnectAsync(s.SmtpHost, s.SmtpPort, security);
+        if (s.SmtpUser.Length > 0) await smtp.AuthenticateAsync(s.SmtpUser, Secrets.Unprotect(s.SmtpPasswordEnc));
+        await smtp.SendAsync(new MailKit.SendRequest(msg));
+        await smtp.DisconnectAsync(true);
+    }
+
+    private async Task SendTelegramAsync(string text)
+    {
+        var token = Secrets.Unprotect(S.TelegramTokenEnc);
+        if (token.Length == 0 || S.TelegramChatId.Length == 0) throw new InvalidOperationException("Uzupełnij token bota i Chat ID.");
+        var payload = JsonSerializer.Serialize(new { chat_id = S.TelegramChatId, text, disable_web_page_preview = true });
+        using var resp = await Http.PostAsync($"https://api.telegram.org/bot{token}/sendMessage", new StringContent(payload, Encoding.UTF8, "application/json"));
+        if (!resp.IsSuccessStatusCode)
+        {
+            var err = await resp.Content.ReadAsStringAsync();
+            var desc = err.Contains("\"description\"") ? JsonDocument.Parse(err).RootElement.GetProperty("description").GetString() : err;
+            throw new InvalidOperationException($"Telegram HTTP {(int)resp.StatusCode}: {desc}");
+        }
+    }
+
+    private async Task SendDiscordAsync(string text)
+    {
+        var url = Secrets.Unprotect(S.DiscordWebhookEnc);
+        if (!url.StartsWith("https://")) throw new InvalidOperationException("Uzupełnij adres webhooka Discord.");
+        var payload = JsonSerializer.Serialize(new { content = text.Length > 1900 ? text[..1900] + "…" : text, username = "Rackline" });
+        using var resp = await Http.PostAsync(url, new StringContent(payload, Encoding.UTF8, "application/json"));
+        if (!resp.IsSuccessStatusCode) throw new InvalidOperationException($"Discord HTTP {(int)resp.StatusCode}: {await resp.Content.ReadAsStringAsync()}");
+    }
+
+    /// <summary>Sends a test message through one channel right away (ignores quiet hours); returns null or the error.</summary>
+    public async Task<string?> TestAsync(string channel)
+    {
+        var subject = "[Rackline] Test powiadomień";
+        var body = $"To jest wiadomość testowa z Rackline ({Environment.MachineName}, {DateTime.Now:dd.MM.yyyy HH:mm}).\nJeśli ją widzisz, kanał „{channel}” działa.";
+        try
+        {
+            switch (channel)
+            {
+                case "E-mail": await SendEmailAsync(subject, body); break;
+                case "Telegram": await SendTelegramAsync(subject + "\n\n" + body); break;
+                case "Discord": await SendDiscordAsync($"**{subject}**\n{body}"); break;
+                default: ShowToast?.Invoke("Test powiadomień", "Powiadomienia Windows działają.", false); break;
+            }
+            AddLog(channel, true, subject);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            AddLog(channel, false, $"{subject} — {Describe(ex)}");
+            return Describe(ex);
+        }
+    }
+}

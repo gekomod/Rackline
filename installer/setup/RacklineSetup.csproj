@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Custom installer (design: "Instalator aplikacji · 6 kroków").
+    Runs on .NET Framework 4.8, which ships with Windows 10/11, so the setup itself adds ~1 MB.
+
+    Built twice by ..\..\build.ps1:
+      1. -p:Payload=false → Uninstall.exe (uninstaller only, copied into the install folder)
+      2. -p:Payload=true  → Rackline-Setup.exe with Rackline.exe + Uninstall.exe embedded
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>RacklineSetup</RootNamespace>
+    <ApplicationIcon>..\..\src\Rackline\Assets\rackline.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>$(RacklineVersion)</Version>
+    <Product>Rackline</Product>
+    <Company>MSP Serwis</Company>
+    <Description>Instalator Rackline</Description>
+    <Payload Condition="'$(Payload)' == ''">false</Payload>
+    <AssemblyName Condition="'$(Payload)' == 'true'">Rackline-Setup</AssemblyName>
+    <AssemblyName Condition="'$(Payload)' != 'true'">Uninstall</AssemblyName>
+    <DefineConstants Condition="'$(Payload)' == 'true'">$(DefineConstants);PAYLOAD</DefineConstants>
+    <PayloadDir Condition="'$(PayloadDir)' == ''">$(MSBuildThisFileDirectory)..\..\artifacts\publish</PayloadDir>
+    <UninstallerPath Condition="'$(UninstallerPath)' == ''">$(MSBuildThisFileDirectory)..\..\artifacts\uninstaller\Uninstall.exe</UninstallerPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Microsoft.CSharp" />
+    <Resource Include="..\..\src\Rackline\Assets\Fonts\PlusJakartaSans-*.ttf" Link="Fonts\%(Filename)%(Extension)" />
+    <Resource Include="..\..\src\Rackline\Assets\rackline.ico" Link="rackline.ico" />
+    <EmbeddedResource Include="..\License.txt" LogicalName="License.txt" />
+    <EmbeddedResource Include="..\THIRD-PARTY-NOTICES.txt" LogicalName="THIRD-PARTY-NOTICES.txt" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Payload)' == 'true'">
+    <EmbeddedResource Include="$(PayloadDir)\Rackline.exe" LogicalName="payload.Rackline.exe" />
+    <EmbeddedResource Include="$(UninstallerPath)" LogicalName="payload.Uninstall.exe" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,204 @@
+# Rackline — aplikacja Windows
+
+Natywna aplikacja desktopowa **WPF (.NET 8)** zbudowana na podstawie projektu „Rackline v2” z Claude Design.
+Działa lokalnie, bez serwera i bez zewnętrznej bazy: ten komputer sam odpytuje urządzenia przez **SNMP** i **ICMP**
+oraz łączy się z nimi przez **SSH**.
+
+## Szybki start
+
+| Co | Gdzie |
+|---|---|
+| **Instalator (kreator)** | `artifacts\Rackline-Setup-<wersja>.exe` (np. 3.3.0) |
+| Instalator MSI (GPO / Intune, cicha instalacja) | `artifacts\installer\Rackline-<wersja>-x64.msi` |
+| Login | konto ustawione w kroku „Konto administratora” instalatora |
+| Login bez kreatora (MSI / dane przykładowe) | `a.kowalczyk@msp-serwis.pl` / `Rackline2026!` |
+| Dane | `%LOCALAPPDATA%\Rackline
+ackline.db` (SQLite) + `metrics\`, `configs\`, `sessions\`, `backups\` |
+| Wersja | jedno źródło: `Directory.Build.props` (`RacklineVersion`) — podnoś przy każdym wydaniu |
+
+## Praca w tle, powiadomienia i progi
+
+- **Zasobnik:** zamknięcie okna chowa Rackline do zasobnika — monitoring, kopie i powiadomienia działają dalej.
+  Menu ikony: Otwórz, Odśwież wszystkie, Wstrzymaj powiadomienia na 1 h, Zakończ. Ponowne uruchomienie programu
+  pokazuje działające okno. Autostart po zalogowaniu (`Rackline.exe --tray`) — Ustawienia → Powiadomienia.
+- **Powiadomienia** (Ustawienia → Powiadomienia): Windows (z ikony w zasobniku), e-mail (SMTP: STARTTLS / SSL / bez),
+  Telegram (bot), Discord (webhook). Minimalna ważność, powiadomienie o rozwiązaniu, cisza nocna (awarie mogą przechodzić),
+  grupowanie zdarzeń z ~20 s w jedną wiadomość, przycisk „Test” i lista ostatnich wysyłek z błędami.
+- **Progi alertów** (Ustawienia → Progi alertów): CPU, RAM, zajętość dysku, temperatura, ruch WAN — globalnie,
+  dla klienta i dla urządzenia (Edytuj → Ustawienia zaawansowane); puste = dziedzicz, 0 = wyłączone; histereza przy kasowaniu.
+- **Tryb serwisowy** urządzenia (szczegóły urządzenia): na wybrany czas bez alertów i powiadomień.
+
+## Historia, zdarzenia, raporty (3.6)
+
+- **Historia** (`history.db`, SQLite): próbki z 48 h, 15-minutowe średnie przez **400 dni**, dostępność każdego odczytu (SLA).
+  Stare pliki `metrics\*.json` są importowane, folder zostaje jako `metrics.imported`. Eksport CSV: szczegóły urządzenia → „Eksport metryk (CSV)”.
+- **Zdarzenia** (menu Monitoring): oś czasu — alerty, Syslog, trapy SNMP, kopie, akcje (tryb serwisowy, aktualizacje, zasilanie, szablony),
+  sesje SSH, zmiany w inwentarzu; filtry okres / rodzaj / urządzenie / szukaj, eksport CSV.
+- **Syslog (UDP 514) i trapy SNMP v1/v2c/inform (UDP 162)**: dopasowanie po adresie źródłowym, alerty dla komunikatów krytycznych,
+  linkDown/linkUp, trapów sprzętowych iDRAC/iLO; ochrona przed zalewem (30/s na źródło). Instalator dodaje regułę zapory.
+  Ustawienia → Sondy → „Syslog i trapy SNMP” (porty, poziomy, gotowe polecenia dla MikroTik / Allied / iDRAC / Linux).
+- **Zasilanie** (szczegóły urządzenia): Wake-on-LAN (MAC wykrywany z tablic ARP / klientów routera) oraz włącz / wyłącz / restart
+  serwera przez **Redfish** (iDRAC, iLO, Supermicro, Lenovo) — tylko operacje obsługiwane przez kontroler, z potwierdzeniem.
+- **Szablony MikroTik** (menu Narzędzia): biblioteka skryptów RouterOS ze zmiennymi `{{nazwa}}` (+ `{{host}} {{ip}} {{client}} {{rackline_ip}}`),
+  podgląd, kopia konfiguracji przed zmianą, wykonanie na wielu routerach (REST `/execute` lub SSH) z wynikiem dla każdego.
+- **Raporty PDF** (menu Narzędzia): klient + okres → dostępność (SLA), przestoje, incydenty z czasem trwania, WAN, kopie.
+
+## Mapa, wyszukiwarka, audyt, kopia, uprawnienia (3.7)
+
+- **Mapa sieci:** ruch na połączeniach (grubość wg obciążenia; ≥50 % pomarańczowa, ≥80 % czerwona; etykieta ↓/↑ i % łącza),
+  przeciąganie węzłów myszą (pozycja zapamiętywana dla widoku klienta, „Układ automatyczny” przywraca), eksport PNG (2×) lub SVG (Visio).
+- **Wyszukaj MAC / IP** (Narzędzia, albo wpisz MAC / IP w górnym polu wyszukiwania): port switcha (port z wieloma adresami
+  oznaczony jako łącze w górę), router (ARP), klient Xiaomi (LAN / Wi-Fi), od kiedy i kiedy ostatnio — historia w `history.db`.
+- **Audyt bezpieczeństwa** (Narzędzia): Telnet / FTP / HTTP bez HTTPS, RDP, certyfikaty (wygasłe / wygasające / samopodpisane),
+  SNMP „public”, MikroTik przez REST (usługi bez ograniczeń, konto „admin”, brak reguł zapory / drop w input, MNDP na wszystkich
+  interfejsach, firmware RouterBOARD, RouterOS 6), dyski z ostrzeżeniem (iDRAC / iLO), logowanie jako root, brak kopii. Tylko odczyt; eksport CSV.
+- **Kopia Rackline** (Ustawienia): .zip z bazą, historią i kopiami konfiguracji do folderu / NAS, codziennie z retencją;
+  hasło kopii szyfruje sekrety AES-256-GCM (przywrócenie na innym komputerze). Przywrócenie odbywa się przy ponownym
+  uruchomieniu; poprzednie dane trafiają do `przed-przywroceniem-…`.
+- **Uprawnienia:** tabela w Ustawienia → Użytkownicy i role jest egzekwowana (Pełny = uprawnienie). Domyślnie: konsola SSH,
+  aktualizacje, zasilanie i szablony — tylko Administrator; Inżynier sieci — edycja urządzeń i operacje; Technik L1 — operacje;
+  Audytor — podgląd. „Dostęp do klientów” (jeden lub kilku po przecinku) ogranicza wszystkie widoki, raporty i zdarzenia.
+
+## Baza danych (SQLite)
+
+- `rackline.db` — SQLite z dziennikiem WAL; każdy zapis to jedna transakcja (awaria prądu nie zostawi połowy zapisu).
+  Tabela na kolekcję (urządzenia, klienci, użytkownicy, sejf, alerty…), w każdym wierszu klucz + rekord JSON.
+  Hasła użytkowników: PBKDF2; hasła urządzeń / community: DPAPI (tylko to konto Windows je odczyta).
+- Codzienna kopia `backups
+ackline-RRRRMMDD.db` (14 dni). Uszkodzona baza jest odkładana jako
+  `rackline.db.uszkodzona-…`, a aplikacja wstaje z najnowszej kopii.
+- Przy pierwszym uruchomieniu wersji 3.3+ stary `rackline-db.json` jest importowany i zostaje jako
+  `rackline-db.json.przed-sqlite.bak` (nie jest usuwany).
+
+### Instalator Rackline-Setup.exe
+
+Kreator wg projektu „Instalator aplikacji · 6 kroków” (natywny WPF, .NET Framework 4.8 wbudowany w Windows — ok. 1 MB + aplikacja):
+
+1. **Witamy** — rzeczywiste sprawdzenie wymagań: Windows 10/11 64-bit, uprawnienia administratora, wolne miejsce, wykrycie poprzedniej wersji (aktualizacja).
+2. **Licencja** — akceptacja warunków.
+3. **Lokalizacja i składniki** — folder (domyślnie `C:\Program Files\Rackline`), skróty w menu Start / na pulpicie, uruchamianie przy logowaniu.
+4. **Konto administratora** — imię, e-mail i hasło pierwszego konta oraz wybór, czy dodać dane przykładowe.
+   Zapisywany jest tylko skrót hasła (PBKDF2) w `%ProgramData%\Rackline\provision.json`; aplikacja używa go przy tworzeniu nowej bazy.
+   Jeśli dane już istnieją (aktualizacja), krok tylko o tym informuje — konto i dane zostają.
+5. **Instalacja** — postęp na żywo (zamknięcie działającej aplikacji, pliki, „Aplikacje i funkcje”, skróty, autostart, konto).
+6. **Zakończenie** — „Uruchom Rackline teraz” (uruchamia bez uprawnień administratora), „Pokaż informacje o wersji”.
+
+Dezinstalator (`Uninstall.exe`, ten sam wygląd) jest w „Aplikacje i funkcje”; pyta, czy usunąć też dane użytkownika.
+Cicho: `Uninstall.exe /uninstall /quiet` (dane zostają). Nie instaluj jednocześnie wersji MSI i Setup.exe.
+
+1. **Urządzenia → Dodaj urządzenie** — adres IP, **login i hasło** (zapisywane przy urządzeniu, szyfrowane DPAPI),
+   opcjonalnie SNMP community, oraz **typ**: MikroTik — REST API, MikroTik — SNMP, Router — SNMP, Switch + SNMP,
+   Switch (ping), Access point, Serwer Linux / Windows, Inne — tylko ping.
+   SNMP podajesz w formularzu: **v2c** (community) albo **v3** (użytkownik, SHA/SHA256/MD5, AES/DES, hasła auth/priv);
+   błędy v3 są opisane wprost (nieznany użytkownik, złe hasło auth, błąd odszyfrowania).
+   Typ **„Serwer — SSH (bez SNMP)”**: CPU, pamięć, dyski, interfejsy z ruchem, uptime i temperatura odczytywane przez SSH
+   (Linux/BSD: /proc i df; Windows z OpenSSH: PowerShell/CIM). Wystarczy zwykły użytkownik, polecenia tylko odczytują.
+2. **„Wykryj, co dostępne”** sprawdza równolegle ping, REST API RouterOS (443 → 80), SSH (baner), Winbox (8291) i SNMP,
+   pokazuje wynik ✓/✗ i sam ustawia typ, nazwę (identity) i model. Przy typie „Wykryj automatycznie” dzieje się to przy zapisie.
+3. Wspólne poświadczenie z **Ustawienia → Sejf poświadczeń** jest opcjonalne (Ustawienia zaawansowane formularza).
+4. MikroTik (RouterOS 7): `/ip service enable www-ssl` (z certyfikatem) lub `www`; użytkownik z uprawnieniem `rest-api`/`api`.
+   Certyfikat HTTPS routera jest zapamiętywany przy pierwszym połączeniu (zmiana = alert; reset w edycji urządzenia).
+   Inne urządzenia: włącz SNMP (np. Cisco `snmp-server community <nazwa> RO`).
+
+## Co pobiera z urządzeń
+
+**MikroTik — zakładka Aktualizacje** (REST lub SSH): wersja zainstalowana / najnowsza, kanał (stable, long-term,
+testing, development), aktualizacja RouterOS z restartem, firmware RouterBOARD, restart, lista pakietów — każda operacja
+zmieniająca router wymaga potwierdzenia.
+
+**Routery Xiaomi / Redmi (MiWiFi, np. BE6500)** — bez SNMP; API panelu WWW (logowanie hasłem administratora jak w przeglądarce,
+SHA-256/SHA-1 + nonce): CPU, pamięć, uptime, WAN (prędkość, liczniki, IP, typ połączenia), lista klientów (topologia),
+model i firmware, zakładka **Klienci** (nazwa, IP, MAC, LAN / Wi-Fi 2,4 / 5 GHz, czas online, ruch). Router jest rozpoznawany przy skanowaniu jako brama. Błędne hasło jest próbowane tylko raz na 15 min
+(Xiaomi blokuje konto po kilku błędach).
+
+**MikroTik REST API** (`/rest`, Basic auth): zasoby, identity, temperatura, interfejsy z licznikami i prędkością,
+PVID z bridge, sąsiedzi (MNDP/LLDP/CDP), ARP i tablica MAC bridge — te same wykresy, panel portów i topologia co przy SNMP.
+
+**Serwery Dell iDRAC / HPE iLO (SNMP)** — zakładka **Sprzęt**: model, service tag / numer seryjny, ogólny stan,
+temperatury, wentylatory, zasilacze i pobór mocy (co odczyt), procesory, moduły pamięci i dyski (co 15 min),
+dziennik sprzętu SEL / IML (co 5 min). Alert „Stan sprzętu” z listą podzespołów wymagających uwagi.
+Obciążenia CPU i zajętości RAM systemu operacyjnego kontroler nie zna — do tego SNMP w samym systemie.
+
+**SNMP (co 15–300 s, konfigurowalne w *Ustawienia → Sondy*)**
+- system: nazwa, opis/wersja, uptime
+- interfejsy (IF-MIB, liczniki 64-bit): stan admin/link, prędkość, opis, ruch we/wy, błędy, VLAN (PVID, Q-BRIDGE-MIB)
+- CPU, pamięć, temperatura, PoE — standardowe MIB-y + rozszerzenia MikroTik, Cisco, Juniper
+- **WAN** z routera: interfejs wykrywany automatycznie (ether1, pppoe, wan, Gi0/0/0…) lub ustawiony ręcznie w edycji urządzenia
+
+Historia: 48 h dokładnie + 31 dni uśrednione (15 min) w `metrics\`. Na tej podstawie: wykres WAN 24 h / 7 dni / 30 dni,
+sparkline'y CPU/RAM/temperatury/PoE, panel portów, tabela interfejsów.
+
+**Alerty generowane automatycznie:** urządzenie nie odpowiada / ponownie odpowiada, brak odczytu REST API / SNMP, CPU ≥ 90 %,
+interfejs WAN bez linku, nieudana kopia, wykryta zmiana konfiguracji.
+
+**SSH**
+- **Konsola** — prawdziwy terminal: klawisze idą bezpośrednio do urządzenia (Tab, `?`, strzałki/historia, Ctrl+C,
+  stronicowanie `--More--`), kopiowanie zaznaczenia, wklejanie (Ctrl+V), wiele kart, podgląd drugiej sesji,
+  wysyłanie do wielu sesji naraz, nagrywanie sesji do `sessions\`.
+  Klucz hosta zapisywany przy pierwszym połączeniu; zmiana klucza = ostrzeżenie.
+- **Dziennik kopii** (Kopie → Dziennik): każda próba z godziną, wynikiem, poleceniem, plikiem i pełną treścią błędu;
+  „Konfiguracja” pokazuje treść ostatniej kopii, opis nad listą mówi, co jest kopiowane dla danego urządzenia.
+- **Kopie konfiguracji** — `show running-config` / `/export terse` / `show configuration | display set` (wg producenta,
+  można nadpisać), ręcznie lub wg harmonogramu; nowa wersja tylko przy zmianie, podgląd różnic, retencja.
+
+## Budowanie
+
+Wymagany tylko **.NET 8 SDK** (WiX i biblioteki pobierają się z NuGet):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1                 # aplikacja + MSI
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -SkipInstaller  # tylko Rackline.exe
+dotnet run --project src\Rackline                                    # uruchomienie deweloperskie
+```
+
+## Dane przykładowe
+
+Urządzenia z projektu są oznaczone jako przykładowe — wyświetlają dane z projektu i **nie są odpytywane** ani dostępne w konsoli.
+*Ustawienia → Ogólne → Usuń dane przykładowe* usuwa je, zostawiając Twoje urządzenia, sejf i użytkowników.
+
+## Automatyczne wykrywanie urządzeń
+
+Rackline sam szuka urządzeń do dodania (*Urządzenia → Wykryte w sieci*, baner „W sieci wykryto N urządzeń”):
+- skanuje sieci tego komputera (wykrywane automatycznie) i zakresy z *Ustawienia → Sondy* — ping + tablica ARP
+  (znajduje też hosty blokujące ping), nazwy z DNS,
+- rozpoznaje urządzenia przez SNMP poświadczeniami z sejfu (typ, model) — rozpoznane można dodać jednym kliknięciem
+  („Dodaj rozpoznane”), formularz dodawania wypełnia się sam (z działającym poświadczeniem),
+- bez SNMP podpowiada typ po roli bramy sieci i adresie MAC (MikroTik, Ubiquiti); dodaje też sąsiadów LLDP/CDP
+  zgłaszanych przez monitorowane urządzenia,
+- uruchamia się co 60 min (ustawialne) i od razu po starcie; „Wykryj teraz” — na żądanie; „Ignoruj” ukrywa urządzenie.
+
+Uruchomienie na osobnych danych (np. testy): `Rackline.exe --data C:\Folder\Testowy`.
+
+## Topologia (wykrywana automatycznie)
+
+Przy każdym odczycie SNMP aplikacja pobiera tablice sąsiadów:
+**LLDP** (LLDP-MIB, z adresami zarządzania), **CDP** (Cisco) i **tablicę sąsiadów MikroTika** (MNDP/CDP/LLDP widziane przez RouterOS).
+Z nich budowana jest mapa każdego klienta:
+
+- węzły = urządzenia z inwentarza + **urządzenia spoza inwentarza** (np. AP, telefony, NAS) — z przyciskiem „Dodaj do inwentarza”
+  (formularz wypełnia się nazwą, IP, typem i klientem),
+- połączenia z portami po obu stronach i prędkością; 10G+ wyróżnione, łącza bez linku lub z błędami — czerwone i na liście problemów,
+- „Internet” nad routerami z wykrytym WAN, automatyczny układ warstwowy (Internet → routery → switche → dostęp),
+- zakładka **Sąsiedzi** w szczegółach urządzenia, eksport mapy do SVG (Visio).
+
+Wymaga włączonego LLDP/CDP na urządzeniach (MikroTik: `/ip neighbor discovery-settings`, Cisco: `lldp run` / `cdp run`).
+Dopóki klient nie ma własnych urządzeń, dla „Hotel Bałtyk” wyświetlana jest mapa przykładowa z projektu.
+
+## Struktura
+
+```
+src/Rackline/
+  Services/     SNMP (Snmp, DeviceProbe), monitoring i alerty (Monitoring), historia (MetricsStore),
+                SSH (Ssh: połączenia, terminal), kopie i diff (ConfigBackup), DPAPI i producenci (Secrets)
+  Models/       model danych
+  Data/         LocalStore (SQLite), dane przykładowe, provisioning
+  Data/         LocalStore (zapis atomowy, migracje), dane przykładowe, hasła PBKDF2
+  ViewModels/   logika ekranów (MVVM)
+  Views/        widoki XAML
+  Controls/     ikony, wykresy, statusy
+  Themes/       kolory, typografia i style z projektu
+installer/setup/  kreator Rackline-Setup.exe + Uninstall.exe (WPF, .NET Framework 4.8)
+installer/      projekt WiX v5 (MSI)
+tools/          generator ikony i License.rtf
+build.ps1       publikacja + instalator
+```

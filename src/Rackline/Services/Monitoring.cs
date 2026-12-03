@@ -1,0 +1,528 @@
+using System.IO;
+using System.Net.NetworkInformation;
+using System.Windows.Threading;
+using Rackline.Data;
+using Rackline.Models;
+
+namespace Rackline.Services;
+
+/// <summary>App-wide services, created once at startup.</summary>
+public sealed class ServiceHub : IDisposable
+{
+    public static ServiceHub Current { get; private set; } = null!;
+
+    public ServiceHub(LocalStore store, Dispatcher ui)
+    {
+        Store = store;
+        Metrics = new HistoryStore(store.Directory);
+        Backups = new BackupService(store, ui);
+        Poller = new PollingService(store, Metrics, Backups, ui);
+        Discovery = new Discovery(store, ui);
+        Notifier = new Notifier(store, ui);
+        Receiver = new EventReceiver(store, Metrics, ui);
+        _fullBackupTimer = new System.Windows.Threading.DispatcherTimer(TimeSpan.FromMinutes(20), System.Windows.Threading.DispatcherPriority.Background, async (_, _) => await FullBackupIfDueAsync(), ui);
+        _fullBackupTimer.Start();
+        Alerts.Changed += (alert, device, detail, resolved) =>
+        {
+            try
+            {
+                Metrics.AddEvent(device.Host, device.Client, "alert", resolved ? StatusKind.Ok : alert.Severity,
+                    resolved ? $"{alert.Message} — rozwiązano" : alert.Message, detail.Split('|')[0]);
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException) { }
+        };
+        Current = this;
+    }
+
+    public Discovery Discovery { get; }
+    public Notifier Notifier { get; }
+    private readonly System.Windows.Threading.DispatcherTimer _fullBackupTimer;
+    private bool _fullBackupRunning;
+
+    /// <summary>Daily full backup to the configured folder (Ustawienia → Kopia Rackline).</summary>
+    public async Task<string?> FullBackupIfDueAsync(bool force = false)
+    {
+        var s = Store.Db.Settings;
+        if (_fullBackupRunning || s.FullBackupFolder is not { Length: > 0 } folder) return null;
+        if (!force && (!s.FullBackupDaily || s.LastFullBackup > DateTime.Now.AddHours(-23))) return null;
+        _fullBackupRunning = true;
+        try
+        {
+            var password = Secrets.Unprotect(s.FullBackupPasswordEnc);
+            var path = await Task.Run(() =>
+            {
+                var p = RacklineBackup.Create(Store, Metrics, folder, password.Length > 0 ? password : null);
+                RacklineBackup.Prune(folder, s.FullBackupKeep);
+                return p;
+            });
+            s.LastFullBackup = DateTime.Now; s.LastFullBackupError = null;
+            Store.Save();
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            s.LastFullBackupError = $"{DateTime.Now:dd.MM HH:mm}: {ex.Message}";
+            Store.Save();
+            if (!force) Alerts.Raise(Store.Db, new Device { Host = "Rackline", Client = "" }, StatusKind.Warn, "Kopia Rackline", "Kopia Rackline nieudana", ex.Message);
+            if (force) throw;
+            return null;
+        }
+        finally { _fullBackupRunning = false; }
+    }
+    public EventReceiver Receiver { get; }
+
+    public LocalStore Store { get; }
+    /// <summary>Metric history, availability and the event timeline (history.db).</summary>
+    public HistoryStore Metrics { get; }
+    public HistoryStore History => Metrics;
+    public PollingService Poller { get; }
+    public BackupService Backups { get; }
+
+    public CredentialProfile? CredentialFor(Device d) => Creds.For(Store.Db, d);
+
+    /// <summary>Adds an entry to the event timeline; never throws (history is best effort).</summary>
+    public void Event(Device d, string kind, StatusKind severity, string message, string? detail = null)
+    {
+        try { Metrics.AddEvent(d.Host, d.Client, kind, severity, message, detail); }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException or InvalidOperationException) { }
+    }
+
+    public void Dispose()
+    {
+        _fullBackupTimer.Stop();
+        Poller.Dispose();
+        Receiver.Dispose();
+        try { Metrics.Flush(); } catch { /* best effort on exit */ }
+        Metrics.Dispose();
+    }
+}
+
+public static class Alerts
+{
+    public static string Now => DateTime.Now.ToString("HH:mm");
+
+    /// <summary>New alert (resolved = false) or an alert that was resolved (resolved = true) — used by notifications.</summary>
+    public static event Action<Alert, Device, string, bool>? Changed;
+
+    /// <summary>Opens an alert unless one with the same key is already open for the host (or the device is in
+    /// maintenance mode). Returns true when created.</summary>
+    public static bool Raise(AppDatabase db, Device d, StatusKind severity, string key, string message, string detail)
+    {
+        if (d.InMaintenance && severity != StatusKind.Info) return false;
+        if (db.Alerts.Any(a => a.Host == d.Host && !a.IsResolved && a.Message.StartsWith(key))) return false;
+        var alert = new Alert
+        {
+            Time = Now, Severity = severity, Host = d.Host, Client = d.Client, Message = message, State = "Nowy",
+            Location = d.Location.Length > 0 ? $"{d.Client} · {d.Location}" : d.Client,
+        };
+        alert.Timeline.Add(new TimelineEntry { Time = Now, Message = detail, Kind = severity });
+        db.Alerts.Insert(0, alert);
+        Changed?.Invoke(alert, d, detail, false);
+        return true;
+    }
+
+    public static void Resolve(AppDatabase db, Device d, string key, string detail)
+    {
+        foreach (var a in db.Alerts.Where(a => a.Host == d.Host && !a.IsResolved && a.Message.StartsWith(key)).ToList())
+        {
+            var was = a.Severity;
+            a.Severity = StatusKind.Ok;
+            a.State = "Rozwiązany";
+            a.Timeline.Add(new TimelineEntry { Time = Now, Message = detail, Kind = StatusKind.Ok });
+            if (!d.InMaintenance) Changed?.Invoke(a, d, detail + "|" + was, true);
+        }
+    }
+}
+
+/// <summary>Polls all real (non-demo) devices over SNMP / ICMP on an interval and records metric history.</summary>
+public sealed class PollingService : IDisposable
+{
+    private readonly LocalStore _store;
+    private readonly HistoryStore _metrics;
+    private readonly BackupService _backups;
+    private readonly Dispatcher _ui;
+    private readonly CancellationTokenSource _cts = new();
+    private readonly SemaphoreSlim _wake = new(0);
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Dictionary<string, int> _failures = new();
+    private DateTime _lastFlush = DateTime.Now;
+    private bool _started;
+
+    public PollingService(LocalStore store, HistoryStore metrics, BackupService backups, Dispatcher ui)
+    {
+        _store = store;
+        _metrics = metrics;
+        _backups = backups;
+        _ui = ui;
+    }
+
+    /// <summary>Raised on the UI thread after each polling round.</summary>
+    public event Action? Completed;
+    public DateTime? LastRun { get; private set; }
+    public bool IsBusy { get; private set; }
+
+    public void Start()
+    {
+        if (_started) return;
+        _started = true;
+        _ = Task.Run(LoopAsync);
+    }
+
+    /// <summary>Starts a round now instead of waiting for the interval.</summary>
+    public void PollNow() => _wake.Release();
+
+    private async Task LoopAsync()
+    {
+        try { await Task.Delay(3000, _cts.Token); } catch (OperationCanceledException) { return; }
+        while (!_cts.IsCancellationRequested)
+        {
+            var settings = _store.Db.Settings;
+            try
+            {
+                if (settings.PollingEnabled) await PollAsync(null);
+                await _backups.RunScheduledAsync();
+                // Automatic discovery runs in the background (a scan can take a minute).
+                if (ServiceHub.Current?.Discovery is { IsDue: true, IsRunning: false } discovery)
+                    _ = Task.Run(() => discovery.RunAsync(_cts.Token));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                System.Diagnostics.Debug.WriteLine(ex);
+            }
+            try { await _wake.WaitAsync(TimeSpan.FromSeconds(Math.Max(15, settings.PollIntervalSeconds)), _cts.Token); }
+            catch (OperationCanceledException) { break; }
+        }
+    }
+
+    /// <summary>Polls the given devices (or all real devices) and applies the results on the UI thread.</summary>
+    public async Task PollAsync(IReadOnlyCollection<Device>? only)
+    {
+        await _gate.WaitAsync(_cts.Token);
+        try
+        {
+            var targets = await _ui.InvokeAsync(() => (only ?? _store.Db.Devices).Where(d => !d.IsDemo)
+                .Select(d => (Device: d, Cred: Creds.For(_store.Db, d))).ToList());
+            if (targets.Count == 0) return;
+
+            IsBusy = true;
+            var timeout = _store.Db.Settings.SnmpTimeoutMs;
+            await Parallel.ForEachAsync(targets, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = _cts.Token },
+                async (t, _) => await PollOneAsync(t.Device, t.Cred, timeout));
+
+            LastRun = DateTime.Now;
+            if ((DateTime.Now - _lastFlush).TotalMinutes >= 5) { _metrics.Flush(); _lastFlush = DateTime.Now; }
+            await _ui.InvokeAsync(() => { _store.Save(); Completed?.Invoke(); });
+        }
+        finally
+        {
+            IsBusy = false;
+            _gate.Release();
+        }
+    }
+
+    private async Task PollOneAsync(Device d, CredentialProfile? cred, int timeout)
+    {
+        DeviceProbe.Result? result = null;
+        string? error = null;
+        var pingOk = false;
+
+        if (d.Access == "rest")
+        {
+            try
+            {
+                // Background poll: trust the certificate on first use, never accept a changed one silently.
+                result = await MikroTikRest.CollectAsync(d, cred, d.Live, Math.Max(timeout, 5000),
+                    (stored, _) => stored == null, tp => _ui.Invoke(() => { d.CertThumbprint = tp; }),
+                    onEndpoint: (port, https) => _ui.Invoke(() => { d.RestPort = port; d.RestHttps = https; }));
+            }
+            catch (RestException ex) { error = ex.Message; }
+            catch (Exception ex) { error = "REST API: " + ex.Message; }
+        }
+        else if (d.Access == "xiaomi")
+        {
+            try { result = await XiaomiRouter.CollectAsync(d, cred, d.Live, Math.Max(timeout, 6000)); }
+            catch (RestException ex) { error = ex.Message; }
+            catch (Exception ex) { error = "Router Xiaomi: " + ex.Message; }
+        }
+        else if (d.Access == "ssh")
+        {
+            if (cred == null || cred.Username.Length == 0) error = "Brak loginu SSH — uzupełnij w edycji urządzenia.";
+            else
+                try
+                {
+                    result = await Task.Run(() => SshProbe.Collect(d, cred, d.Live, (stored, _) => stored == null, fp => _ui.Invoke(() => d.HostKey = fp)));
+                }
+                catch (Exception ex) { error = "SSH: " + SshConnector.Describe(ex); }
+        }
+        else if (d.SnmpEnabled)
+        {
+            try { result = await Task.Run(() => DeviceProbe.Collect(d, cred, d.Live, timeout)); }
+            catch (Lextm.SharpSnmpLib.Messaging.TimeoutException) { error = cred?.SnmpVersion == "v3"
+                ? "SNMP v3 nie odpowiada — sprawdź użytkownika, protokoły (SHA/MD5, AES/DES) i hasła oraz listę dostępu na urządzeniu."
+                : "SNMP nie odpowiada — sprawdź community i listę dostępu na urządzeniu."; }
+            catch (Lextm.SharpSnmpLib.Messaging.ErrorException ex) { error = ex.Body is Lextm.SharpSnmpLib.Messaging.ReportMessage
+                ? "SNMP v3: " + ReportText(ex) : "SNMP: urządzenie odrzuciło zapytanie — sprawdź uprawnienia użytkownika / widok MIB."; }
+            catch (SnmpAccessException ex) { error = ex.Message; }
+            catch (Lextm.SharpSnmpLib.Security.DecryptionException) { error = "SNMP v3: błąd odszyfrowania — sprawdź hasło i protokół szyfrowania (AES/DES)."; }
+            catch (Exception ex) { error = "SNMP: " + ex.Message; }
+        }
+        if (result == null)
+        {
+            try
+            {
+                using var ping = new Ping();
+                pingOk = (await ping.SendPingAsync(d.Ip, 1500)).Status == IPStatus.Success;
+            }
+            catch (Exception ex) when (ex is PingException or ArgumentException) { }
+        }
+
+        if (result != null)
+        {
+            var l = result.Live;
+            _metrics.Add(d.Host, new MetricSample(new DateTimeOffset(l.Time).ToUnixTimeSeconds(), l.Cpu, l.Memory, l.Temperature, l.PoeUsedW, l.WanInBps, l.WanOutBps, true));
+            try
+            {
+                string Port(int ifIndex) => l.Interfaces.FirstOrDefault(i => i.Index == ifIndex)?.Name ?? (ifIndex > 0 ? "ifIndex " + ifIndex : "");
+                var items = l.Arp.Select(a => (a.Mac, a.Ip, Port(a.IfIndex), "ARP", (string?)null))
+                    .Concat(l.Fdb.Select(f => (f.Mac, "", Port(f.IfIndex), "tablica MAC", (string?)null)))
+                    .Concat(l.Clients.SelectMany(c => (c.Ip.Length > 0 ? c.Ip.Split(", ") : new[] { "" }).Select(ip => (c.Mac, ip, c.Link, "klient routera", (string?)(c.Name.Length > 0 ? c.Name : null)))))
+                    .Concat(l.Neighbors.Where(n => n.Mac != null).Select(n => (n.Mac!, n.Ip ?? "", n.LocalPort, n.Protocol, (string?)n.Name)))
+                    .ToList();
+                if (items.Count > 0) _metrics.RecordSightings(d.Host, items);
+            }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException) { }
+        }
+        else
+        {
+            // Availability only (SLA): answered ping or not.
+            _metrics.Add(d.Host, new MetricSample(DateTimeOffset.Now.ToUnixTimeSeconds(), null, null, null, null, null, null, pingOk));
+        }
+        await _ui.InvokeAsync(() => Apply(d, result, error, pingOk));
+    }
+
+    /// <summary>SNMPv3 REPORT PDUs (usmStats*) → readable cause.</summary>
+    private static string ReportText(Lextm.SharpSnmpLib.Messaging.ErrorException ex)
+    {
+        var text = ex.Message + " " + (ex.Body is { } body ? string.Join(" ", Lextm.SharpSnmpLib.Messaging.SnmpMessageExtension.Variables(body).Select(v => v.Id.ToString())) : "");
+        return text.Contains("1.3.6.1.6.3.15.1.1.3") ? "nieznany użytkownik."
+            : text.Contains("1.3.6.1.6.3.15.1.1.5") ? "błędne hasło uwierzytelniania (auth) lub protokół SHA/MD5."
+            : text.Contains("1.3.6.1.6.3.15.1.1.6") ? "błąd odszyfrowania — sprawdź hasło i protokół szyfrowania (AES/DES)."
+            : text.Contains("1.3.6.1.6.3.15.1.1.1") ? "nieobsługiwany poziom bezpieczeństwa (np. wymagane szyfrowanie)."
+            : "urządzenie odrzuciło uwierzytelnienie.";
+    }
+
+    private void Apply(Device d, DeviceProbe.Result? result, string? error, bool pingOk)
+    {
+        var db = _store.Db;
+        if (!db.Devices.Contains(d)) return; // deleted meanwhile
+        var reachable = result != null || pingOk;
+        var fails = reachable ? 0 : _failures.GetValueOrDefault(d.Host) + 1;
+        _failures[d.Host] = fails;
+
+        if (result != null)
+        {
+            d.Live = result.Live;
+            d.SysDescr = result.SysDescr;
+            d.Uptime = FormatUptime(result.Live.UptimeSeconds);
+            if (string.IsNullOrWhiteSpace(d.System)) d.System = ShortSystem(result.SysDescr);
+            if (string.IsNullOrWhiteSpace(d.Model) && result.Live.HardwareModel is { Length: > 0 } hm) d.Model = hm;
+        }
+        var monitored = d.Access is "rest" or "ssh" or "xiaomi" || d.SnmpEnabled;
+        var method = d.Access switch { "rest" => "REST API", "ssh" => "SSH", "xiaomi" => "API Xiaomi", _ => "SNMP" };
+        d.PollError = result == null && monitored ? error : null;
+
+        // Reachability
+        if (reachable)
+            Alerts.Resolve(db, d, "Urządzenie nie odpowiada", "Urządzenie ponownie odpowiada");
+        else if (fails >= 2)
+        {
+            Alerts.Raise(db, d, StatusKind.Down, "Urządzenie nie odpowiada", "Urządzenie nie odpowiada", "Brak odpowiedzi (odczyt i ping) w dwóch kolejnych odczytach");
+        }
+
+        // SNMP failing while ping works
+        if (monitored && result == null && pingOk)
+            Alerts.Raise(db, d, StatusKind.Warn, "Brak odczytu", $"Brak odczytu {method}", error ?? $"{method} nie odpowiada");
+        else if (result != null)
+            Alerts.Resolve(db, d, "Brak odczytu", $"Odczyt {method} przywrócony");
+
+        var live = result?.Live;
+        var th = AlertThresholds.Effective(db.Settings.Thresholds, db.Clients.FirstOrDefault(c => c.Name == d.Client)?.Thresholds, d.Thresholds);
+        var over = false;
+        // Threshold alerts with hysteresis (cleared 10 points / 5 °C below the threshold).
+        void Threshold(double? value, double? limit, double hysteresis, string key, Func<double, string> message, Func<double, string> cleared)
+        {
+            if (value is not { } v) return;
+            if (limit is { } l && l > 0 && v >= l) { over = true; Alerts.Raise(db, d, StatusKind.Warn, key, message(v), $"{message(v)} — próg {l:0.#}"); }
+            else if (limit is not { } l2 || l2 <= 0 || v < l2 - hysteresis) Alerts.Resolve(db, d, key, cleared(v));
+        }
+        Threshold(live?.Cpu, th.Cpu, 10, "Wysokie obciążenie CPU", v => $"Wysokie obciążenie CPU ({v:0}%)", v => $"CPU spadło do {v:0}%");
+        Threshold(live?.Memory, th.Memory, 10, "Wysokie użycie pamięci", v => $"Wysokie użycie pamięci ({v:0}%)", v => $"Pamięć {v:0}%");
+        Threshold(live?.Temperature, th.Temperature, 5, "Wysoka temperatura", v => $"Wysoka temperatura ({v:0.#} °C)", v => $"Temperatura {v:0.#} °C");
+        Threshold(live?.WanInBps / 1e6, th.WanMbps, Math.Max(1, (th.WanMbps ?? 0) * 0.1), "Wysoki ruch WAN", v => $"Wysoki ruch WAN ({v:0} Mb/s)", v => $"Ruch WAN {v:0} Mb/s");
+        if (live != null)
+        {
+            var disks = live.Hardware.Where(h => h.Kind == "disk" && h.UsedPercent != null).ToList();
+            var full = th.Disk is > 0 ? disks.Where(h => h.UsedPercent >= th.Disk).ToList() : new List<HwComponent>();
+            if (full.Count > 0)
+            {
+                over = true;
+                var text = string.Join(", ", full.Select(h => $"{h.Name} {h.UsedPercent:0}%"));
+                Alerts.Raise(db, d, StatusKind.Warn, "Mało miejsca na dysku", $"Mało miejsca na dysku ({text})", $"Zajętość powyżej {th.Disk:0}%: {text}");
+            }
+            else if (disks.Count > 0 && (th.Disk is not > 0 || disks.All(h => h.UsedPercent < th.Disk - 3)))
+                Alerts.Resolve(db, d, "Mało miejsca na dysku", "Zajętość dysków poniżej progu");
+        }
+
+        // Server hardware health (iDRAC / iLO)
+        if (live?.HardwareStatus is "warn" or "critical")
+            Alerts.Raise(db, d, live.HardwareStatus == "critical" ? StatusKind.Down : StatusKind.Warn, "Stan sprzętu",
+                live.HardwareStatus == "critical" ? "Krytyczny stan sprzętu" : "Ostrzeżenie sprzętowe",
+                live.Hardware.Where(h => h.Status is "warn" or "critical").Select(h => $"{h.Name}: {h.Value}").ToList() is { Count: > 0 } bad
+                    ? "Wymaga uwagi: " + string.Join(", ", bad.Take(5)) + (bad.Count > 5 ? $" i {bad.Count - 5} więcej" : "")
+                    : "Kontroler zarządzania (iDRAC / iLO) zgłasza problem — sprawdź dziennik sprzętu.");
+        else if (live?.HardwareStatus == "ok")
+            Alerts.Resolve(db, d, "Stan sprzętu", "Stan sprzętu OK");
+
+        // WAN link
+        if (live?.WanName is { } wan)
+        {
+            var wanIf = live.Interfaces.FirstOrDefault(i => i.Name == wan);
+            if (wanIf is { AdminUp: true, OperUp: false })
+                Alerts.Raise(db, d, StatusKind.Down, "Interfejs WAN", $"Interfejs WAN {wan} nieaktywny", $"{wan}: brak linku");
+            else if (wanIf?.OperUp == true)
+                Alerts.Resolve(db, d, "Interfejs WAN", $"{wan}: link aktywny");
+        }
+
+        // Status
+        var errors = live?.Interfaces.Any(i => i.IsPhysical && i.ErrorsDelta > 0) == true;
+        d.Status = !reachable
+            ? (fails >= 2 ? StatusKind.Down : d.Status)
+            : (result == null && monitored) || over || errors ? StatusKind.Warn : StatusKind.Ok;
+    }
+
+    public static string FormatUptime(long seconds)
+    {
+        if (seconds <= 0) return "—";
+        var t = TimeSpan.FromSeconds(seconds);
+        return t.TotalDays >= 1 ? $"{(int)t.TotalDays} d" : t.TotalHours >= 1 ? $"{(int)t.TotalHours} h" : $"{Math.Max(1, (int)t.TotalMinutes)} min";
+    }
+
+    private static string ShortSystem(string sysDescr)
+    {
+        var line = sysDescr.Split('\n', '\r').FirstOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
+        return line.Length > 40 ? line[..40] + "…" : line;
+    }
+
+    public void Dispose()
+    {
+        _cts.Cancel();
+    }
+}
+
+/// <summary>Configuration backups over SSH (manual and scheduled).</summary>
+public sealed class BackupService
+{
+    private readonly LocalStore _store;
+    private readonly Dispatcher _ui;
+
+    public BackupService(LocalStore store, Dispatcher ui)
+    {
+        _store = store;
+        _ui = ui;
+    }
+
+    public bool CanBackup(Device d) => !d.IsDemo && d.Access != "xiaomi" && Creds.For(_store.Db, d) is { Username.Length: > 0 };
+
+    /// <summary>Backs up one device; applies the result to the database on the UI thread.</summary>
+    public async Task<ConfigBackup.Outcome> RunAsync(Device d)
+    {
+        var cred = Creds.For(_store.Db, d);
+        ConfigBackup.Outcome outcome;
+        if (d.IsDemo) outcome = new(false, 0, null, "Urządzenie przykładowe — kopia niedostępna.");
+        else if (d.Access == "xiaomi") outcome = new(false, 0, null, "Routery Xiaomi nie udostępniają konfiguracji przez SSH — kopia niedostępna.");
+        else if (cred is not { Username.Length: > 0 }) outcome = new(false, 0, null, "Brak poświadczenia SSH — przypisz je w edycji urządzenia.");
+        else
+        {
+            // Background job: trust on first use, never accept a changed key without the user.
+            outcome = await Task.Run(() => ConfigBackup.Run(d, cred, _store.ConfigsDirectory,
+                (stored, _) => stored == null,
+                fp => _ui.Invoke(() => d.HostKey = fp)));
+            if (outcome.Error == null)
+                try { ConfigBackup.Prune(_store.ConfigsDirectory, d.Host, _store.Db.Settings.RetentionDays); } catch (IOException) { }
+        }
+        await _ui.InvokeAsync(() => Apply(d, outcome));
+        return outcome;
+    }
+
+    private void Apply(Device d, ConfigBackup.Outcome o)
+    {
+        var db = _store.Db;
+        db.BackupLog.Insert(0, new BackupLogEntry
+        {
+            Time = DateTime.Now, Host = d.Host, Ok = o.Error == null, Changed = o.Changed, Command = o.Command, File = o.File, Bytes = o.Bytes, Lines = o.Lines,
+            Message = o.Error ?? (o.Changed ? $"Zapisano nową wersję (+{o.Diff?.Added ?? 0} / −{o.Diff?.Removed ?? 0} linii)" : o.Versions <= 1 ? "Pierwsza kopia zapisana" : "Bez zmian od poprzedniej wersji"),
+        });
+        if (db.BackupLog.Count > 1000) db.BackupLog.RemoveRange(1000, db.BackupLog.Count - 1000);
+        try
+        {
+            ServiceHub.Current?.History.AddEvent(d.Host, d.Client, "backup", o.Error != null ? StatusKind.Down : o.Changed ? StatusKind.Info : StatusKind.Ok,
+                o.Error != null ? "Kopia konfiguracji nieudana" : o.Changed ? "Kopia konfiguracji — wykryto zmianę" : "Kopia konfiguracji wykonana", o.Error ?? db.BackupLog[0].Message);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException) { }
+        var entry = db.Backups.FirstOrDefault(b => b.Host == d.Host);
+        if (entry == null)
+        {
+            entry = new BackupEntry { Host = d.Host, Client = d.Client, Model = d.Model.Length > 0 ? d.Model : Vendors.Detect(d) };
+            db.Backups.Insert(0, entry);
+        }
+        var now = DateTime.Now.ToString("HH:mm");
+        entry.When = "dziś " + now;
+        entry.Versions = Math.Max(entry.Versions, o.Versions);
+        if (o.Error != null)
+        {
+            entry.Status = StatusKind.Down;
+            entry.Result = "Błąd";
+            d.LastBackup = "Błąd · " + now;
+            d.LastBackupFailed = true;
+            Alerts.Raise(db, d, StatusKind.Warn, "Kopia konfiguracji nieudana", "Kopia konfiguracji nieudana", o.Error);
+        }
+        else
+        {
+            entry.Status = o.Changed ? StatusKind.Info : StatusKind.Ok;
+            entry.Result = o.Changed ? "Zmiana" : o.Versions == 1 ? "Pierwsza kopia" : "Bez zmian";
+            if (o.Diff != null) entry.Diff = o.Diff;
+            d.LastBackup = "dziś " + now;
+            d.LastBackupFailed = false;
+            Alerts.Resolve(db, d, "Kopia konfiguracji nieudana", "Kopia wykonana poprawnie");
+            if (o.Changed) Alerts.Raise(db, d, StatusKind.Info, "Wykryto zmianę konfiguracji", "Wykryto zmianę konfiguracji",
+                $"+{o.Diff?.Added ?? 0} / −{o.Diff?.Removed ?? 0} linii");
+        }
+        _store.Save();
+    }
+
+    /// <summary>Runs the scheduled backup round when it is due (called by the poller loop).</summary>
+    public async Task RunScheduledAsync()
+    {
+        var s = _store.Db.Settings;
+        var now = DateTime.Now;
+        var last = s.LastScheduledBackup;
+        if (last == null)
+        {
+            // First start: begin counting from now instead of treating today's slot as missed.
+            await _ui.InvokeAsync(() => { s.LastScheduledBackup = now; _store.Save(); });
+            return;
+        }
+        bool due = s.BackupSchedule switch
+        {
+            "Co 6 godzin" => last == null || now - last >= TimeSpan.FromHours(6),
+            "Co tydzień (niedziela 03:00)" => now.DayOfWeek == DayOfWeek.Sunday && now.TimeOfDay >= TimeSpan.FromHours(3) && (last == null || last.Value.Date < now.Date),
+            _ => TimeSpan.TryParse(s.BackupSchedule.Replace("Codziennie o ", ""), out var at)
+                 && now.TimeOfDay >= at && (last == null || last.Value < now.Date + at),
+        };
+        if (!due) return;
+
+        var devices = await _ui.InvokeAsync(() => _store.Db.Devices.Where(CanBackup).ToList());
+        await _ui.InvokeAsync(() => { s.LastScheduledBackup = now; _store.Save(); });
+        foreach (var d in devices) await RunAsync(d);
+    }
+}

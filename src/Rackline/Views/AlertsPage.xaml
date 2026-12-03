@@ -1,0 +1,139 @@
+<UserControl x:Class="Rackline.Views.AlertsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:Rackline.Controls">
+    <Grid Margin="32,28">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <Grid>
+            <StackPanel>
+                <TextBlock Text="Alerty" Style="{StaticResource H1}"/>
+                <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Sub}"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button Style="{StaticResource BtnSecondary}" Content="Usuń rozwiązane" Command="{Binding ClearResolvedCommand}"/>
+                <Button Style="{StaticResource BtnSecondary}" Content="Ustawienia monitoringu" Margin="10,0,0,0" Command="{Binding RulesCommand}"/>
+            </StackPanel>
+        </Grid>
+
+        <Grid Grid.Row="1" Margin="0,20,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="18"/>
+                <ColumnDefinition Width="340"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="18,14">
+                        <Grid>
+                            <ListBox Style="{StaticResource Segmented}" Background="{StaticResource Divider}" ItemsSource="{Binding Filters}" SelectedItem="{Binding Filter}" DisplayMemberPath="Label"/>
+                            <TextBlock Text="Sortuj: najnowsze" Style="{StaticResource Caption}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+                    <Grid>
+                        <TextBlock Text="Brak alertów w tym widoku." Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,40" Visibility="{Binding Items.Count, Converter={StaticResource NullVis}, ConverterParameter=invert}"/>
+                        <ListBox Style="{StaticResource Rows}" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,12,18,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="4"/>
+                                            <ColumnDefinition Width="34"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="110"/>
+                                            <ColumnDefinition Width="56"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border x:Name="Edge" CornerRadius="0,3,3,0" Margin="0,-12" Background="Transparent"/>
+                                        <Border Grid.Column="1" Width="34" Height="34" CornerRadius="17" Margin="14,0,0,0" HorizontalAlignment="Left" Background="{Binding Severity, Converter={StaticResource StatusBrush}, ConverterParameter=bg}">
+                                            <Ellipse Width="8" Height="8" Fill="{Binding Severity, Converter={StaticResource StatusBrush}, ConverterParameter=dot}"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="2" Margin="28,0,12,0" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Message}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="  · wyciszony" Style="{StaticResource Hint}" Visibility="{Binding Muted, Converter={StaticResource BoolVis}}"/>
+                                            </StackPanel>
+                                            <TextBlock Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"><Run Text="{Binding Host, Mode=OneWay}"/> · <Run Text="{Binding Client, Mode=OneWay}"/></TextBlock>
+                                        </StackPanel>
+                                        <c:StatusPill Grid.Column="3" Kind="{Binding Severity}" Text="{Binding SeverityLabel}" ShowDot="False"/>
+                                        <TextBlock Grid.Column="4" Text="{Binding State}" FontSize="12" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="5" Text="{Binding Time}" Style="{StaticResource Hint}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                    </Grid>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                            <Setter TargetName="Edge" Property="Background" Value="{StaticResource Primary}"/>
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </DockPanel>
+            </Border>
+
+            <!-- Detail -->
+            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="20">
+                <Grid>
+                    <TextBlock Text="Wybierz alert z listy." Style="{StaticResource Caption}" Visibility="{Binding Selected, Converter={StaticResource NullVis}, ConverterParameter=invert}"/>
+                    <DockPanel Visibility="{Binding Selected, Converter={StaticResource NullVis}}">
+                        <StackPanel DockPanel.Dock="Top">
+                            <c:StatusPill Kind="{Binding Selected.Severity}" Text="{Binding Selected.SeverityLabel}" ShowDot="False"/>
+                            <TextBlock Text="{Binding Selected.Message}" FontSize="20" FontWeight="Bold" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            <TextBlock Text="{Binding DetailSubtitle}" Foreground="{StaticResource Muted}" LineHeight="20" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            <UniformGrid Columns="2" Margin="0,16,0,0">
+                                <Border Style="{StaticResource Tile}" Padding="12" Margin="0,0,5,0">
+                                    <StackPanel><TextBlock Text="Trwa / od" FontSize="11" Foreground="{StaticResource Muted}"/><TextBlock Text="{Binding Duration}" FontSize="18" FontWeight="Bold"/></StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Tile}" Padding="12" Margin="5,0,0,0">
+                                    <StackPanel><TextBlock Text="Wpływ" FontSize="11" Foreground="{StaticResource Muted}"/><TextBlock Text="{Binding Impact}" FontSize="18" FontWeight="Bold"/></StackPanel>
+                                </Border>
+                            </UniformGrid>
+                        </StackPanel>
+
+                        <StackPanel DockPanel.Dock="Bottom" Margin="0,16,0,0">
+                            <Button Style="{StaticResource BtnPrimary}" Height="40" FontSize="14" Content="{Binding AckText}" Command="{Binding AckCommand}"/>
+                            <UniformGrid Columns="2" Margin="0,8,0,0">
+                                <Button Style="{StaticResource BtnBase}" Content="Ping / traceroute" Margin="0,0,4,0" Command="{Binding PingCommand}"/>
+                                <Button Style="{StaticResource BtnBase}" Content="{Binding MuteText}" Margin="4,0,0,0" Command="{Binding MuteCommand}"/>
+                            </UniformGrid>
+                            <Button Style="{StaticResource BtnLink}" Content="Usuń ten alert" Foreground="{StaticResource RedText}" HorizontalAlignment="Center" Margin="0,10,0,0" Command="{Binding DeleteCommand}"/>
+                        </StackPanel>
+
+                        <StackPanel Margin="0,16,0,0">
+                            <TextBlock Text="Oś czasu" FontWeight="Bold" Margin="0,0,0,10"/>
+                            <TextBlock Text="Brak dodatkowych zdarzeń dla tego alertu." Style="{StaticResource Caption}" Visibility="{Binding HasTimeline, Converter={StaticResource BoolVis}, ConverterParameter=invert}"/>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="300">
+                                <ItemsControl ItemsSource="{Binding Selected.Timeline}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid MinHeight="46">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="14"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="40"/>
+                                                </Grid.ColumnDefinitions>
+                                                <DockPanel>
+                                                    <Grid DockPanel.Dock="Top" Width="16" Height="16" Margin="-1,1,-1,0">
+                                                        <Ellipse Fill="{Binding Kind, Converter={StaticResource StatusBrush}, ConverterParameter=ring}"/>
+                                                        <Ellipse Width="10" Height="10" Fill="{Binding Kind, Converter={StaticResource StatusBrush}, ConverterParameter=dot}"/>
+                                                    </Grid>
+                                                    <Rectangle Width="1.5" Fill="{StaticResource Line}" Margin="0,6,0,0"/>
+                                                </DockPanel>
+                                                <TextBlock Grid.Column="1" Text="{Binding Message}" TextWrapping="Wrap" LineHeight="19" Margin="10,0,10,10"/>
+                                                <TextBlock Grid.Column="2" Text="{Binding Time}" Style="{StaticResource Hint}" HorizontalAlignment="Right"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </DockPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

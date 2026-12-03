@@ -1,0 +1,25 @@
+# Rackline 3.2.0
+
+Rackline to konsola MSP do monitoringu serwerów, switchy i routerów u wielu klientów.
+
+## Jak działa
+
+Aplikacja działa w całości lokalnie, bez zewnętrznej bazy danych i bez serwera. Ten komputer jest sondą: odpytuje urządzenia bezpośrednio przez SNMP (v2c / v3) i ICMP, łączy się z nimi przez SSH (konsola, kopie konfiguracji). Monitoring działa, gdy aplikacja jest uruchomiona.
+
+## Dane lokalne
+
+Dane są zapisywane w folderze %LOCALAPPDATA%\Rackline: baza (rackline-db.json), historia metryk (metrics), wersje konfiguracji (configs) i nagrania sesji SSH (sessions). Hasła i community z sejfu poświadczeń są szyfrowane Windows DPAPI (tylko bieżący użytkownik Windows).
+
+Dane nie są usuwane przy odinstalowaniu programu. Aby je usunąć, skasuj folder %LOCALAPPDATA%\Rackline.
+
+## Pierwsze logowanie
+
+Konto administratora: a.kowalczyk@msp-serwis.pl
+Hasło początkowe: Rackline2026!
+Zmień hasło po pierwszym logowaniu (Ustawienia → Ogólne → Zmień hasło).
+
+## Komponenty zewnętrzne
+
+Aplikacja zawiera fonty Plus Jakarta Sans (© 2020 The Plus Jakarta Sans Project Authors) oraz JetBrains Mono (© 2020 The JetBrains Mono Project Authors) na licencji SIL Open Font License 1.1, bibliotekę SSH.NET (licencja MIT) oraz SharpSnmpLib (licencja MIT). Pełna treść licencji znajduje się w pliku THIRD-PARTY-NOTICES.txt w folderze instalacji.
+
+Oprogramowanie jest dostarczane w stanie „takim, w jakim jest”, bez jakichkolwiek gwarancji.

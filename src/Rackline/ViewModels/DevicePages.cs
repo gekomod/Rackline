@@ -1,0 +1,1230 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Text.RegularExpressions;
+using System.Windows.Input;
+using System.Windows.Media;
+using Microsoft.Win32;
+using Rackline.Infrastructure;
+using Rackline.Models;
+using Rackline.Services;
+
+namespace Rackline.ViewModels;
+
+// ───────────────────────────── Overview ─────────────────────────────
+
+public sealed record Kpi(string Label, string Value, string Unit, string Meta, StatusKind Kind, string NavKey);
+public sealed record ClientRow(Client Client, string Initials, string Name, int AvatarIndex, string Meta, double Health, Brush HealthBar, string Sla, StatusKind AlertKind, string AlertText);
+public sealed record CpuRow(string Name, string Client, int Value, Brush Bar);
+
+public sealed class OverviewViewModel : PageViewModel
+{
+    // CPU values from the design, used only for demo devices.
+    private static readonly Dictionary<string, int> DemoCpu = new()
+    {
+        ["sw-ug-core"] = 87, ["srv-erp"] = 74, ["srv-dc01"] = 58, ["edge-rt-01"] = 41, ["core-sw-01"] = 34, ["fw-gw-01"] = 22, ["rt-ug-01"] = 18,
+    };
+
+    private string _range = "24 h";
+    private Device? _wan;
+
+    public OverviewViewModel(ShellViewModel shell) : base(shell)
+    {
+        OpenClientCommand = new RelayCommand(p => { if (p is ClientRow r) Shell.ClientFilter = r.Client.Name; });
+        OpenAlertCommand = new RelayCommand(p => Shell.Navigate("alerts", p as Alert));
+        AddDeviceCommand = new RelayCommand(() => DeviceDialogs.Edit(Shell, null), () => Shell.CanEdit);
+        OpenWanCommand = new RelayCommand(() => { if (Wan != null) Shell.Navigate("device", Wan); });
+
+        var gateways = Discovery.Gateways();
+        WanDevices = Db.Devices.Where(d => d.Type == DeviceType.Router && shell.InScope(d.Client))
+            .OrderBy(d => d.IsDemo)
+            .ThenByDescending(d => gateways.Contains(d.Ip))
+            .ThenByDescending(d => d.Live?.WanName != null && d.Live.Interfaces.Any(i => i.Name == d.Live.WanName && i.OperUp))
+            .ThenBy(d => d.Host).ToList();
+        _wan = WanDevices.FirstOrDefault();
+        Build();
+    }
+
+    public override string Title => "Przegląd";
+    public override string NavKey => "overview";
+    public string Greeting { get; private set; } = "";
+    public string Subtitle { get; private set; } = "";
+    public IReadOnlyList<Kpi> Kpis { get; private set; } = Array.Empty<Kpi>();
+    public IReadOnlyList<ClientRow> Clients { get; private set; } = Array.Empty<ClientRow>();
+    public IReadOnlyList<Alert> AlertsTop { get; private set; } = Array.Empty<Alert>();
+    public int ActiveAlertCount { get; private set; }
+    public string AllAlertsText => $"Wszystkie ({ActiveAlertCount})";
+    public IReadOnlyList<CpuRow> Cpu { get; private set; } = Array.Empty<CpuRow>();
+    public bool HasDemo => Db.Devices.Any(d => d.IsDemo);
+
+    // ── WAN chart ──
+    public IReadOnlyList<Device> WanDevices { get; }
+    public Device? Wan { get => _wan; set { if (Set(ref _wan, value)) BuildChart(); } }
+    public IReadOnlyList<string> Ranges { get; } = new[] { "24 h", "7 dni", "30 dni" };
+    public string Range { get => _range; set { if (Set(ref _range, value)) BuildChart(); } }
+    public double[] WanIn { get; private set; } = Array.Empty<double>();
+    public double[] WanOut { get; private set; } = Array.Empty<double>();
+    public IReadOnlyList<string> WanLabels { get; private set; } = Array.Empty<string>();
+    public string WanInText { get; private set; } = "—";
+    public string WanOutText { get; private set; } = "—";
+    public string WanTitle { get; private set; } = "";
+    public string WanNote { get; private set; } = "";
+
+    public RelayCommand OpenClientCommand { get; }
+    public RelayCommand OpenAlertCommand { get; }
+    public RelayCommand AddDeviceCommand { get; }
+    public RelayCommand OpenWanCommand { get; }
+
+    public override void OnPolled() => Build();
+
+    private void Build()
+    {
+        var shell = Shell;
+        var devices = Db.Devices.Where(d => shell.InScope(d.Client)).ToList();
+        var alerts = Db.Alerts.Where(a => shell.InScope(a.Client) && !a.IsResolved).ToList();
+        var backups = Db.Backups.Where(b => shell.InScope(b.Client)).ToList();
+
+        var crit = alerts.Count(a => a.Severity == StatusKind.Down);
+        var hour = DateTime.Now.Hour;
+        Greeting = $"{(hour < 18 ? "Dzień dobry" : "Dobry wieczór")}, {shell.User.Name.Split(' ')[0]}";
+        Subtitle = $"{shell.Scope.Label} · stan na {Fmt.Now} · " + (crit == 0 ? "brak spraw krytycznych" : $"{crit} {Fmt.Pl(crit, "sprawa wymaga", "sprawy wymagają", "spraw wymaga")} uwagi");
+
+        int n = devices.Count, online = devices.Count(d => d.Status != StatusKind.Down);
+        int srv = devices.Count(d => d.Type == DeviceType.Server), sw = devices.Count(d => d.Type == DeviceType.Switch), rt = devices.Count(d => d.Type == DeviceType.Router);
+        int warn = alerts.Count(a => a.Severity == StatusKind.Warn);
+        int bkOk = backups.Count(b => b.Status != StatusKind.Down), bkFail = backups.Count - bkOk;
+        Kpis = new[]
+        {
+            new Kpi("Urządzenia", n.ToString(), "", $"{srv} {Fmt.Pl(srv, "serwer", "serwery", "serwerów")} · {sw} {Fmt.Pl(sw, "switch", "switche", "switchy")} · {rt} {Fmt.Pl(rt, "router", "routery", "routerów")}", StatusKind.Info, "devices"),
+            new Kpi("Online", online.ToString(), $"/ {n}", n == 0 ? "brak urządzeń" : $"{online * 100.0 / n:0.0}% dostępności".Replace('.', ','), StatusKind.Ok, "devices"),
+            new Kpi("Aktywne alerty", alerts.Count.ToString(), "", $"{crit} {Fmt.Pl(crit, "krytyczny", "krytyczne", "krytycznych")} · {warn} {Fmt.Pl(warn, "ostrzeżenie", "ostrzeżenia", "ostrzeżeń")}", StatusKind.Down, "alerts"),
+            new Kpi("Kopie konfiguracji", backups.Count == 0 ? "—" : $"{Math.Round(bkOk * 100.0 / backups.Count)}%", "", $"{bkOk} {Fmt.Pl(bkOk, "udana", "udane", "udanych")} · {bkFail} {Fmt.Pl(bkFail, "nieudana", "nieudane", "nieudanych")}", StatusKind.Muted, "backups"),
+        };
+
+        Clients = Db.Clients.Where(c => shell.InScope(c.Name)).Select(c =>
+        {
+            var cd = Db.Devices.Where(d => d.Client == c.Name).ToList();
+            var on = cd.Count(d => d.Status != StatusKind.Down);
+            var ca = Db.Alerts.Where(a => a.Client == c.Name && !a.IsResolved).ToList();
+            var cb = Db.Backups.Where(b => b.Client == c.Name).ToList();
+            var bk = cb.Count == 0 ? "—" : $"{Math.Round(cb.Count(b => b.Status != StatusKind.Down) * 100.0 / cb.Count)}%";
+            var kind = ca.Any(a => a.Severity == StatusKind.Down) ? StatusKind.Down : ca.Count > 0 ? StatusKind.Warn : StatusKind.Ok;
+            var text = ca.Count == 0 ? "OK" : $"{ca.Count} {Fmt.Pl(ca.Count, "alert", "alerty", "alertów")}";
+            var health = cd.Count == 0 ? 0 : on * 100.0 / cd.Count;
+            return new ClientRow(c, c.Initials, c.Name, c.AvatarIndex, $"{on} z {cd.Count} online · backup {bk}", health,
+                Palette.B(kind == StatusKind.Down ? "#f97066" : "#32d583"), c.Sla, kind, text);
+        }).ToList();
+
+        AlertsTop = alerts.Take(4).ToList();
+        ActiveAlertCount = alerts.Count;
+
+        Cpu = devices
+            .Select(d => (Device: d, Value: d.IsDemo ? (DemoCpu.TryGetValue(d.Host, out var v) ? v : (double?)null) : d.Live?.Cpu))
+            .Where(x => x.Value != null)
+            .OrderByDescending(x => x.Value).Take(5)
+            .Select(x => new CpuRow(x.Device.Host, x.Device.Client.Split(' ')[0], (int)Math.Round(x.Value!.Value), Palette.B(x.Value > 80 ? "#f79009" : "#818cf8")))
+            .ToList();
+
+        OnPropertyChanged(string.Empty);
+        BuildChart();
+    }
+
+    private void BuildChart()
+    {
+        var (window, labelFormat) = Range switch
+        {
+            "7 dni" => (TimeSpan.FromDays(7), "ddd"),
+            "30 dni" => (TimeSpan.FromDays(30), "dd.MM"),
+            _ => (TimeSpan.FromHours(24), "HH:mm"),
+        };
+        var pl = CultureInfo.GetCultureInfo("pl-PL");
+        IReadOnlyList<string> Labels(TimeSpan w, string fmt) => Enumerable.Range(0, 7).Select(i => DateTime.Now.Add(-w + w * (i / 6.0)).ToString(fmt, pl)).ToList();
+        WanLabels = Labels(window, labelFormat);
+
+        var d = Wan;
+        if (d == null)
+        {
+            WanIn = WanOut = Array.Empty<double>();
+            WanTitle = "Brak routera u wybranego klienta";
+            WanNote = "Dodaj router z włączonym SNMP — ruch WAN pojawi się automatycznie.";
+            WanInText = WanOutText = "—";
+        }
+        else if (d.IsDemo)
+        {
+            int count = 48, seed = Range == "24 h" ? 1 : Range == "7 dni" ? 7 : 13;
+            double[] S(double b, double amp, int s) => Enumerable.Range(0, count).Select(i =>
+            {
+                var day = Math.Sin(i / (double)count * Math.PI * 2 * (Range == "24 h" ? 1 : 7) - 1.2) * 0.5 + 0.5;
+                var noise = Math.Sin(i * 1.7 + s) * 0.1 + Math.Sin(i * 3.1 + s * 2) * 0.06;
+                return Math.Max(0.04, b + amp * day + noise * amp);
+            }).ToArray();
+            WanIn = S(0.15, 0.75, seed);
+            WanOut = S(0.06, 0.3, seed + 3);
+            WanTitle = $"{d.Host} · {d.Client}";
+            WanNote = "dane przykładowe";
+            WanInText = Format.Bps(WanIn[^1] * 1e9);
+            WanOutText = Format.Bps(WanOut[^1] * 1e9);
+        }
+        else
+        {
+            var samples = Hub.Metrics.Query(d.Host, window, 200).Where(s => s.WanIn != null || s.WanOut != null).ToList();
+            var max = samples.Count == 0 ? 0 : samples.Max(s => Math.Max(s.WanIn ?? 0, s.WanOut ?? 0));
+            var scale = max <= 0 ? 1 : max * 1.15;
+            // Not enough history for the chosen range yet: zoom the axis to the data collected so far.
+            var effective = window;
+            var shortened = false;
+            if (samples.Count >= 2)
+            {
+                var span = DateTime.Now - samples[0].Time;
+                if (span < window * 0.9)
+                {
+                    effective = TimeSpan.FromSeconds(Math.Max(600, span.TotalSeconds * 1.05));
+                    shortened = true;
+                    WanLabels = Labels(effective, "HH:mm");
+                }
+            }
+            // Place samples on the time axis (gaps keep their position).
+            var start = DateTimeOffset.Now.Add(-effective).ToUnixTimeSeconds();
+            WanIn = Resample(samples, s => s.WanIn, start, effective, scale);
+            WanOut = Resample(samples, s => s.WanOut, start, effective, scale);
+            WanTitle = $"{d.Host} · {d.Live?.WanName ?? d.WanInterface ?? "WAN"} · {d.Client}";
+            WanInText = d.Live?.WanInBps is { } i ? Format.Bps(i) : "—";
+            WanOutText = d.Live?.WanOutBps is { } o ? Format.Bps(o) : "—";
+            WanNote = samples.Count < 2
+                ? (d.PollError ?? (d.Live == null ? "Oczekiwanie na pierwszy odczyt SNMP…" : "Zbieranie danych — wykres pojawi się po kolejnych odczytach."))
+                : $"skala: do {Format.Bps(scale)} · {samples.Count} pomiarów" + (shortened ? $" · historia od {samples[0].Time:HH:mm} (zakres {Range} wypełni się z czasem)" : "");
+        }
+        foreach (var p in new[] { nameof(WanIn), nameof(WanOut), nameof(WanLabels), nameof(WanInText), nameof(WanOutText), nameof(WanTitle), nameof(WanNote) })
+            OnPropertyChanged(p);
+    }
+
+    /// <summary>Puts samples into fixed time slots across the window (empty slots repeat the last value).</summary>
+    private static double[] Resample(List<MetricSample> samples, Func<MetricSample, double?> pick, long start, TimeSpan window, double scale)
+    {
+        const int slots = 120;
+        if (samples.Count < 2) return Array.Empty<double>();
+        var slot = window.TotalSeconds / slots;
+        var values = new double?[slots];
+        foreach (var s in samples)
+        {
+            var i = (int)((s.T - start) / slot);
+            if (i is >= 0 and < slots && pick(s) is { } v) values[i] = v / scale;
+        }
+        var first = Array.FindIndex(values, v => v != null);
+        if (first < 0) return Array.Empty<double>();
+        var result = new List<double>();
+        double last = values[first]!.Value;
+        for (int i = first; i < slots; i++) { last = values[i] ?? last; result.Add(last); }
+        return result.ToArray();
+    }
+}
+
+// ───────────────────────────── Devices ─────────────────────────────
+
+public sealed record TypeTab(string Key, string Label, int Count);
+
+public sealed class DevicesViewModel : PageViewModel
+{
+    public const int PageSize = 10;
+    private TypeTab _type;
+    private string _search;
+    private int _page = 1;
+    private bool _showFilters;
+    private string _statusFilter = "Wszystkie";
+
+    public const string DiscoveredArg = "#wykryte";
+
+    public DevicesViewModel(ShellViewModel shell, string? search) : base(shell)
+    {
+        _showDiscovered = search == DiscoveredArg;
+        _search = search == DiscoveredArg ? "" : search ?? "";
+        AddDiscoveredCommand = new RelayCommand(p => { if (p is DiscoveredRow r) AddDiscovered(r.D); }, _ => Shell.CanEdit);
+        IgnoreCommand = new RelayCommand(p => { if (p is DiscoveredRow r) { r.D.Ignored = true; Shell.Save(); LoadDiscovered(); } });
+        RestoreIgnoredCommand = new RelayCommand(() => { foreach (var d in Db.Discovered) d.Ignored = false; Shell.Save(); LoadDiscovered(); });
+        DiscoverNowCommand = new RelayCommand(async () => await DiscoverNow(), () => !Hub.Discovery.IsRunning);
+        AddAllCommand = new RelayCommand(AddAllRecognized, () => Shell.CanEdit && DiscoveredRows.Any(r => r.D.SnmpOk));
+        ShowInventoryCommand = new RelayCommand(() => ShowDiscovered = false);
+        ShowDiscoveredCommand = new RelayCommand(() => ShowDiscovered = true);
+        LoadDiscovered();
+        var scoped = Scoped().ToList();
+        Types = new[]
+        {
+            new TypeTab("all", "Wszystkie", scoped.Count),
+            new TypeTab(nameof(DeviceType.Server), "Serwery", scoped.Count(d => d.Type == DeviceType.Server)),
+            new TypeTab(nameof(DeviceType.Switch), "Switche", scoped.Count(d => d.Type == DeviceType.Switch)),
+            new TypeTab(nameof(DeviceType.Router), "Routery", scoped.Count(d => d.Type == DeviceType.Router)),
+            new TypeTab(nameof(DeviceType.AccessPoint), "Access pointy", scoped.Count(d => d.Type == DeviceType.AccessPoint)),
+        };
+        _type = Types[0];
+
+        var clients = scoped.Select(d => d.Client).Distinct().Count();
+        var off = scoped.Count(d => d.Status == StatusKind.Down);
+        Subtitle = $"{scoped.Count} {Fmt.Pl(scoped.Count, "urządzenie", "urządzenia", "urządzeń")} u {clients} {Fmt.Pl(clients, "klienta", "klientów", "klientów")} · {off} offline";
+
+        OpenCommand = new RelayCommand(p => { if (p is Device d) Shell.Navigate("device", d); });
+        AddCommand = new RelayCommand(() => DeviceDialogs.Edit(Shell, null), () => Shell.CanEdit);
+        ImportCommand = new RelayCommand(Import, () => Shell.CanEdit);
+        ScanCommand = new RelayCommand(() => Shell.ShowDialog(new ScanDialogViewModel(Shell)), () => Shell.CanEdit);
+        PageCommand = new RelayCommand(p => { if (p is int n) CurrentPage = n; });
+        ToggleFiltersCommand = new RelayCommand(() => ShowFilters = !ShowFilters);
+        Apply();
+    }
+
+    public override string Title => "Urządzenia";
+    public override string NavKey => "devices";
+    public string Subtitle { get; }
+    public IReadOnlyList<TypeTab> Types { get; }
+    public TypeTab Type { get => _type; set { if (Set(ref _type, value)) { _page = 1; Apply(); } } }
+    public string Search { get => _search; set { if (Set(ref _search, value)) { _page = 1; Apply(); } } }
+    public bool ShowFilters { get => _showFilters; set => Set(ref _showFilters, value); }
+    public IReadOnlyList<string> StatusOptions { get; } = new[] { "Wszystkie", "Online", "Ostrzeżenie", "Offline" };
+    public string StatusFilter { get => _statusFilter; set { if (Set(ref _statusFilter, value)) { _page = 1; Apply(); } } }
+    public int CurrentPage { get => _page; set { if (Set(ref _page, value)) Apply(); } }
+
+    public ObservableCollection<Device> Rows { get; } = new();
+    public ObservableCollection<PageButton> Pages { get; } = new();
+    public string Footer { get; private set; } = "";
+    public bool IsEmpty => Rows.Count == 0;
+
+    public RelayCommand OpenCommand { get; }
+    public RelayCommand AddCommand { get; }
+    public RelayCommand ImportCommand { get; }
+    public RelayCommand ScanCommand { get; }
+    public RelayCommand PageCommand { get; }
+    public RelayCommand ToggleFiltersCommand { get; }
+
+    private IEnumerable<Device> Scoped() => Db.Devices.Where(d => Shell.InScope(d.Client));
+
+    // ── Discovered (automatic discovery) ──
+
+    private bool _showDiscovered;
+    public bool ShowDiscovered { get => _showDiscovered; set { if (Set(ref _showDiscovered, value)) OnPropertyChanged(nameof(ShowInventory)); } }
+    public bool ShowInventory => !ShowDiscovered;
+    public ObservableCollection<DiscoveredRow> DiscoveredRows { get; } = new();
+    public int DiscoveredCount => DiscoveredRows.Count;
+    public string DiscoveredTab => $"Wykryte w sieci {DiscoveredCount}";
+    public int IgnoredCount => Db.Discovered.Count(d => d.Ignored);
+    public bool HasIgnored => IgnoredCount > 0;
+    public bool DiscoveryRunning => Hub.Discovery.IsRunning;
+    public string DiscoveryInfo
+    {
+        get
+        {
+            var s = Db.Settings;
+            var nets = (s.DiscoveryLocalSubnets ? Discovery.LocalSubnets() : new List<string>())
+                .Concat(s.DiscoveryRanges.Where(r => r.Enabled).Select(r => r.Cidr)).Distinct().ToList();
+            var when = Hub.Discovery.IsRunning ? "trwa skanowanie…" : s.LastDiscovery is { } t ? $"ostatnio {t:dd.MM HH:mm}" : "jeszcze nie uruchomiono";
+            return !s.DiscoveryEnabled ? "Automatyczne wykrywanie jest wyłączone (Ustawienia → Sondy)."
+                : $"Automatyczne wykrywanie co {s.DiscoveryIntervalMinutes} min · {when} · sieci: {(nets.Count > 0 ? string.Join(", ", nets) : "brak — dodaj zakres w Ustawienia → Sondy")}";
+        }
+    }
+
+    public RelayCommand AddDiscoveredCommand { get; }
+    public RelayCommand IgnoreCommand { get; }
+    public RelayCommand RestoreIgnoredCommand { get; }
+    public RelayCommand DiscoverNowCommand { get; }
+    public RelayCommand AddAllCommand { get; }
+    public RelayCommand ShowInventoryCommand { get; }
+    public RelayCommand ShowDiscoveredCommand { get; }
+
+    public override void OnPolled() => LoadDiscovered();
+
+    private void LoadDiscovered()
+    {
+        DiscoveredRows.Clear();
+        foreach (var d in Db.Discovered.Where(d => !d.Ignored && (d.Client == null || Shell.InScope(d.Client)))
+                     .OrderByDescending(d => d.SnmpOk).ThenBy(d => Version.TryParse(d.Ip, out var v) ? v : new Version()))
+            DiscoveredRows.Add(new DiscoveredRow(d));
+        foreach (var p in new[] { nameof(DiscoveredCount), nameof(DiscoveredTab), nameof(IgnoredCount), nameof(HasIgnored), nameof(DiscoveryInfo), nameof(DiscoveryRunning) })
+            OnPropertyChanged(p);
+    }
+
+    private async Task DiscoverNow()
+    {
+        Shell.ShowToast("Wykrywanie urządzeń w sieci… (to może potrwać minutę)");
+        OnPropertyChanged(nameof(DiscoveryRunning)); OnPropertyChanged(nameof(DiscoveryInfo));
+        var added = await Task.Run(() => Hub.Discovery.RunAsync(CancellationToken.None));
+        LoadDiscovered();
+        ShowDiscovered = true;
+        Shell.ShowToast(added > 0 ? $"Wykryto {added} {Fmt.Pl(added, "nowe urządzenie", "nowe urządzenia", "nowych urządzeń")}" : $"Wykrywanie zakończone · {DiscoveredCount} na liście");
+    }
+
+    private void AddDiscovered(DiscoveredDevice d) =>
+        DeviceDialogs.Edit(Shell, null, new Device
+        {
+            Host = d.Name.Length > 0 && d.Name != d.Ip ? d.Name : d.Ip, Ip = d.Ip, Type = d.Type, Model = d.Model,
+            Client = d.Client ?? Shell.ClientFilter ?? "", CredentialId = d.CredentialId,
+        });
+
+    private void AddAllRecognized()
+    {
+        var picked = DiscoveredRows.Where(r => r.D.SnmpOk).Select(r => r.D).ToList();
+        var client = Shell.ClientFilter ?? Db.Clients.FirstOrDefault()?.Name ?? "";
+        Shell.Confirm($"Dodać {picked.Count} {Fmt.Pl(picked.Count, "urządzenie", "urządzenia", "urządzeń")}?",
+            "Zostaną dodane urządzenia rozpoznane przez SNMP (z poświadczeniem, które zadziałało). Bez przypisanego klienta trafią do: " + client + ".",
+            "Dodaj", false, () =>
+            {
+                foreach (var d in picked)
+                {
+                    var host = d.Name.Length > 0 && d.Name != d.Ip && !Db.Devices.Any(x => x.Host.Equals(d.Name, StringComparison.OrdinalIgnoreCase)) ? d.Name : d.Ip;
+                    Db.Devices.Add(new Device
+                    {
+                        Host = host, Ip = d.Ip, Type = d.Type, Model = d.Model, Client = d.Client ?? client, CredentialId = d.CredentialId,
+                        Status = StatusKind.Ok, Uptime = "—", LastBackup = "—",
+                    });
+                    Db.Discovered.Remove(d);
+                }
+                Shell.Save();
+                Hub.Poller.PollNow();
+                Shell.Navigate("devices");
+                Shell.ShowToast($"Dodano {picked.Count} {Fmt.Pl(picked.Count, "urządzenie", "urządzenia", "urządzeń")} — trwa pierwszy odczyt");
+            });
+    }
+
+    private void Apply()
+    {
+        var q = Search.Trim();
+        var list = Scoped()
+            .Where(d => Type.Key == "all" || d.Type.ToString() == Type.Key)
+            .Where(d => StatusFilter == "Wszystkie" || d.StatusLabel == StatusFilter)
+            .Where(d => q.Length == 0 || new[] { d.Host, d.Ip, d.Model, d.System, d.Client, d.Location }.Any(s => s.Contains(q, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(d => d.IsDemo)
+            .ToList();
+
+        var pages = Math.Max(1, (int)Math.Ceiling(list.Count / (double)PageSize));
+        if (_page > pages) _page = pages;
+        Rows.Clear();
+        foreach (var d in list.Skip((_page - 1) * PageSize).Take(PageSize)) Rows.Add(d);
+
+        Pages.Clear();
+        for (int i = 1; i <= pages; i++) Pages.Add(new PageButton(i, i == _page));
+        Footer = list.Count == 0 ? "Brak wyników" : $"Wyświetlono {(_page - 1) * PageSize + 1}–{(_page - 1) * PageSize + Rows.Count} z {list.Count}";
+        OnPropertyChanged(nameof(Footer));
+        OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(CurrentPage));
+    }
+
+    private void Import()
+    {
+        var dlg = new OpenFileDialog { Title = "Import urządzeń z CSV", Filter = "Pliki CSV (*.csv)|*.csv|Wszystkie pliki|*.*" };
+        if (dlg.ShowDialog() != true) return;
+
+        int added = 0, skipped = 0;
+        foreach (var line in File.ReadLines(dlg.FileName).Skip(1))
+        {
+            var c = line.Split(line.Contains(';') ? ';' : ',').Select(x => x.Trim().Trim('"')).ToArray();
+            if (c.Length < 2 || c[0].Length == 0 || Db.Devices.Any(d => d.Host.Equals(c[0], StringComparison.OrdinalIgnoreCase))) { skipped++; continue; }
+            var cred = c.Length > 6 ? Db.Credentials.FirstOrDefault(x => x.Name.Equals(c[6], StringComparison.OrdinalIgnoreCase)) : null;
+            Db.Devices.Add(new Device
+            {
+                Host = c[0], Ip = c[1],
+                Type = c.Length > 2 ? DeviceDialogs.ParseType(c[2]) : DeviceType.Server,
+                Model = c.Length > 3 ? c[3] : "", System = c.Length > 4 ? c[4] : "",
+                Client = c.Length > 5 && c[5].Length > 0 ? c[5] : Shell.ClientFilter ?? Db.Clients.FirstOrDefault()?.Name ?? "",
+                CredentialId = cred?.Id, Status = StatusKind.Ok, LastBackup = "—",
+            });
+            added++;
+        }
+        Shell.Save();
+        Hub.Poller.PollNow();
+        Shell.Navigate("devices");
+        Shell.ShowToast($"Zaimportowano {added} {Fmt.Pl(added, "urządzenie", "urządzenia", "urządzeń")}" + (skipped > 0 ? $" · pominięto {skipped}" : ""));
+    }
+}
+
+public sealed record PageButton(int Number, bool IsCurrent);
+
+public sealed class DiscoveredRow
+{
+    public DiscoveredRow(DiscoveredDevice d) => D = d;
+    public DiscoveredDevice D { get; }
+    public string Ip => D.Ip;
+    public string Name => D.Name.Length > 0 ? D.Name : D.Ip;
+    public string Model => D.Model.Length > 0 ? D.Model : D.Mac ?? "—";
+    public string TypeLabel => D.TypeUnknown ? "nieznany" : DeviceDialogs.TypeLabels[(int)D.Type] + (D.SnmpOk ? "" : "?");
+    public DeviceType Type => D.Type;
+    public string Source => D.Source + (D.SeenBy != null ? $" · {D.SeenBy}" : "");
+    public string LastSeen => D.LastSeen.Date == DateTime.Today ? D.LastSeen.ToString("HH:mm") : D.LastSeen.ToString("dd.MM HH:mm");
+    public StatusKind Kind => D.SnmpOk ? StatusKind.Ok : StatusKind.Muted;
+    public string SnmpText => D.SnmpOk ? "SNMP" : "brak SNMP";
+}
+
+public static class DeviceDialogs
+{
+    public static readonly string[] TypeLabels = { "Serwer", "Switch", "Router", "Access point" };
+
+    public static DeviceType ParseType(string s) => s.Trim().ToLowerInvariant() switch
+    {
+        "switch" or "sw" => DeviceType.Switch,
+        "router" or "rt" or "firewall" => DeviceType.Router,
+        "access point" or "ap" or "accesspoint" => DeviceType.AccessPoint,
+        _ => DeviceType.Server,
+    };
+
+    /// <summary>Add (existing == null) or edit a device, including its monitoring and SSH settings.
+    /// <paramref name="prefill"/> pre-populates a new device (e.g. a neighbour found on the topology map).</summary>
+    public static void Edit(ShellViewModel shell, Device? existing, Device? prefill = null) =>
+        shell.ShowDialog(new DeviceDialogViewModel(shell, existing, prefill));
+}
+
+/// <summary>Manual subnet scan: ping + ARP + SNMP identification; selected hosts are added to the inventory.</summary>
+public sealed class ScanDialogViewModel : ObservableObject
+{
+    private readonly ShellViewModel _shell;
+    private readonly CancellationTokenSource _cts = new();
+    private string _subnet;
+    private bool _busy;
+    private double _progress;
+    private string? _status;
+
+    public ScanDialogViewModel(ShellViewModel shell)
+    {
+        _shell = shell;
+        LocalSubnets = Discovery.LocalSubnets();
+        _subnet = LocalSubnets.FirstOrDefault() ?? "192.168.1.0/24";
+        var clients = shell.Store.Db.Clients.Select(c => c.Name).ToList();
+        Clients = clients;
+        Client = shell.ClientFilter ?? clients.FirstOrDefault() ?? "";
+        Found.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasFound));
+        ScanCommand = new RelayCommand(async () => await Scan(), () => !Busy);
+        AddCommand = new RelayCommand(Add, () => !Busy && Found.Any(f => f.Selected && !f.Known));
+        CancelCommand = new RelayCommand(() => { _cts.Cancel(); shell.CloseDialog(); });
+        PickSubnetCommand = new RelayCommand(p => { if (p is string s) Subnet = s; });
+    }
+
+    public IReadOnlyList<string> LocalSubnets { get; }
+    public bool HasLocalSubnets => LocalSubnets.Count > 0;
+    public string Subnet { get => _subnet; set => Set(ref _subnet, value); }
+    public IReadOnlyList<string> Clients { get; }
+    public string Client { get; set; }
+    public bool Busy { get => _busy; private set => Set(ref _busy, value); }
+    public double Progress { get => _progress; private set => Set(ref _progress, value); }
+    public string? Status { get => _status; private set => Set(ref _status, value); }
+    public ObservableCollection<ScanHit> Found { get; } = new();
+    public bool HasFound => Found.Count > 0;
+    public RelayCommand ScanCommand { get; }
+    public RelayCommand AddCommand { get; }
+    public RelayCommand CancelCommand { get; }
+    public RelayCommand PickSubnetCommand { get; }
+
+    private async Task Scan()
+    {
+        if (Discovery.Hosts(Subnet, out var error) == null) { Status = error; return; }
+        Found.Clear();
+        Busy = true;
+        Progress = 0;
+        Status = "Skanowanie (ping, ARP, SNMP)…";
+        var db = _shell.Store.Db;
+        var known = db.Devices.Select(d => d.Ip).ToHashSet();
+        try
+        {
+            var results = await Discovery.ScanAsync(Subnet, db.Credentials.ToList(), 161,
+                (done, total) => App.Current.Dispatcher.BeginInvoke(() => Progress = done * 100.0 / total), _cts.Token);
+            foreach (var r in results) Found.Add(new ScanHit(r, known.Contains(r.Ip)));
+            Status = Found.Count == 0
+                ? "Nie znaleziono odpowiadających hostów. Sprawdź, czy ten komputer jest w tej sieci (lub czy zapora nie blokuje ping)."
+                : $"Znaleziono {Found.Count} {Fmt.Pl(Found.Count, "host", "hosty", "hostów")} · {Found.Count(f => f.Snmp)} rozpoznanych przez SNMP · zaznacz, które dodać.";
+        }
+        catch (OperationCanceledException) { Status = "Przerwano."; }
+        finally
+        {
+            Busy = false;
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    private void Add()
+    {
+        var db = _shell.Store.Db;
+        var picked = Found.Where(f => f.Selected && !f.Known).ToList();
+        foreach (var f in picked)
+        {
+            var host = db.Devices.Any(d => d.Host.Equals(f.Name, StringComparison.OrdinalIgnoreCase)) ? f.Ip : f.Name;
+            db.Devices.Add(new Device
+            {
+                Host = host, Ip = f.Ip, Type = f.Type, Model = f.Model, System = "", Client = Client, Status = StatusKind.Ok, Uptime = "—", LastBackup = "—",
+                CredentialId = f.CredentialId ?? db.Credentials.FirstOrDefault()?.Id, SnmpEnabled = f.Snmp, Access = f.Snmp ? "snmp" : "ping",
+            });
+            db.Discovered.RemoveAll(x => x.Ip == f.Ip);
+        }
+        _shell.Save();
+        ServiceHub.Current.Poller.PollNow();
+        _shell.CloseDialog();
+        _shell.Navigate("devices");
+        _shell.ShowToast($"Dodano {picked.Count} {Fmt.Pl(picked.Count, "urządzenie", "urządzenia", "urządzeń")} z podsieci {Subnet}");
+    }
+}
+
+public sealed class ScanHit : ObservableObject
+{
+    private bool _selected;
+    public ScanHit(ScanResult r, bool known)
+    {
+        Ip = r.Ip;
+        Name = r.Name;
+        (Type, Model) = r.Kind;
+        Snmp = r.SnmpOk;
+        CredentialId = r.CredentialId;
+        Mac = r.Mac ?? "";
+        Known = known;
+        Rtt = r.RttMs is { } ms ? $"{ms} ms" : "ARP";
+        _selected = !known && r.SnmpOk;
+        TypeUnknown = r.TypeUnknown;
+    }
+    public string Ip { get; }
+    public string Name { get; }
+    public DeviceType Type { get; }
+    public string Model { get; }
+    public bool Snmp { get; }
+    public string? CredentialId { get; }
+    public string Mac { get; }
+    public string Rtt { get; }
+    public bool Known { get; }
+    public bool CanSelect => !Known;
+    public string TypeLabel => DeviceDialogs.TypeLabels[(int)Type];
+    public bool TypeUnknown { get; }
+    public string Note => Known ? "w inwentarzu" : Snmp ? $"{TypeLabel} · SNMP" : TypeUnknown ? "typ nieznany" : $"{TypeLabel}?";
+    public string Detail => string.Join(" · ", new[] { Model, Mac }.Where(s => s.Length > 0));
+    public bool Selected { get => _selected; set => Set(ref _selected, value); }
+}
+
+// ───────────────────────────── Device detail ─────────────────────────────
+
+public sealed record PortCell(string Label, string State, string Tip = "");
+public sealed record NeighborRow(string LocalPort, string Name, string Port, string Ip, string Platform, string Protocol, bool Known);
+
+public sealed class DeviceDetailViewModel : PageViewModel
+{
+    private static readonly Regex TrailingNumber = new(@"(\d+)$");
+    private string _tab = "Przegląd";
+    private bool _busy;
+
+    public DeviceDetailViewModel(ShellViewModel shell, Device device) : base(shell)
+    {
+        Device = device;
+        Device.PropertyChanged += OnDeviceChanged;
+
+        RefreshCommand = new RelayCommand(async () =>
+        {
+            if (Device.IsDemo) { Shell.ShowToast("To urządzenie przykładowe — nie jest odpytywane.", true); return; }
+            Busy = true;
+            await Hub.Poller.PollAsync(new[] { Device });
+            Busy = false;
+            Rebuild();
+            Shell.ShowToast(Device.Live != null && Device.PollError == null ? $"Odczytano {Device.Host}" : $"{Device.Host}: {Device.PollError ?? (Device.Status == StatusKind.Down ? "brak odpowiedzi" : "odczyt bez SNMP")}",
+                Device.PollError != null || Device.Status == StatusKind.Down);
+        }, () => !Busy);
+        BackupCommand = new RelayCommand(async () =>
+        {
+            Busy = true;
+            Shell.ShowToast($"Pobieranie konfiguracji {Device.Host}…");
+            var o = await Hub.Backups.RunAsync(Device);
+            Busy = false;
+            Shell.RefreshCounts();
+            Rebuild();
+            Shell.ShowToast(o.Error != null ? $"Kopia {Device.Host} nieudana: {o.Error}" : o.Changed ? $"Zapisano nową wersję konfiguracji {Device.Host} (zmiany: +{o.Diff?.Added} / −{o.Diff?.Removed})" : $"Kopia {Device.Host} wykonana — bez zmian", o.Error != null);
+        }, () => !Busy && Shell.CanOperate);
+        ConsoleCommand = new RelayCommand(() => Shell.Navigate("console", Device), () => Shell.CanConsole);
+        EditCommand = new RelayCommand(() => DeviceDialogs.Edit(Shell, Device), () => Shell.CanEdit);
+        DeleteCommand = new RelayCommand(() => Shell.Confirm($"Usunąć {Device.Host}?", "Urządzenie zostanie usunięte z inwentarza razem z alertami i historią metryk. Pliki kopii konfiguracji pozostaną na dysku.", "Usuń", true, () =>
+        {
+            Hub.Event(Device, "inventory", StatusKind.Info, "Usunięto urządzenie z inwentarza", $"{Device.Ip} · użytkownik Rackline: {Shell.User.Name}");
+            Db.Devices.Remove(Device);
+            Db.Backups.RemoveAll(b => b.Host == Device.Host);
+            Db.Alerts.RemoveAll(a => a.Host == Device.Host);
+            Hub.Metrics.Delete(Device.Host);
+            Shell.Save();
+            Shell.Navigate("devices");
+            Shell.ShowToast($"Usunięto {Device.Host}");
+        }));
+        BackCommand = new RelayCommand(() => Shell.Navigate("devices"));
+        Rebuild();
+        CanEdit = Shell.CanEdit; CanOperate = Shell.CanOperate; CanConsole = Shell.CanConsole; CanChange = Shell.CanChange;
+    }
+
+    public override string Title => Device.Host;
+    public override string NavKey => "devices";
+    public Device Device { get; }
+    public bool Busy { get => _busy; private set { if (Set(ref _busy, value)) CommandManager.InvalidateRequerySuggested(); } }
+    public bool IsDemo => Device.IsDemo;
+    public string Breadcrumb { get; private set; } = "";
+    public string Headline { get; private set; } = "";
+    public Geometry TypeIcon => Res.Geo(Device.Type switch { DeviceType.Server => "IcServer", DeviceType.Router => "IcRouter", DeviceType.AccessPoint => "IcWifi", _ => "IcNetwork" });
+    public IReadOnlyList<string> Tabs { get; private set; } = new[] { "Przegląd", "Interfejsy", "Sąsiedzi", "Zdarzenia" };
+    public string Tab { get => _tab; set { if (Set(ref _tab, value)) { OnPropertyChanged(nameof(IsOverview)); OnPropertyChanged(nameof(IsInterfaces)); OnPropertyChanged(nameof(IsEvents)); OnPropertyChanged(nameof(IsNeighbors)); OnPropertyChanged(nameof(IsHardware)); OnPropertyChanged(nameof(IsClients)); OnPropertyChanged(nameof(IsUpdates));
+                if (value == "Aktualizacje" && _upd == null && !UpdBusy) _ = CheckUpdatesAsync(true); } } }
+    public bool IsHardware => Tab == "Sprzęt";
+    public bool IsClients => Tab == "Klienci";
+
+    // ── Maintenance mode ──
+    public bool InMaintenance => Device.InMaintenance;
+    public string MaintenanceText => Device.MaintenanceUntil is { } m && m > DateTime.Now
+        ? $"Tryb serwisowy do {m:dd.MM HH:mm} — alerty i powiadomienia dla tego urządzenia są wstrzymane." : "";
+    private RelayCommand? _maintenance, _power, _csv, _pOn, _pRestart, _pOff;
+    private PowerPlan? _plan;
+    public PowerPlan Power => _plan ??= PowerControl.Plan(Db, Device, Hub.CredentialFor(Device));   // cached: MAC lookup may run "arp -a"
+    public string PowerOnText => Power.CanOn ? "przez " + Power.OnVia : "niedostępne (brak MAC / kontrolera)";
+    public string PowerRestartText => Power.CanRestart ? "przez " + Power.RestartVia : "niedostępne — podaj login i hasło w edycji";
+    public string PowerOffText => Power.CanOff ? "przez " + Power.OffVia : Device.Type == DeviceType.Switch ? "przełączniki wyłącza się fizycznie" : "niedostępne — podaj login i hasło w edycji";
+    public RelayCommand PowerOnCommand => _pOn ??= new RelayCommand(() => AskPower(PowerAction.On), () => Shell.CanChange && Power.CanOn);
+    public RelayCommand PowerRestartCommand => _pRestart ??= new RelayCommand(() => AskPower(PowerAction.Restart), () => Shell.CanChange && Power.CanRestart);
+    public RelayCommand PowerOffCommand => _pOff ??= new RelayCommand(() => AskPower(PowerAction.Off), () => Shell.CanChange && Power.CanOff);
+
+    private void AskPower(PowerAction action)
+    {
+        var plan = Power;
+        var (title, verb, via) = action switch
+        {
+            PowerAction.On => ($"Włączyć {Device.Host}?", "Włącz", plan.OnVia),
+            PowerAction.Restart => ($"Uruchomić ponownie {Device.Host}?", "Uruchom ponownie", plan.RestartVia),
+            _ => ($"Wyłączyć {Device.Host}?", "Wyłącz", plan.OffVia),
+        };
+        var fields = new List<FormField>();
+        if (plan.CanChooseForce && action != PowerAction.On)
+            fields.Add(new FormField { Key = "mode", Label = "Sposób", Options = new[] { "Łagodnie — system zamyka się sam", "Natychmiast — twardy reset / odcięcie zasilania" } });
+        if (action != PowerAction.On)
+            fields.Add(new FormField { Key = "maint", Label = "Tryb serwisowy na czas operacji", Options = new[] { "Tak — bez alertów przez 15 min", "Nie" } });
+        var impact = action switch
+        {
+            PowerAction.On => "",
+            _ when Device.Type == DeviceType.Router => " Sieć za tym routerem będzie niedostępna.",
+            _ when Device.Type == DeviceType.Switch => " Urządzenia podłączone do przełącznika stracą łączność.",
+            _ => " Usługi na tym urządzeniu będą niedostępne.",
+        };
+        var warnOff = action == PowerAction.Off && !plan.CanOn ? " Uwaga: po wyłączeniu Rackline nie będzie mógł go włączyć (brak MAC / kontrolera)." : "";
+        Shell.ShowDialog(new FormDialogViewModel(Shell, title, $"Sposób: {via}.{impact}{warnOff}", verb, fields, v =>
+        {
+            var force = v.GetValueOrDefault("mode")?.StartsWith("Natychmiast") == true;
+            if (v.GetValueOrDefault("maint")?.StartsWith("Tak") == true)
+            {
+                Device.MaintenanceUntil = DateTime.Now.AddMinutes(15);
+                OnPropertyChanged(nameof(InMaintenance)); OnPropertyChanged(nameof(MaintenanceText));
+            }
+            Shell.Save();
+            _ = RunPower(action, force, verb);
+            return null;
+        }));
+    }
+
+    private async Task RunPower(PowerAction action, bool force, string verb)
+    {
+        Shell.ShowToast($"{Device.Host}: {verb.ToLowerInvariant()}…");
+        try
+        {
+            var msg = await PowerControl.RunAsync(Db, Device, Hub.CredentialFor(Device), action, force,
+                tp => System.Windows.Application.Current.Dispatcher.Invoke(() => { Device.CertThumbprint = tp; Store.Save(); }),
+                fp => System.Windows.Application.Current.Dispatcher.Invoke(() => { Device.HostKey = fp; Store.Save(); }));
+            if (action == PowerAction.On && Device.Mac == null && WakeOnLan.MacFor(Db, Device) is { } mac) { Device.Mac = mac; Store.Save(); }
+            Hub.Event(Device, "action", action == PowerAction.On ? StatusKind.Info : StatusKind.Warn, $"Zasilanie: {verb}{(force ? " (natychmiast)" : "")}", $"{msg} · użytkownik Rackline: {Shell.User.Name}");
+            Shell.ShowToast($"{Device.Host}: {msg}");
+        }
+        catch (Exception ex) when (ex is RestException or InvalidOperationException or Renci.SshNet.Common.SshException or System.Net.Sockets.SocketException or TimeoutException or System.IO.IOException)
+        {
+            var text = ex is Renci.SshNet.Common.SshException or System.Net.Sockets.SocketException ? SshConnector.Describe(ex) : ex.Message;
+            Hub.Event(Device, "action", StatusKind.Down, $"Zasilanie: {verb} — błąd", text);
+            Shell.ShowToast($"{Device.Host}: {text}", true);
+        }
+    }
+    public RelayCommand ExportCsvCommand => _csv ??= new RelayCommand(ExportCsv);
+    public RelayCommand EventsCommand => _events ??= new RelayCommand(() => Shell.Navigate("events", Device.Host));
+    private RelayCommand? _events;
+
+    private void ExportCsv() => Shell.ShowDialog(new FormDialogViewModel(Shell, $"Eksport metryk · {Device.Host}",
+        "CSV (średnik, przecinek dziesiętny — otwiera się w Excelu): CPU, pamięć, temperatura, PoE, WAN, dostępność. Powyżej 48 h — średnie 15-minutowe.", "Zapisz…",
+        new[] { new FormField { Key = "range", Label = "Okres", Options = new[] { "24 godziny", "7 dni", "30 dni", "90 dni", "365 dni" } } },
+        v =>
+        {
+            var days = v["range"] switch { "24 godziny" => 1, "7 dni" => 7, "30 dni" => 30, "90 dni" => 90, _ => 365 };
+            var dlg = new Microsoft.Win32.SaveFileDialog { Title = "Eksport metryk", Filter = "CSV (*.csv)|*.csv",
+                FileName = $"{string.Concat(Device.Host.Split(System.IO.Path.GetInvalidFileNameChars()))}-metryki-{DateTime.Now:yyyyMMdd}.csv" };
+            if (dlg.ShowDialog() != true) return FormDialogViewModel.KeepDialog;
+            var n = Hub.History.ExportCsv(Device.Host, DateTime.Now.AddDays(-days), DateTime.Now, dlg.FileName);
+            Shell.ShowToast($"Zapisano {n} wierszy: {System.IO.Path.GetFileName(dlg.FileName)}");
+            return null;
+        }));
+    public RelayCommand PowerCommand => _power ??= new RelayCommand(async () => await PowerAsync(), () => Shell.CanChange);
+
+    private async Task PowerAsync()
+    {
+        var mac = WakeOnLan.MacFor(Db, Device);
+        Redfish.SystemInfo? sys = null;
+        string? bmcError = null;
+        var cred = Hub.CredentialFor(Device);
+        if (Redfish.Supported(Device) && cred is { Username.Length: > 0 })
+        {
+            Shell.ShowToast("Odczyt stanu zasilania z kontrolera (Redfish)…");
+            try
+            {
+                using var rf = new Redfish(Device, cred, tp => System.Windows.Application.Current.Dispatcher.Invoke(() => { Device.CertThumbprint = tp; Store.Save(); }));
+                sys = await rf.SystemAsync();
+            }
+            catch (RestException ex) { bmcError = ex.Message; }
+        }
+        const string wol = "Wake-on-LAN (wyślij pakiet budzący)";
+        var options = new List<string>();
+        if (sys != null) options.AddRange(sys.ResetTypes.Where(t => t is "On" or "GracefulShutdown" or "ForceOff" or "GracefulRestart" or "ForceRestart" or "PowerCycle").Select(Redfish.Label));
+        if (mac != null) options.Add(wol);
+        if (options.Count == 0)
+        {
+            Shell.ShowToast(bmcError ?? "Brak sposobu sterowania zasilaniem: nieznany adres MAC (Wake-on-LAN) i to nie jest kontroler iDRAC/iLO.", true);
+            return;
+        }
+        var subtitle = (sys != null ? $"{sys.Manufacturer} {sys.Model} · stan: {Redfish.StateLabel(sys.PowerState)} (przez kontroler Redfish). " : bmcError != null ? bmcError + " " : "")
+            + (mac != null ? $"MAC do Wake-on-LAN: {mac.ToUpperInvariant()}." : "");
+        Shell.ShowDialog(new FormDialogViewModel(Shell, $"Zasilanie · {Device.Host}", subtitle, "Dalej",
+            new[] { new FormField { Key = "op", Label = "Operacja", Options = options } },
+            v =>
+            {
+                var op = v["op"];
+                if (op == wol)
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        var n = await WakeOnLan.SendAsync(mac!, Device.Ip);
+                        await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+                        {
+                            if (Device.Mac == null) { Device.Mac = mac; Store.Save(); }
+                            Hub.Event(Device, "action", StatusKind.Info, "Wake-on-LAN wysłany", $"MAC {mac} · {n} pakietów · użytkownik Rackline: {Shell.User.Name}");
+                            Shell.ShowToast($"Wysłano Wake-on-LAN do {mac!.ToUpperInvariant()} ({n} pakietów). Urządzenie musi mieć włączone WoL w BIOS/karcie sieciowej.");
+                        });
+                    });
+                    return null;
+                }
+                var type = sys!.ResetTypes.First(t => Redfish.Label(t) == op);
+                var danger = type != "On";
+                Shell.Confirm($"{op}: {Device.Host}?",
+                    danger ? $"Serwer {sys.Model} zostanie {(type.Contains("Restart") || type == "PowerCycle" ? "uruchomiony ponownie" : "wyłączony")}. Usługi na nim będą niedostępne." : "Serwer zostanie włączony przez kontroler.",
+                    op, danger, async () =>
+                    {
+                        try
+                        {
+                            using var rf = new Redfish(Device, cred!, _ => { });
+                            await rf.ResetAsync(sys, type);
+                            Hub.Event(Device, "action", danger ? StatusKind.Warn : StatusKind.Info, $"Zasilanie: {op}", $"Redfish {type} · użytkownik Rackline: {Shell.User.Name}");
+                            Shell.ShowToast($"{Device.Host}: polecenie „{op}” wysłane do kontrolera.");
+                        }
+                        catch (RestException ex) { Shell.ShowToast($"{Device.Host}: {ex.Message}", true); }
+                    });
+                return FormDialogViewModel.KeepDialog;
+            }));
+    }
+    public RelayCommand MaintenanceCommand => _maintenance ??= new RelayCommand(Maintenance, () => Shell.CanOperate);
+
+    private void Maintenance()
+    {
+        var options = new[] { "1 godzina", "4 godziny", "Do jutra 08:00", "24 godziny", "7 dni" }.ToList();
+        if (Device.InMaintenance) options.Insert(0, "Wyłącz tryb serwisowy");
+        Shell.ShowDialog(new FormDialogViewModel(Shell, $"Tryb serwisowy · {Device.Host}",
+            "Na czas prac (restart, aktualizacja, wymiana sprzętu) urządzenie nie generuje alertów ani powiadomień. Odczyty i wykresy działają dalej.", "Zastosuj",
+            new[] { new FormField { Key = "for", Label = "Na jak długo", Options = options } },
+            v =>
+            {
+                var now = DateTime.Now;
+                Device.MaintenanceUntil = v["for"] switch
+                {
+                    "1 godzina" => now.AddHours(1), "4 godziny" => now.AddHours(4), "Do jutra 08:00" => now.Date.AddDays(1).AddHours(8),
+                    "24 godziny" => now.AddHours(24), "7 dni" => now.AddDays(7), _ => null,
+                };
+                Shell.Save();
+                Hub.Event(Device, "action", StatusKind.Info, Device.MaintenanceUntil is { } mu ? $"Tryb serwisowy do {mu:dd.MM HH:mm}" : "Tryb serwisowy wyłączony", $"użytkownik Rackline: {Shell.User.Name}");
+                OnPropertyChanged(nameof(InMaintenance)); OnPropertyChanged(nameof(MaintenanceText));
+                Shell.ShowToast(Device.MaintenanceUntil is { } m ? $"{Device.Host}: tryb serwisowy do {m:dd.MM HH:mm}" : $"{Device.Host}: tryb serwisowy wyłączony");
+                return null;
+            }));
+    }
+
+    // ── MikroTik updates ──
+    private UpdateInfo? _upd;
+    private bool _updBusy;
+    private string? _updError, _updMessage, _channel;
+    public bool IsUpdates => Tab == "Aktualizacje";
+    public bool CanEdit { get; private set; }
+    public bool CanOperate { get; private set; }
+    public bool CanConsole { get; private set; }
+    public bool CanChange { get; private set; }
+    public bool UpdBusy { get => _updBusy; private set { if (Set(ref _updBusy, value)) CommandManager.InvalidateRequerySuggested(); } }
+    public bool HasUpd => _upd != null;
+    public string UpdInstalled => _upd?.Installed is { Length: > 0 } v ? v : "—";
+    public string UpdLatest => _upd?.Latest ?? (_upd == null ? "—" : "nie sprawdzono");
+    public string UpdStatus => _upd?.Status is { Length: > 0 } s ? s : "—";
+    public string UpdChecked => _upd == null ? "" : $"sprawdzono {_upd.Checked:HH:mm:ss}";
+    public bool UpdAvailable => _upd?.UpdateAvailable == true;
+    public string UpdHeadline => _upd == null ? "Sprawdzanie wersji…" : UpdAvailable ? $"Dostępna nowa wersja RouterOS {_upd.Latest}" : _upd.Latest != null ? "RouterOS jest aktualny" : "Nie udało się sprawdzić najnowszej wersji";
+    public IReadOnlyList<string> Channels => MikroTikUpdates.Channels;
+    public string? Channel { get => _channel; set => Set(ref _channel, value); }
+    public string FwCurrent => _upd?.CurrentFirmware is { Length: > 0 } f ? f : "—";
+    public string FwUpgrade => _upd?.UpgradeFirmware is { Length: > 0 } f ? f : "—";
+    public string FwBoard => _upd?.Board ?? "";
+    public bool FwAvailable => _upd?.FirmwareUpgradeAvailable == true;
+    public IReadOnlyList<KeyValue> Packages => _upd?.Packages.Select(p => new KeyValue(p.Name + (p.Disabled ? " (wyłączony)" : ""), p.Version)).ToList() ?? new List<KeyValue>();
+    public string? UpdError { get => _updError; private set => Set(ref _updError, value); }
+    public string? UpdMessage { get => _updMessage; private set => Set(ref _updMessage, value); }
+    public RelayCommand CheckUpdatesCommand => _checkUpdates ??= new RelayCommand(async () => await CheckUpdatesAsync(true), () => !UpdBusy);
+    public RelayCommand InstallUpdateCommand => _installUpdate ??= new RelayCommand(InstallUpdate, () => !UpdBusy && UpdAvailable);
+    public RelayCommand SetChannelCommand => _setChannel ??= new RelayCommand(async () => await SetChannelAsync(), () => !UpdBusy && Channel != null && Channel != _upd?.Channel);
+    public RelayCommand UpgradeFirmwareCommand => _upgradeFw ??= new RelayCommand(UpgradeFirmware, () => !UpdBusy && FwAvailable);
+    public RelayCommand RebootCommand => _reboot ??= new RelayCommand(Reboot, () => !UpdBusy);
+    private RelayCommand? _checkUpdates, _installUpdate, _setChannel, _upgradeFw, _reboot;
+
+    private void OnCert(string tp) => System.Windows.Application.Current.Dispatcher.Invoke(() => { Device.CertThumbprint = tp; Store.Save(); });
+    private void OnHostKey(string fp) => System.Windows.Application.Current.Dispatcher.Invoke(() => { Device.HostKey = fp; Store.Save(); });
+
+    private void RaiseUpd()
+    {
+        foreach (var p in new[] { nameof(HasUpd), nameof(UpdInstalled), nameof(UpdLatest), nameof(UpdStatus), nameof(UpdChecked), nameof(UpdAvailable), nameof(UpdHeadline),
+                     nameof(FwCurrent), nameof(FwUpgrade), nameof(FwBoard), nameof(FwAvailable), nameof(Packages), nameof(Channel) })
+            OnPropertyChanged(p);
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private async Task<bool> RunUpd(string what, Func<CredentialProfile, Task> action)
+    {
+        var cred = Hub.CredentialFor(Device);
+        if (cred is not { Username.Length: > 0 }) { UpdError = "Brak loginu i hasła — uzupełnij w edycji urządzenia."; return false; }
+        UpdBusy = true; UpdError = null; UpdMessage = what;
+        try
+        {
+            await action(cred);
+            if (!what.StartsWith("Sprawdzanie")) Hub.Event(Device, "action", StatusKind.Info, what.TrimEnd('…'), $"użytkownik Rackline: {Shell.User.Name}");
+            return true;
+        }
+        catch (Exception ex) { UpdError = ex is RestException ? ex.Message : $"{what.TrimEnd('…')}: {(ex is Renci.SshNet.Common.SshException ? SshConnector.Describe(ex) : ex.Message)}"; UpdMessage = null; return false; }
+        finally { UpdBusy = false; }
+    }
+
+    private async Task CheckUpdatesAsync(bool online)
+    {
+        if (await RunUpd("Sprawdzanie aktualizacji…", async c => { _upd = await MikroTikUpdates.CheckAsync(Device, c, online, OnCert, OnHostKey); _channel = _upd.Channel; }))
+            UpdMessage = null;
+        RaiseUpd();
+    }
+
+    private async Task SetChannelAsync()
+    {
+        var ch = Channel!;
+        if (await RunUpd($"Zmiana kanału na {ch}…", c => MikroTikUpdates.SetChannelAsync(Device, c, ch, OnCert, OnHostKey)))
+            await CheckUpdatesAsync(true);
+    }
+
+    private void InstallUpdate() => Shell.Confirm($"Zaktualizować {Device.Host} do RouterOS {_upd?.Latest}?",
+        $"Router pobierze RouterOS {_upd?.Latest} (kanał {_upd?.Channel}), zainstaluje go i uruchomi się ponownie. Przez 1–3 minuty sieć za tym routerem będzie niedostępna. " +
+        "Zalecana jest wcześniejsza kopia konfiguracji (Kopie → Pobierz teraz).", "Aktualizuj i uruchom ponownie", true, async () =>
+        {
+            string msg = "";
+            if (await RunUpd("Instalowanie aktualizacji…", async c => msg = await MikroTikUpdates.InstallAsync(Device, c, OnCert, OnHostKey)))
+            {
+                UpdMessage = msg;
+                Alerts.Raise(Db, Device, StatusKind.Info, "Aktualizacja RouterOS", $"Rozpoczęto aktualizację do {_upd?.Latest}", msg);
+                Shell.Save();
+                Shell.ShowToast($"{Device.Host}: {msg}");
+                _upd = null; RaiseUpd();
+            }
+        });
+
+    private void UpgradeFirmware() => Shell.Confirm($"Zaktualizować firmware RouterBOARD na {Device.Host}?",
+        $"Firmware {_upd?.CurrentFirmware} → {_upd?.UpgradeFirmware}. Zmiana zadziała po ponownym uruchomieniu routera (przycisk „Uruchom ponownie”).",
+        "Aktualizuj firmware", true, async () =>
+        {
+            if (await RunUpd("Aktualizacja firmware…", c => MikroTikUpdates.UpgradeFirmwareAsync(Device, c, OnCert, OnHostKey)))
+            {
+                UpdMessage = "Firmware zapisany — uruchom router ponownie, aby go użyć.";
+                Shell.ShowToast($"{Device.Host}: firmware zaktualizowany, wymagany restart");
+            }
+        });
+
+    private void Reboot() => Shell.Confirm($"Uruchomić ponownie {Device.Host}?", "Router zostanie zrestartowany — sieć za nim będzie przez chwilę niedostępna.", "Uruchom ponownie", true, async () =>
+    {
+        if (await RunUpd("Ponowne uruchamianie…", c => MikroTikUpdates.RebootAsync(Device, c, OnCert, OnHostKey)))
+        {
+            UpdMessage = "Polecenie restartu wysłane.";
+            Shell.ShowToast($"{Device.Host}: restart");
+            _upd = null; RaiseUpd();
+        }
+    });
+    public IReadOnlyList<NetClientRow> ClientRows { get; private set; } = Array.Empty<NetClientRow>();
+    public string ClientsTitle { get; private set; } = "";
+    public bool HasHardware { get; private set; }
+    public IReadOnlyList<HwTile> HardwareTiles { get; private set; } = Array.Empty<HwTile>();
+    public IReadOnlyList<HwGroup> HardwareGroups { get; private set; } = Array.Empty<HwGroup>();
+    public IReadOnlyList<HwLogRow> HardwareLog { get; private set; } = Array.Empty<HwLogRow>();
+    public string HardwareLogTitle { get; private set; } = "";
+    public bool IsOverview => Tab == "Przegląd";
+    public bool IsInterfaces => Tab == "Interfejsy";
+    public bool IsEvents => Tab == "Zdarzenia";
+    public bool IsNeighbors => Tab == "Sąsiedzi";
+    public IReadOnlyList<NeighborRow> Neighbors { get; private set; } = Array.Empty<NeighborRow>();
+
+    public bool HasData { get; private set; }
+    public bool HasMetrics => Metrics.Count > 0;
+    public bool HasPorts => PortsTop.Count > 0;
+    public bool HasUplinks => Uplinks.Count > 0;
+    public string EmptyTitle { get; private set; } = "";
+    public string EmptyText { get; private set; } = "";
+    public string LastColumn { get; private set; } = "PoE";
+    public string PortsTitle { get; private set; } = "Panel portów";
+
+    public IReadOnlyList<Metric> Metrics { get; private set; } = Array.Empty<Metric>();
+    public IReadOnlyList<PortCell> PortsTop { get; private set; } = Array.Empty<PortCell>();
+    public IReadOnlyList<PortCell> PortsBottom { get; private set; } = Array.Empty<PortCell>();
+    public IReadOnlyList<Uplink> Uplinks { get; private set; } = Array.Empty<Uplink>();
+    public IReadOnlyList<PortCell> Legend { get; private set; } = Array.Empty<PortCell>();
+    public IReadOnlyList<InterfaceRow> Interfaces { get; private set; } = Array.Empty<InterfaceRow>();
+    public IReadOnlyList<KeyValue> Info { get; private set; } = Array.Empty<KeyValue>();
+    public IReadOnlyList<DeviceEvent> Events { get; private set; } = Array.Empty<DeviceEvent>();
+
+    public RelayCommand RefreshCommand { get; }
+    public RelayCommand BackupCommand { get; }
+    public RelayCommand ConsoleCommand { get; }
+    public RelayCommand EditCommand { get; }
+    public RelayCommand DeleteCommand { get; }
+    public RelayCommand BackCommand { get; }
+
+    public override void OnPolled() => Rebuild();
+    public override void OnLeave() => Device.PropertyChanged -= OnDeviceChanged;
+
+    private void OnDeviceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(Device.Live) or nameof(Device.PollError)) Rebuild();
+    }
+
+    private void Rebuild()
+    {
+        _plan = null;
+        var d = Device;
+        var cred = Hub.CredentialFor(d);
+        Breadcrumb = $"{d.Client} › {(d.Detail?.Area ?? (d.Location.Length > 0 ? d.Location : "Lokalizacja nieznana"))}";
+        Headline = string.Join(" · ", new[] { d.Detail?.ModelLong ?? d.Model, d.System, d.Ip }.Where(s => !string.IsNullOrWhiteSpace(s)));
+
+        if (d.IsDemo) BuildDemo(d);
+        else BuildLive(d, cred);
+
+        // Port legend
+        var all = PortsTop.Concat(PortsBottom).ToList();
+        Legend = new[] { ("up", "Aktywny"), ("down", "Brak linku"), ("dis", "Wyłączony"), ("err", "Błędy") }
+            .Select(x => new PortCell($"{x.Item2} {all.Count(p => p.State == x.Item1)}", x.Item1)).ToList();
+
+        OnPropertyChanged(string.Empty);
+    }
+
+    private void BuildDemo(Device d)
+    {
+        var det = d.Detail;
+        HasData = det != null;
+        Metrics = det?.Metrics ?? new List<Metric>();
+        var ports = det?.Ports ?? new List<string>();
+        PortsTop = ports.Where((_, i) => i % 2 == 0).Select((s, i) => new PortCell((i * 2 + 1).ToString(), s)).ToList();
+        PortsBottom = ports.Where((_, i) => i % 2 == 1).Select((s, i) => new PortCell((i * 2 + 2).ToString(), s)).ToList();
+        Uplinks = det?.Uplinks ?? new List<Uplink>();
+        Interfaces = det?.Interfaces ?? new List<InterfaceRow>();
+        LastColumn = "PoE";
+        PortsTitle = "Panel portów";
+        Info = det?.Info ?? new List<KeyValue>
+        {
+            new("Adres IP", d.Ip), new("Model", Or(d.Model)), new("System", Or(d.System)), new("Klient", d.Client), new("Uptime", d.Uptime), new("Ostatnia kopia", d.LastBackup),
+        };
+        Info = Info.Append(new KeyValue("Dane", "przykładowe (projekt)")).ToList();
+        Events = det?.Events ?? new List<DeviceEvent>();
+        EmptyTitle = "Urządzenie przykładowe";
+        EmptyText = "To urządzenie pochodzi z danych przykładowych i nie jest odpytywane. Dodaj własne urządzenie z poświadczeniem SNMP, aby zobaczyć prawdziwe metryki, porty i ruch.";
+    }
+
+    private void BuildLive(Device d, CredentialProfile? cred)
+    {
+        var live = d.Live;
+        HasData = live != null;
+        var history = Hub.Metrics.Query(d.Host, TimeSpan.FromHours(2), 60);
+        double[] Spark(Func<MetricSample, double?> f, double max) =>
+            history.Select(f).Where(v => v != null).Select(v => v!.Value / Math.Max(1, max)).ToArray();
+
+        var metrics = new List<Metric>();
+        BuildHardware(live);
+        if (live != null && HasHardware && live.HardwareStatus != null)
+        {
+            var fans = live.Hardware.Where(h => h.Kind == "fan" && h.Number > 0).ToList();
+            var bad = live.Hardware.Count(h => h.Status is "warn" or "critical");
+            metrics.Add(new Metric { Label = "Stan sprzętu", Sub = bad > 0 ? $"{bad} {Fmt.Pl(bad, "problem", "problemy", "problemów")}" : "wszystkie podzespoły",
+                Value = live.HardwareStatus switch { "ok" => "OK", "warn" => "Ostrzeżenie", "critical" => "Krytyczny", _ => "—" } });
+            metrics.Add(new Metric { Label = "Temperatura", Sub = "CPU (maks.)", Value = live.Temperature is { } t ? $"{t:0.#} °C" : "—", Spark = Spark(s => s.Temp, 100) });
+            metrics.Add(new Metric { Label = "Pobór mocy", Sub = "całkowity", Value = live.PowerW is { } watts ? $"{watts:0} W" : "—" });
+            metrics.Add(new Metric { Label = "Wentylatory", Sub = $"{fans.Count} szt. · średnio", Value = fans.Count > 0 ? $"{fans.Average(f => f.Number!.Value):N0} RPM" : "—" });
+        }
+        else if (live != null)
+        {
+            metrics.Add(new Metric { Label = "CPU", Sub = "obciążenie", Value = live.Cpu is { } c ? $"{c:0}%" : "—", Spark = Spark(s => s.Cpu, 100) });
+            metrics.Add(new Metric { Label = "Pamięć", Sub = live.MemoryText ?? "", Value = live.Memory is { } m ? $"{m:0}%" : "—", Spark = Spark(s => s.Mem, 100) });
+            metrics.Add(new Metric { Label = "Temperatura", Sub = "czujnik", Value = live.Temperature is { } t ? $"{t:0.#} °C" : "—", Spark = Spark(s => s.Temp, 100) });
+            if (live.PoeTotalW is { } total)
+                metrics.Add(new Metric { Label = "PoE", Sub = $"z {total:0} W", Value = $"{live.PoeUsedW:0} W", Spark = Spark(s => s.Poe, total) });
+            else if (live.WanName != null)
+                metrics.Add(new Metric { Label = "WAN", Sub = live.WanName, Value = live.WanInBps is { } w ? Format.Bps(w) : "—", Spark = Spark(s => s.WanIn, Math.Max(1, history.Max(s => s.WanIn ?? 0) * 1.15)) });
+            else
+                metrics.Add(new Metric { Label = "Uptime", Sub = "od restartu", Value = d.Uptime, Spark = Array.Empty<double>() });
+        }
+        Metrics = metrics;
+
+        // Ports: physical interfaces (split into two rows like a switch front panel when there are many).
+        var phys = live?.Interfaces.Where(i => i.IsPhysical).ToList() ?? new List<IfStat>();
+        var fast = phys.Where(i => i.SpeedMbps >= 10000).ToList();
+        var access = phys.Count > 8 && fast.Count < phys.Count ? phys.Except(fast).ToList() : phys;
+        PortCell Cell(IfStat i) => new(PortLabel(i), i.State,
+            $"{i.Name}{(i.Alias.Length > 0 ? " · " + i.Alias : "")} · {Format.Speed(i.SpeedMbps)} · {(i.OperUp ? "link" : "brak linku")}{(i.Pvid != null ? " · VLAN " + i.Pvid : "")}");
+        if (access.Count > 12)
+        {
+            PortsTop = access.Where((_, k) => k % 2 == 0).Select(Cell).ToList();
+            PortsBottom = access.Where((_, k) => k % 2 == 1).Select(Cell).ToList();
+        }
+        else
+        {
+            PortsTop = access.Select(Cell).ToList();
+            PortsBottom = Array.Empty<PortCell>();
+        }
+        Uplinks = access == phys ? new List<Uplink>() : fast.Select(i => new Uplink { Name = PortLabel(i), Up = i.OperUp }).ToList();
+        PortsTitle = $"Panel portów · {phys.Count} {Fmt.Pl(phys.Count, "port", "porty", "portów")}";
+
+        Interfaces = (live?.Interfaces ?? new List<IfStat>())
+            .OrderByDescending(i => i.OperUp).ThenBy(i => i.Index)
+            .Select(i => new InterfaceRow
+            {
+                Port = i.Name, Description = i.Alias.Length > 0 ? i.Alias : (i.Name == live!.WanName ? "WAN" : ""),
+                Status = i.State switch { "up" => StatusKind.Ok, "err" => StatusKind.Down, "dis" => StatusKind.Muted, _ => StatusKind.Muted },
+                State = i.State switch { "up" => "Aktywny", "err" => "Błędy", "dis" => "Wyłączony", _ => "Brak linku" },
+                Vlan = i.Pvid?.ToString() ?? "—", Speed = Format.Speed(i.SpeedMbps),
+                Traffic = i.OperUp ? $"{Format.Bps(i.InBps)} / {Format.Bps(i.OutBps)}" : "—",
+                Poe = i.ErrorsDelta > 0 ? i.ErrorsDelta.ToString("N0") : "0",
+            }).ToList();
+        LastColumn = "Błędy";
+
+        var info = new List<KeyValue> { new("Adres IP", d.Ip) };
+        if (live?.SysName is { Length: > 0 } sn) info.Add(new("Nazwa SNMP", sn));
+        info.Add(new("System", Or(d.System)));
+        info.Add(new("Uptime", d.Uptime));
+        if (live?.HardwareModel is { Length: > 0 } hwm) info.Add(new("Sprzęt", hwm + (live.ServiceTag is { Length: > 0 } st ? $" · {st}" : "")));
+        if (live?.HardwareStatus is { } hs) info.Add(new("Stan sprzętu", hs switch { "ok" => "OK", "warn" => "Ostrzeżenie", _ => "Krytyczny" }));
+        if (live?.PowerW is { } pw) info.Add(new("Pobór mocy", $"{pw:0} W"));
+        info.Add(new("Monitoring", d.Access switch
+        {
+            "rest" => $"REST API · {(d.RestHttps ? "HTTPS" : "HTTP")} :{d.RestPort} · {Db.Settings.PollIntervalSeconds} s",
+            "snmp" => $"SNMP {cred?.SnmpVersion ?? "v2c"}{(cred?.SnmpVersion == "v3" ? $" ({cred.V3User}, {cred.V3Auth}/{cred.V3Priv})" : "")} · {Db.Settings.PollIntervalSeconds} s",
+            "ssh" => $"SSH :{d.SshPort} · {Db.Settings.PollIntervalSeconds} s",
+            "xiaomi" => $"API Xiaomi (MiWiFi) · {Db.Settings.PollIntervalSeconds} s",
+            _ => "tylko ping",
+        }));
+        info.Add(new("Typ", DeviceProfiles.For(d)));
+        if (live?.WanName != null) info.Add(new("Interfejs WAN", live.WanName + (d.WanInterface == null ? " (auto)" : "")));
+        info.Add(new("Logowanie", d.OwnCredential is { } own ? (own.Username.Length > 0 ? own.Username : "tylko SNMP") : cred?.Name is { Length: > 0 } cn ? $"sejf: {cn}" : "brak"));
+        info.Add(new("Ostatni odczyt", live != null ? live.Time.ToString("dd.MM HH:mm:ss") : "—"));
+        info.Add(new("Ostatnia kopia", d.LastBackup));
+        info.Add(new("Klucz SSH", d.HostKey != null ? d.HostKey[..Math.Min(20, d.HostKey.Length)] + "…" : "nie zapisano"));
+        Info = info;
+
+        Events = Db.Alerts.Where(a => a.Host == d.Host)
+            .SelectMany(a => a.Timeline.Select(t => new DeviceEvent { Time = t.Time, Message = $"{a.Message} — {t.Message}" }))
+            .Take(12).ToList();
+        if (Events.Count == 0) Events = new List<DeviceEvent> { new() { Time = "—", Message = "Brak zdarzeń" } };
+
+        Neighbors = (live?.Neighbors ?? new List<Neighbor>())
+            .OrderBy(n => n.LocalIfIndex ?? int.MaxValue)
+            .Select(n => new NeighborRow(n.LocalPort, n.Name, n.Port.Length > 0 ? n.Port : "—", n.Ip ?? "—", n.Platform.Length > 0 ? n.Platform : "—", n.Protocol,
+                Db.Devices.Any(x => !x.IsDemo && (x.Host.Equals(n.Name.Split('.')[0], StringComparison.OrdinalIgnoreCase) || x.Ip == n.Ip))))
+            .ToList();
+
+        EmptyTitle = d.Access switch { "rest" => "Brak danych z REST API", "snmp" => "Brak danych SNMP", "ssh" => "Brak danych przez SSH", "xiaomi" => "Brak danych z routera Xiaomi", _ => "Monitorowanie tylko pingiem" };
+        EmptyText = d.Access switch
+        {
+            "rest" => d.PollError ?? "Oczekiwanie na pierwszy odczyt… Sprawdź login i hasło (grupa z uprawnieniem „rest-api”) oraz czy na routerze działa usługa www-ssl.",
+            "snmp" => d.PollError ?? "Oczekiwanie na pierwszy odczyt… Upewnij się, że na urządzeniu włączono SNMP i podano właściwe community / użytkownika v3.",
+            "ssh" => d.PollError ?? "Oczekiwanie na pierwszy odczyt przez SSH… Sprawdź login i hasło (wystarczy zwykły użytkownik).",
+            "xiaomi" => d.PollError ?? "Oczekiwanie na pierwszy odczyt… Podaj hasło administratora routera (to samo, co do panelu WWW).",
+            _ => "Urządzenie jest sprawdzane tylko pingiem. Zmień typ w edycji (np. „Switch + SNMP” albo „MikroTik — REST API”), aby zobaczyć metryki, porty i ruch.",
+        };
+    }
+
+    private void BuildHardware(DeviceLive? live)
+    {
+        HasHardware = live != null && (live.Hardware.Count > 0 || live.HardwareLog.Count > 0);
+        var tabs = new List<string> { "Przegląd" };
+        if (HasHardware) tabs.Add("Sprzęt");
+        if (live?.Clients.Count > 0) tabs.Add("Klienci");
+        if (MikroTikUpdates.Supported(Device) && Shell.CanChange) tabs.Add("Aktualizacje");
+        tabs.AddRange(new[] { "Interfejsy", "Sąsiedzi", "Zdarzenia" });
+        if (!tabs.SequenceEqual(Tabs)) Tabs = tabs;
+        var clients = live?.Clients ?? new List<NetClient>();
+        ClientRows = clients.OrderBy(c => c.Link != "LAN").ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(c =>
+            {
+                var known = Db.Devices.FirstOrDefault(x => !x.IsDemo && (c.Ip.Split(", ").Contains(x.Ip) || x.Live?.OwnMacs.Contains(c.Mac) == true));
+                return new NetClientRow(c.Name.Length > 0 ? c.Name : c.Mac, c.Ip, c.Mac.ToUpperInvariant(), c.Link,
+                    c.OnlineSeconds > 0 ? PollingService.FormatUptime(c.OnlineSeconds) : "—",
+                    c.DownBps > 0 || c.UpBps > 0 ? $"{Format.Bps(c.DownBps)} / {Format.Bps(c.UpBps)}" : "—", known?.Host);
+            }).ToList();
+        ClientsTitle = $"{clients.Count} {Fmt.Pl(clients.Count, "klient", "klientów", "klientów")} · LAN {clients.Count(c => c.Link == "LAN")} · Wi-Fi {clients.Count(c => c.Link.StartsWith("Wi-Fi"))}";
+        if (_tab == "Klienci" && clients.Count == 0) _tab = "Przegląd";
+        if (!HasHardware)
+        {
+            HardwareTiles = Array.Empty<HwTile>(); HardwareGroups = Array.Empty<HwGroup>(); HardwareLog = Array.Empty<HwLogRow>();
+            if (_tab == "Sprzęt") _tab = "Przegląd";
+            return;
+        }
+        var hw = live!.Hardware;
+        static StatusKind K(string s) => s switch { "ok" => StatusKind.Ok, "warn" => StatusKind.Warn, "critical" => StatusKind.Down, _ => StatusKind.Muted };
+        static StatusKind Worst(IEnumerable<HwComponent> items) =>
+            items.Any(i => i.Status == "critical") ? StatusKind.Down : items.Any(i => i.Status == "warn") ? StatusKind.Warn : items.Any() ? StatusKind.Ok : StatusKind.Muted;
+
+        var cpus = hw.Where(h => h.Kind == "cpu").ToList();
+        var mem = hw.Where(h => h.Kind == "mem").ToList();
+        var disks = hw.Where(h => h.Kind == "disk").ToList();
+        var psus = hw.Where(h => h.Kind == "psu").ToList();
+        string CpuText() => cpus.Count == 0 ? "—" : $"{cpus.Count} × {cpus[0].Value.Replace("Intel ", "").Replace("CPU ", "").Split('@')[0].Trim()}";
+        HardwareTiles = new List<HwTile>
+        {
+            new("Model", live.HardwareModel ?? "—", live.ServiceTag is { } st ? $"Service tag / S/N: {st}" : "", K(live.HardwareStatus ?? "unknown")),
+            new("Procesory", CpuText(), cpus.Count > 0 ? $"{cpus.Sum(c => c.Number ?? 0):0} rdzeni łącznie" : "", Worst(cpus)),
+            new("Pamięć RAM", mem.Count > 0 ? $"{mem.Sum(m => m.Number ?? 0):0.#} GB" : "—", mem.Count > 0 ? $"{mem.Count} {Fmt.Pl(mem.Count, "moduł", "moduły", "modułów")}" : "", Worst(mem)),
+            new("Dyski", disks.Count > 0 ? $"{disks.Count} szt." : "—", disks.Count > 0 ? $"{disks.Sum(d => d.Number ?? 0) / 1024:0.##} TB łącznie" : "", Worst(disks)),
+            new("Zasilanie", live.PowerW is { } pw ? $"{pw:0} W" : "—", psus.Count > 0 ? $"{psus.Count} {Fmt.Pl(psus.Count, "zasilacz", "zasilacze", "zasilaczy")}" : "", Worst(psus)),
+        };
+
+        var groups = new List<HwGroup>();
+        void Group(string kind, string title)
+        {
+            var items = hw.Where(h => h.Kind == kind).ToList();
+            if (items.Count == 0) return;
+            var bad = items.Count(i => i.Status is "warn" or "critical");
+            groups.Add(new HwGroup(title, bad > 0 ? $"{bad} z {items.Count} wymaga uwagi" : $"{items.Count} · OK", Worst(items),
+                items.Select(i => new HwRow(i.Name, i.Value, i.Detail, K(i.Status), i.Status switch { "ok" => "OK", "warn" => "Ostrzeżenie", "critical" => "Krytyczny", _ => "Nieznany" })).ToList()));
+        }
+        Group("temp", "Temperatury");
+        Group("fan", "Wentylatory");
+        Group("psu", "Zasilacze");
+        Group("cpu", "Procesory");
+        Group("mem", "Pamięć");
+        Group("disk", "Dyski");
+        Group("clients", "Klienci sieci");
+        HardwareGroups = groups;
+        HardwareTiles = HardwareTiles.Where(t => t.Value != "—").ToList();
+
+        HardwareLog = live.HardwareLog.Take(100).Select(e => new HwLogRow(
+            e.Time is { } t ? t.ToString(t.Year == DateTime.Now.Year ? "dd.MM HH:mm" : "dd.MM.yyyy HH:mm") : "—", e.Message, K(e.Severity))).ToList();
+        HardwareLogTitle = $"Dziennik sprzętu ({live.HardwareLog.Count}{(live.HardwareLog.Count > 100 ? ", pokazano 100 najnowszych" : "")})";
+    }
+
+    private static string PortLabel(IfStat i)
+    {
+        var m = TrailingNumber.Match(i.Name);
+        return m.Success ? m.Value : i.Name.Length is > 0 and <= 3 ? i.Name : i.Index.ToString();
+    }
+
+    private static string Or(string s) => string.IsNullOrWhiteSpace(s) ? "—" : s;
+}
+
+public sealed record HwTile(string Label, string Value, string Sub, StatusKind Status);
+public sealed record HwRow(string Name, string Value, string Detail, StatusKind Status, string StatusText);
+public sealed record HwGroup(string Title, string Summary, StatusKind Status, IReadOnlyList<HwRow> Rows);
+public sealed record HwLogRow(string Time, string Message, StatusKind Severity);
+
+public sealed record NetClientRow(string Name, string Ip, string Mac, string Link, string Online, string Traffic, string? InventoryHost)
+{
+    public bool Known => InventoryHost != null;
+}

@@ -1,0 +1,290 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Rackline.Models;
+
+namespace Rackline.Services;
+
+/// <summary>
+/// Xiaomi / Redmi routers (MiWiFi, e.g. BE6500 / RN02): no SNMP, so data comes from the router's web API —
+/// login with the admin password (nonce + SHA-256 or SHA-1, like the web UI), then /api/misystem/status
+/// (CPU, memory, uptime, WAN rates and counters), /api/xqnetwork/wan_info and /api/misystem/devicelist (clients).
+/// </summary>
+public static class XiaomiRouter
+{
+    private sealed record Session(string Token, DateTime Created);
+    private static readonly ConcurrentDictionary<string, Session> Tokens = new();
+    // Xiaomi locks the admin account after repeated failures — never retry a wrong password in a loop.
+    private static readonly ConcurrentDictionary<string, DateTime> FailedUntil = new();
+
+    public sealed record LoginPage(string Key, string DeviceId, bool Sha256, string Hardware, string RomVersion);
+
+    private static HttpClient Client(int timeoutMs) => new(new HttpClientHandler { UseCookies = false }) { Timeout = TimeSpan.FromMilliseconds(Math.Max(3000, timeoutMs)) };
+
+    /// <summary>Reads the public login page; null when the host is not a MiWiFi router.</summary>
+    public static async Task<LoginPage?> ProbeAsync(string host, int timeoutMs = 4000, CancellationToken ct = default)
+    {
+        try
+        {
+            using var http = Client(timeoutMs);
+            var html = await http.GetStringAsync($"http://{host}/cgi-bin/luci/web", ct);
+            var key = Regex.Match(html, @"key:\s*'([0-9a-f]+)'");
+            var id = Regex.Match(html, @"deviceId\s*=\s*'([^']+)'");
+            if (!key.Success || !id.Success) return null;
+            var mode = Regex.Match(html, @"newEncryptMode\s*=\s*parseInt\('(\d)'\)");
+            var hw = Regex.Match(html, @"hardware\s*=\s*'([^']+)'");
+            var rom = Regex.Match(html, @"romVersion:\s*'([^']+)'");
+            return new LoginPage(key.Groups[1].Value, id.Groups[1].Value, mode.Success && mode.Groups[1].Value == "1",
+                hw.Success ? hw.Groups[1].Value.ToUpperInvariant() : "", rom.Success ? rom.Groups[1].Value : "");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { return null; }
+    }
+
+    /// <summary>Password hash exactly as the MiWiFi web UI computes it.</summary>
+    public static string HashPassword(string password, string nonce, LoginPage page)
+    {
+        static string Hex(byte[] b) => Convert.ToHexString(b).ToLowerInvariant();
+        if (page.Sha256)
+            return Hex(SHA256.HashData(Encoding.UTF8.GetBytes(nonce + Hex(SHA256.HashData(Encoding.UTF8.GetBytes(password + page.Key))))));
+        return Hex(SHA1.HashData(Encoding.UTF8.GetBytes(nonce + Hex(SHA1.HashData(Encoding.UTF8.GetBytes(password + page.Key))))));
+    }
+
+    public static async Task<string> LoginAsync(string host, string password, int timeoutMs, CancellationToken ct = default)
+    {
+        var failKey = host + "|" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(password)));
+        if (FailedUntil.TryGetValue(failKey, out var until) && until > DateTime.UtcNow)
+            throw new RestException("Router Xiaomi: hasło administratora odrzucone — kolejna próba za kilka minut (ochrona przed blokadą konta). Popraw hasło w edycji urządzenia.") { AuthFailed = true };
+
+        var page = await ProbeAsync(host, timeoutMs, ct)
+            ?? throw new RestException("To nie jest router Xiaomi (MiWiFi) albo panel WWW jest niedostępny.") { Unreachable = true };
+        var nonce = $"0_{page.DeviceId}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{Random.Shared.Next(10000)}";
+        using var http = Client(timeoutMs);
+        var body = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["username"] = "admin", ["password"] = HashPassword(password, nonce, page), ["logtype"] = "2", ["nonce"] = nonce,
+        });
+        JsonElement json;
+        try
+        {
+            using var resp = await http.PostAsync($"http://{host}/cgi-bin/luci/api/xqsystem/login", body, ct);
+            json = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct)).RootElement.Clone();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            throw new RestException("Router Xiaomi nie odpowiada na logowanie (" + ex.Message + ").", ex) { Unreachable = true };
+        }
+        if (json.TryGetProperty("token", out var tok) && tok.GetString() is { Length: > 0 } token)
+        {
+            FailedUntil.TryRemove(failKey, out _);
+            Tokens[host] = new Session(token, DateTime.UtcNow);
+            return token;
+        }
+        FailedUntil[failKey] = DateTime.UtcNow.AddMinutes(15);
+        throw new RestException("Router Xiaomi: nieprawidłowe hasło administratora.") { AuthFailed = true };
+    }
+
+    private static async Task<JsonElement> ApiAsync(string host, string password, string path, int timeoutMs, CancellationToken ct)
+    {
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var token = Tokens.TryGetValue(host, out var s) && DateTime.UtcNow - s.Created < TimeSpan.FromHours(6) ? s.Token : await LoginAsync(host, password, timeoutMs, ct);
+            using var http = Client(timeoutMs);
+            string text;
+            try { text = await http.GetStringAsync($"http://{host}/cgi-bin/luci/;stok={token}/api/{path}", ct); }
+            catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden) { Tokens.TryRemove(host, out _); continue; }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                throw new RestException("Router Xiaomi nie odpowiada (" + ex.Message + ").", ex) { Unreachable = true };
+            }
+            var json = JsonDocument.Parse(text).RootElement.Clone();
+            // code 401 = invalid / expired token → log in again once.
+            if (json.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.Number && code.GetInt32() == 401) { Tokens.TryRemove(host, out _); continue; }
+            return json;
+        }
+        throw new RestException("Router Xiaomi odrzuca sesję (token).") { AuthFailed = true };
+    }
+
+    /// <summary>Router reboot / shutdown through the panel API (the same calls the web UI makes).</summary>
+    public static async Task SystemActionAsync(string host, string password, string action, CancellationToken ct = default)
+    {
+        try
+        {
+            var r = await ApiAsync(host, password, $"xqsystem/{action}?client=web", 8000, ct);
+            if (r.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.Number && code.GetInt32() != 0)
+                throw new RestException($"Router Xiaomi odrzucił polecenie {action} (kod {code.GetInt32()}).");
+        }
+        catch (RestException ex) when (ex.Unreachable) { /* the router went down while answering */ }
+        Tokens.TryRemove(host, out _);
+    }
+
+    /// <summary>Quick check for "Wykryj, co dostępne": logs in and returns (model, firmware).</summary>
+    public static async Task<(string Model, string Firmware)> CheckLoginAsync(string host, string password, int timeoutMs, CancellationToken ct = default)
+    {
+        Tokens.TryRemove(host, out _);
+        var page = await ProbeAsync(host, timeoutMs, ct);
+        var status = await ApiAsync(host, password, "misystem/status", timeoutMs, ct);
+        var hw = status.TryGetProperty("hardware", out var h) ? h : default;
+        return (ModelName(S(hw, "platform") is { Length: > 0 } p ? p : page?.Hardware ?? ""), S(hw, "version") is { Length: > 0 } v ? v : page?.RomVersion ?? "");
+    }
+
+    public static async Task<DeviceProbe.Result> CollectAsync(Device device, CredentialProfile? cred, DeviceLive? previous, int timeoutMs, CancellationToken ct = default)
+    {
+        var password = Secrets.Unprotect(cred?.PasswordEnc);
+        if (password.Length == 0) throw new RestException("Brak hasła administratora routera Xiaomi — uzupełnij w edycji urządzenia.") { AuthFailed = true };
+        var host = device.Ip;
+        var status = await ApiAsync(host, password, "misystem/status", timeoutMs, ct);
+        var live = new DeviceLive { Time = DateTime.Now };
+
+        var hw = status.TryGetProperty("hardware", out var h) ? h : default;
+        var platform = S(hw, "platform");
+        var model = ModelName(platform);
+        live.HardwareModel = model;
+        live.ServiceTag = S(hw, "sn") is { Length: > 0 } sn ? sn : null;
+        var firmware = S(hw, "version");
+
+        if (double.TryParse(S(status, "upTime"), NumberStyles.Float, CultureInfo.InvariantCulture, out var up)) live.UptimeSeconds = (long)up;
+        if (status.TryGetProperty("cpu", out var cpu) && D(cpu, "load") is { } load) live.Cpu = Math.Round(load <= 1 ? load * 100 : load);
+        if (status.TryGetProperty("mem", out var mem) && D(mem, "usage") is { } usage)
+        {
+            live.Memory = Math.Round(usage <= 1 ? usage * 100 : usage);
+            if (S(mem, "total") is { Length: > 0 } total) live.MemoryText = $"z {total}";
+        }
+        if (D(status, "temperature") is { } temp && temp > 0) live.Temperature = temp;
+
+        // WAN: cumulative counters + the router's own current speed (bytes/s).
+        var wan = status.TryGetProperty("wan", out var w) ? w : default;
+        var wanIf = new IfStat
+        {
+            Index = 1, Name = "WAN", IfType = 6, AdminUp = true, OperUp = true,
+            InOctets = (ulong)(D(wan, "download") ?? 0), OutOctets = (ulong)(D(wan, "upload") ?? 0),
+        };
+        // wan_info: "link" = cable/link (1 = up). Its "status" is NOT the link state (0 on a working PPPoE).
+        string? wanType = null, wanIp = null, ifname = null;
+        try
+        {
+            var info = await ApiAsync(host, password, "xqnetwork/wan_info", timeoutMs, ct);
+            if (info.TryGetProperty("info", out var i))
+            {
+                if (S(i, "link") is { Length: > 0 } link) wanIf.OperUp = link == "1";
+                if (i.TryGetProperty("ipv4", out var v4) && v4.ValueKind == JsonValueKind.Array && v4.GetArrayLength() > 0) wanIp = S(v4[0], "ip");
+                if (i.TryGetProperty("details", out var det)) { wanType = S(det, "wanType"); ifname = S(det, "ifname"); }
+            }
+        }
+        catch (RestException ex) when (!ex.AuthFailed) { }
+        // get_wan_status: PPPoE/DHCP session (status 2 = connected) and the negotiated WAN port speed.
+        var session = "";
+        try
+        {
+            var ws = await ApiAsync(host, password, "xqnetwork/get_wan_status", timeoutMs, ct);
+            if (ws.TryGetProperty("ipv4", out var v4))
+            {
+                if (D(v4, "wanSpeed") is { } sp && sp > 0) wanIf.SpeedMbps = (long)sp;
+                if (S(v4, "proto") is { Length: > 0 } proto) wanType = proto;
+                if (S(v4, "status") is { Length: > 0 } st) session = st == "2" ? "połączono" : st == "1" ? "łączenie…" : "rozłączono";
+                if (v4.TryGetProperty("ip", out var ipEl))
+                    wanIp = ipEl.ValueKind == JsonValueKind.Object ? S(ipEl, "address") : ipEl.ValueKind == JsonValueKind.String ? ipEl.GetString() : wanIp;
+            }
+        }
+        catch (RestException ex) when (!ex.AuthFailed) { }
+        wanIf.Alias = string.Join(" · ", new[] { wanType?.ToUpperInvariant(), session, wanIp, ifname }.Where(x => !string.IsNullOrEmpty(x)));
+        if (wanIp is { Length: > 0 } && wanIf.SpeedMbps == 0 && D(wan, "maxdownloadspeed") is { } maxDown && maxDown > 0) wanIf.SpeedMbps = (long)(maxDown * 8 / 1_000_000);
+        live.Interfaces.Add(wanIf);
+
+        // LAN ports: lan_info.linkList[n] = link of LAN port n (1 = cable connected).
+        var lanPorts = LanPorts(platform);
+        var links = new Dictionary<int, bool>();
+        try
+        {
+            var lan = await ApiAsync(host, password, "xqnetwork/lan_info", timeoutMs, ct);
+            if (lan.TryGetProperty("linkList", out var list) && list.ValueKind == JsonValueKind.Array)
+            {
+                var n = 0;
+                foreach (var e in list.EnumerateArray())
+                {
+                    if (n > 0) links[n] = e.ValueKind == JsonValueKind.Number ? e.GetInt32() == 1 : e.ValueKind == JsonValueKind.String && e.GetString() == "1";
+                    n++;
+                }
+                lanPorts = Math.Max(lanPorts, n - 1);
+            }
+        }
+        catch (RestException ex) when (!ex.AuthFailed) { }
+        for (var p = 1; p <= lanPorts; p++)
+            live.Interfaces.Add(new IfStat
+            {
+                Index = 1 + p, Name = $"LAN{p}", IfType = 6, AdminUp = true, OperUp = links.GetValueOrDefault(p),
+                SpeedMbps = links.GetValueOrDefault(p) ? PortSpeed(platform) : 0,
+            });
+
+        MikroTikRest.ApplyRates(live, previous);
+        if (D(wan, "downspeed") is { } down) wanIf.InBps = down * 8;
+        if (D(wan, "upspeed") is { } upS) wanIf.OutBps = upS * 8;
+        live.WanName = "WAN";
+        live.WanInBps = wanIf.InBps;
+        live.WanOutBps = wanIf.OutBps;
+
+        // Clients → ARP table (topology inference) and the client count.
+        try
+        {
+            var list = await ApiAsync(host, password, "misystem/devicelist", timeoutMs, ct);
+            if (list.TryGetProperty("list", out var clients) && clients.ValueKind == JsonValueKind.Array)
+                foreach (var c in clients.EnumerateArray())
+                {
+                    var mac = S(c, "mac").ToLowerInvariant();
+                    if (mac.Length != 17 || !c.TryGetProperty("ip", out var ips) || ips.ValueKind != JsonValueKind.Array) continue;
+                    var stats = c.TryGetProperty("statistics", out var st) ? st : default;
+                    live.Clients.Add(new NetClient
+                    {
+                        Name = S(c, "name") is { Length: > 0 } n ? n : S(c, "oname"),
+                        Ip = string.Join(", ", ips.EnumerateArray().Select(i => S(i, "ip")).Where(i => i.Length > 0)),
+                        Mac = mac,
+                        // type: 1 = cable (LAN), 2 = Wi-Fi 2.4 GHz, 3 = Wi-Fi 5 GHz (checked on a BE6500)
+                        Link = S(c, "type") switch { "0" or "1" => "LAN", "2" => "Wi-Fi 2,4 GHz", "3" => "Wi-Fi 5 GHz", "4" => "Wi-Fi 6 GHz", var t => "typ " + t },
+                        OnlineSeconds = (long)(D(stats, "online") ?? 0),
+                        DownBps = (D(stats, "downspeed") ?? 0) * 8,
+                        UpBps = (D(stats, "upspeed") ?? 0) * 8,
+                    });
+                    foreach (var ip in ips.EnumerateArray())
+                        if (S(ip, "ip") is { Length: > 0 } addr) live.Arp.Add(new ArpEntry { Ip = addr, Mac = mac, IfIndex = 0 });
+                }
+        }
+        catch (RestException ex) when (!ex.AuthFailed) { }
+        if (status.TryGetProperty("count", out var count))
+            live.Hardware.Add(new HwComponent { Kind = "clients", Name = "Klienci", Value = $"{S(count, "online")} online", Detail = $"{S(count, "all")} znanych" });
+
+        if (S(hw, "mac") is { Length: 17 } ownMac) live.OwnMacs.Add(ownMac.ToLowerInvariant());
+        return new DeviceProbe.Result(live, $"Xiaomi {model} · firmware {firmware}".Trim());
+    }
+
+    /// <summary>Number of LAN ports (besides WAN) per model; 3 when unknown.</summary>
+    private static int LanPorts(string code) => code.ToUpperInvariant() switch { "RN02" or "RN01" or "RD03" or "RB03" or "RB01" or "RA72" => 3, "R3600" or "RA70" => 3, _ => 3 };
+
+    /// <summary>Port speed in Mb/s (BE6500 / BE7000: 2.5 GbE on every port).</summary>
+    private static long PortSpeed(string code) => code.ToUpperInvariant() switch { "RN02" or "RN01" => 2500, _ => 1000 };
+
+    /// <summary>Internal hardware code → marketing name (falls back to the code).</summary>
+    public static string ModelName(string code) => code.ToUpperInvariant() switch
+    {
+        "RN02" => "BE6500",
+        "RN01" => "BE7000",
+        "RD03" => "AX3000T",
+        "RD08" => "AX6000 (Redmi)",
+        "RB08" => "HomeWiFi",
+        "RA70" => "AX9000",
+        "RA72" => "AX6000",
+        "RB03" => "AX6S",
+        "RB01" => "AX3200",
+        "R3600" => "AX3600",
+        "" => "router",
+        var other => other,
+    };
+
+    private static string S(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) ? v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : v.ToString() : "";
+
+    private static double? D(JsonElement e, string name) =>
+        double.TryParse(S(e, name), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
+}

@@ -1,0 +1,87 @@
+using System.Security.Cryptography;
+using System.Text;
+using Rackline.Models;
+
+namespace Rackline.Services;
+
+/// <summary>
+/// Encrypts vault secrets with Windows DPAPI, bound to the current Windows user:
+/// the database file is useless on another account or machine.
+/// </summary>
+public static class Secrets
+{
+    private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("Rackline.Vault.v1");
+
+    public static string? Protect(string? plain) =>
+        string.IsNullOrEmpty(plain) ? null
+        : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(plain), Entropy, DataProtectionScope.CurrentUser));
+
+    public static string Unprotect(string? cipher)
+    {
+        if (string.IsNullOrEmpty(cipher)) return "";
+        try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(cipher), Entropy, DataProtectionScope.CurrentUser)); }
+        catch (CryptographicException) { return ""; }
+        catch (FormatException) { return ""; }
+    }
+}
+
+public static class Creds
+{
+    /// <summary>Effective credentials of a device: its own login/password, otherwise the vault profile.</summary>
+    public static CredentialProfile? For(AppDatabase db, Device d) =>
+        d.OwnCredential ?? db.Credentials.FirstOrDefault(c => c.Id == d.CredentialId);
+
+    public static bool HasSsh(CredentialProfile? c) => c is { Username.Length: > 0 } && (c.PasswordEnc != null || c.PrivateKeyPath != null);
+}
+
+public static class Vendors
+{
+    /// <summary>Best-effort vendor detection from sysDescr, model and system strings.</summary>
+    public static string Detect(Device d)
+    {
+        var s = $"{d.SysDescr} {d.Model} {d.System}".ToLowerInvariant();
+        if (s.Contains("routeros") || s.Contains("mikrotik")) return "MikroTik";
+        if (s.Contains("junos") || s.Contains("juniper")) return "Juniper";
+        if (s.Contains("aruba") || s.Contains("procurve") || s.Contains("aos-cx") || s.Contains("hpe")) return "Aruba";
+        if (s.Contains("cisco") || s.Contains("ios")) return "Cisco";
+        if (s.Contains("windows")) return "Windows";
+        if (s.Contains("linux") || s.Contains("ubuntu") || s.Contains("debian") || s.Contains("synology") || s.Contains("unifi")) return "Linux";
+        return d.Type == DeviceType.Server ? "Linux" : "Cisco";
+    }
+
+    /// <summary>Command that prints the running configuration, by vendor.</summary>
+    public static string BackupCommand(Device d) => d.BackupCommand is { Length: > 0 } custom ? custom : Detect(d) switch
+    {
+        "MikroTik" => "/export terse",
+        "Juniper" => "show configuration | display set | no-more",
+        "Aruba" => "show running-config",
+        "Linux" => LinuxBackup,
+        _ => "show running-config",
+    };
+
+    /// <summary>Linux servers: key configuration files, cron and the installed package list (read-only).</summary>
+    private const string LinuxBackup =
+        "for f in /etc/hostname /etc/hosts /etc/fstab /etc/resolv.conf /etc/network/interfaces /etc/network/interfaces.d/* /etc/netplan/*.yaml " +
+        "/etc/ssh/sshd_config /etc/crontab /etc/sysctl.conf /etc/systemd/network/*; do [ -r \"$f\" ] && [ -f \"$f\" ] && { echo \"### $f\"; cat \"$f\"; }; done; " +
+        "echo '### crontab -l'; crontab -l 2>/dev/null; " +
+        "echo '### systemctl enabled'; systemctl list-unit-files --state=enabled --no-legend 2>/dev/null; " +
+        "echo '### packages'; (dpkg-query -W -f='${Package} ${Version}\\n' 2>/dev/null || rpm -qa --qf '%{NAME} %{VERSION}\\n' 2>/dev/null) | sort";
+
+    /// <summary>What a backup of this device contains (shown in the backups page).</summary>
+    public static string BackupDescription(Device d) => d.BackupCommand is { Length: > 0 } ? "wynik polecenia ustawionego w edycji urządzenia" : Detect(d) switch
+    {
+        "MikroTik" => "pełna konfiguracja RouterOS w formie poleceń (/export terse) — bez haseł użytkowników",
+        "Juniper" => "pełna konfiguracja JunOS (show configuration | display set)",
+        "Aruba" or "Cisco" => "konfiguracja bieżąca (show running-config)",
+        "Linux" => "pliki konfiguracyjne z /etc (hostname, hosts, fstab, sieć, sshd, cron, sysctl), crontab, włączone usługi i lista pakietów",
+        _ => "konfiguracja bieżąca urządzenia",
+    };
+
+    /// <summary>Snippet group shown in the console for this device.</summary>
+    public static string SnippetGroup(Device d) => Detect(d) switch
+    {
+        "MikroTik" => "MikroTik",
+        "Linux" or "Windows" => "Linux",
+        _ => "Cisco",
+    };
+}

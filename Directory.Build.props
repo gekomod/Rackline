@@ -1,0 +1,9 @@
+<Project>
+  <!--
+    Single source of the Rackline version — the app, Rackline-Setup.exe, the MSI and the artifact
+    file names all read it. Bump it with every release (MAJOR.MINOR.PATCH).
+  -->
+  <PropertyGroup>
+    <RacklineVersion>3.7.1</RacklineVersion>
+  </PropertyGroup>
+</Project>

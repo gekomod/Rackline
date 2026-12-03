@@ -1,0 +1,344 @@
+using System.Collections.ObjectModel;
+using System.Net;
+using System.Windows.Input;
+using Rackline.Infrastructure;
+using Rackline.Models;
+using Rackline.Services;
+
+namespace Rackline.ViewModels;
+
+/// <summary>
+/// Add / edit device: type (profile), address, login and password entered directly on the device,
+/// optional SNMP community, and "Wykryj, co dostępne" which probes ping / REST / SSH / Winbox / SNMP
+/// and picks the type automatically. A shared credential from the vault is optional.
+/// </summary>
+public sealed class DeviceDialogViewModel : ObservableObject
+{
+    private const string NoVault = "— nie, dane podane powyżej —";
+    private readonly ShellViewModel _shell;
+    private readonly Device? _existing;
+    private readonly AppDatabase _db;
+    private string _name, _address, _client, _profile, _username, _vault;
+    private string _password = "", _community = "", _authPassword = "", _privPassword = "";
+    private string _snmpVersion, _v3User, _v3Auth, _v3Priv;
+    private string _sshPort, _snmpPort, _restPort, _wan, _location, _backup, _model, _restScheme;
+    private bool _detecting, _showAdvanced, _restWarned;
+    private string? _error, _summary;
+    private Capabilities? _caps;
+
+    public DeviceDialogViewModel(ShellViewModel shell, Device? existing, Device? prefill)
+    {
+        _shell = shell;
+        _existing = existing;
+        _db = shell.Store.Db;
+        var src = existing ?? prefill;
+        var own = existing?.OwnCredential;
+        var vaultCred = _db.Credentials.FirstOrDefault(c => c.Id == src?.CredentialId);
+
+        _name = src?.Host ?? "";
+        _address = src?.Ip ?? "";
+        Clients = _db.Clients.Select(c => c.Name).ToList();
+        _client = src?.Client is { Length: > 0 } sc && Clients.Contains(sc) ? sc : shell.ClientFilter ?? Clients.FirstOrDefault() ?? "";
+        Profiles = DeviceProfiles.All.Select(p => p.Label).ToList();
+        _profile = existing != null ? DeviceProfiles.For(existing) : prefill?.Profile ?? DeviceProfiles.Auto;
+        _username = own?.Username ?? "";
+        VaultOptions = new[] { NoVault }.Concat(_db.Credentials.Select(c => c.Name)).ToList();
+        _vault = existing?.OwnCredential == null && vaultCred != null ? vaultCred.Name : NoVault;
+        _sshPort = (src?.SshPort ?? 22).ToString();
+        _snmpPort = (src?.SnmpPort ?? 161).ToString();
+        _restPort = (src?.RestPort ?? 443).ToString();
+        _restScheme = src?.RestHttps == false ? "HTTP" : "HTTPS";
+        _wan = src?.WanInterface ?? "";
+        _location = src?.Location ?? "";
+        _backup = src?.BackupCommand ?? "";
+        _model = src?.Model ?? "";
+        _snmpVersion = own?.SnmpVersion == "v3" ? "v3" : "v2c";
+        _v3User = own?.V3User ?? "";
+        _v3Auth = own?.V3Auth ?? "SHA";
+        _v3Priv = own?.V3Priv ?? "AES";
+        HasStoredAuth = own?.V3AuthEnc != null;
+        HasStoredPriv = own?.V3PrivEnc != null;
+        HasStoredPassword = own?.PasswordEnc != null;
+        string F(double? v) => v?.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        ThCpu = F(existing?.Thresholds?.Cpu); ThMem = F(existing?.Thresholds?.Memory); ThDisk = F(existing?.Thresholds?.Disk);
+        ThTemp = F(existing?.Thresholds?.Temperature); ThWan = F(existing?.Thresholds?.WanMbps);
+        HasStoredCommunity = own?.CommunityEnc != null;
+
+        DetectCommand = new RelayCommand(async () => await DetectAsync(), () => !Detecting && Address.Trim().Length > 0);
+        SaveCommand = new RelayCommand(async () => await SaveAsync(), () => !Detecting);
+        CancelCommand = shell.CloseDialogCommand;
+        ToggleAdvancedCommand = new RelayCommand(() => ShowAdvanced = !ShowAdvanced);
+        ResetTrustCommand = new RelayCommand(() =>
+        {
+            if (_existing == null) return;
+            _existing.HostKey = null;
+            _existing.CertThumbprint = null;
+            _shell.Save();
+            _shell.ShowToast("Zapomniano klucz SSH i certyfikat — zostaną zapisane przy następnym połączeniu.");
+        }, () => _existing != null);
+    }
+
+    public string Title => _existing == null ? "Dodaj urządzenie" : $"Edytuj {_existing.Host}";
+    public string SubmitText => _existing == null ? "Dodaj urządzenie" : "Zapisz";
+    public bool IsEdit => _existing != null;
+
+    public string Name { get => _name; set => Set(ref _name, value); }
+    public string Address { get => _address; set { if (Set(ref _address, value)) CommandManager.InvalidateRequerySuggested(); } }
+    public IReadOnlyList<string> Clients { get; }
+    public string Client { get => _client; set => Set(ref _client, value); }
+    public IReadOnlyList<string> Profiles { get; }
+    public string Profile
+    {
+        get => _profile;
+        set { if (Set(ref _profile, value)) { OnPropertyChanged(nameof(ProfileHint)); OnPropertyChanged(nameof(LoginLabel)); OnPropertyChanged(nameof(ShowSnmp)); OnPropertyChanged(nameof(ShowRest)); } }
+    }
+    public string ProfileHint => DeviceProfiles.Get(Profile).Hint;
+    public string LoginLabel => DeviceProfiles.Get(Profile).Access switch
+    {
+        "rest" => "Login i hasło (wymagane dla REST API)",
+        "ssh" => "Login i hasło SSH (wymagane — z nich odczytywane są dane)",
+        "xiaomi" => "Hasło administratora routera (login: admin — jak do panelu WWW)",
+        _ => "Login i hasło (SSH: konsola i kopie konfiguracji)",
+    };
+    public bool ShowSnmp => DeviceProfiles.Get(Profile).Access is "snmp" or "auto";
+    public bool ShowRest => DeviceProfiles.Get(Profile).Access is "rest" or "auto";
+
+    public string Username { get => _username; set => Set(ref _username, value); }
+    public string Password { get => _password; set => _password = value; }
+    public string Community { get => _community; set => _community = value; }
+
+    // SNMP v2c / v3 entered directly on the device.
+    public IReadOnlyList<string> SnmpVersions { get; } = new[] { "v2c", "v3" };
+    public string SnmpVersion { get => _snmpVersion; set { if (Set(ref _snmpVersion, value)) { OnPropertyChanged(nameof(IsV3)); OnPropertyChanged(nameof(IsV2)); } } }
+    public bool IsV3 => SnmpVersion == "v3";
+    public bool IsV2 => !IsV3;
+    public string V3User { get => _v3User; set => Set(ref _v3User, value); }
+    public IReadOnlyList<string> AuthProtocols { get; } = new[] { "SHA", "SHA256", "MD5", "none" };
+    public IReadOnlyList<string> PrivProtocols { get; } = new[] { "AES", "DES", "none" };
+    public string V3Auth { get => _v3Auth; set => Set(ref _v3Auth, value); }
+    public string V3Priv { get => _v3Priv; set => Set(ref _v3Priv, value); }
+    public string AuthPassword { get => _authPassword; set => _authPassword = value; }
+    public string PrivPassword { get => _privPassword; set => _privPassword = value; }
+    public bool HasStoredAuth { get; }
+    public bool HasStoredPriv { get; }
+    public string AuthHint => HasStoredAuth ? "zapisane — puste = bez zmian" : "min. 8 znaków";
+    public string PrivHint => HasStoredPriv ? "zapisane — puste = bez zmian" : "min. 8 znaków";
+    public bool HasStoredPassword { get; }
+    public bool HasStoredCommunity { get; }
+    public string PasswordHint => HasStoredPassword ? "zapisane — pozostaw puste, aby nie zmieniać" : "";
+    public string CommunityHint => HasStoredCommunity ? "zapisane — pozostaw puste, aby nie zmieniać" : "puste = public";
+
+    public IReadOnlyList<string> VaultOptions { get; }
+    public string Vault { get => _vault; set => Set(ref _vault, value); }
+    public bool HasVault => VaultOptions.Count > 1;
+
+    public bool ShowAdvanced { get => _showAdvanced; set => Set(ref _showAdvanced, value); }
+    public string SshPort { get => _sshPort; set => Set(ref _sshPort, value); }
+    public string SnmpPort { get => _snmpPort; set => Set(ref _snmpPort, value); }
+    public string RestPort { get => _restPort; set => Set(ref _restPort, value); }
+    public IReadOnlyList<string> RestSchemes { get; } = new[] { "HTTPS", "HTTP" };
+    public string RestScheme
+    {
+        get => _restScheme;
+        set
+        {
+            if (!Set(ref _restScheme, value)) return;
+            if (value == "HTTP" && RestPort == "443") RestPort = "80";
+            else if (value == "HTTPS" && RestPort == "80") RestPort = "443";
+        }
+    }
+    public string WanInterface { get => _wan; set => Set(ref _wan, value); }
+    public string Location { get => _location; set => Set(ref _location, value); }
+    public string BackupCommand { get => _backup; set => Set(ref _backup, value); }
+    public string Model { get => _model; set => Set(ref _model, value); }
+    // Alert thresholds for this device ("" = client / global, 0 = off)
+    public string ThCpu { get; set; } = "";
+    public string ThMem { get; set; } = "";
+    public string ThDisk { get; set; } = "";
+    public string ThTemp { get; set; } = "";
+    public string ThWan { get; set; } = "";
+
+    public bool Detecting { get => _detecting; private set { if (Set(ref _detecting, value)) CommandManager.InvalidateRequerySuggested(); } }
+    public ObservableCollection<CapabilityLine> Results { get; } = new();
+    public string? Summary { get => _summary; private set => Set(ref _summary, value); }
+    public string? Error { get => _error; set => Set(ref _error, value); }
+
+    public RelayCommand DetectCommand { get; }
+    public RelayCommand SaveCommand { get; }
+    public RelayCommand CancelCommand { get; }
+    public RelayCommand ToggleAdvancedCommand { get; }
+    public RelayCommand ResetTrustCommand { get; }
+
+    // ── Detection ──────────────────────────────────────────────
+
+    private CredentialProfile? SnmpCredential()
+    {
+        if (Vault != NoVault) return _db.Credentials.FirstOrDefault(c => c.Name == Vault);
+        var own = _existing?.OwnCredential;
+        if (IsV3)
+        {
+            if (V3User.Trim().Length == 0) return null;
+            return new CredentialProfile
+            {
+                SnmpVersion = "v3", V3User = V3User.Trim(), V3Auth = V3Auth, V3Priv = V3Auth == "none" ? "none" : V3Priv,
+                V3AuthEnc = AuthPassword.Length > 0 ? Secrets.Protect(AuthPassword) : own?.V3AuthEnc,
+                V3PrivEnc = PrivPassword.Length > 0 ? Secrets.Protect(PrivPassword) : own?.V3PrivEnc,
+            };
+        }
+        if (Community.Length > 0) return new CredentialProfile { SnmpVersion = "v2c", CommunityEnc = Secrets.Protect(Community) };
+        return own?.CommunityEnc != null ? own : null;
+    }
+
+    private (string User, string Pass) Login()
+    {
+        if (Vault != NoVault && _db.Credentials.FirstOrDefault(c => c.Name == Vault) is { } v) return (v.Username, Secrets.Unprotect(v.PasswordEnc));
+        var pass = Password.Length > 0 ? Password : Secrets.Unprotect(_existing?.OwnCredential?.PasswordEnc);
+        return (Username.Trim(), pass);
+    }
+
+    private async Task DetectAsync(bool applyProfile = true)
+    {
+        Error = null;
+        var host = Address.Trim();
+        if (host.Length == 0) { Error = "Podaj adres IP lub nazwę DNS."; return; }
+        Detecting = true;
+        Results.Clear();
+        Summary = "Sprawdzanie: ping, REST API, SSH, Winbox, SNMP…";
+        try
+        {
+            var (user, pass) = Login();
+            int.TryParse(SshPort, out var ssh); int.TryParse(SnmpPort, out var snmp);
+            int? rest = int.TryParse(RestPort, out var rp) && rp != 443 ? rp : null;
+            _restWarned = false;
+            _caps = await Detect.RunAsync(host, user, pass, SnmpCredential(), ssh > 0 ? ssh : 22, snmp > 0 ? snmp : 161, rest);
+            foreach (var line in _caps.Lines()) Results.Add(line);
+            var suggestion = _caps.Suggest();
+            if (applyProfile || Profile == DeviceProfiles.Auto) Profile = suggestion.Label;
+            _caps.Ip = host;
+            if (_caps.XiaomiModel != null && Model.Trim().Length == 0) Model = "Xiaomi " + _caps.XiaomiModel;
+            if (_caps.XiaomiModel != null && Username.Trim().Length == 0) Username = "admin";
+            if (_caps.Rest || _caps.RestAuthFailed) { RestPort = _caps.RestPort.ToString(); RestScheme = _caps.RestHttps ? "HTTPS" : "HTTP"; }
+            if (Name.Trim().Length == 0) Name = _caps.Identity ?? _caps.SysName?.Split('.')[0] ?? "";
+            if (Model.Trim().Length == 0 && _caps.Board is { Length: > 0 } b) Model = "MikroTik " + b;
+            Summary = !_caps.Ping && !_caps.Ssh && !_caps.Snmp && !_caps.Rest && !_caps.Winbox
+                ? "Urządzenie nie odpowiada na żadną metodę — sprawdź adres i zaporę."
+                : $"{(Profile == suggestion.Label ? "Ustawiono" : "Sugerowany")} typ: {suggestion.Label}." + (_caps.RestAuthFailed ? " REST API odpowiada, ale login lub hasło są błędne." : "")
+                  + (_caps.IsMikroTik && !_caps.Rest && Username.Length == 0 ? " Podaj login i hasło, aby korzystać z REST API." : "");
+        }
+        finally { Detecting = false; }
+    }
+
+    // ── Save ───────────────────────────────────────────────────
+
+    private async Task SaveAsync()
+    {
+        Error = null;
+        var host = Address.Trim();
+        if (host.Length == 0 || host.Contains(' ')) { Error = "Podaj adres IP lub nazwę DNS."; return; }
+        if ((Profile == DeviceProfiles.Auto || Profile == DeviceProfiles.MikroTikRest) && (_caps == null || _caps.Ip != host)) await DetectAsync(applyProfile: false);
+        var profile = DeviceProfiles.Get(Profile == DeviceProfiles.Auto ? (_caps?.Suggest().Label ?? DeviceProfiles.PingOnly) : Profile);
+
+        var name = Name.Trim().Length > 0 ? Name.Trim() : _caps?.Identity ?? _caps?.SysName?.Split('.')[0] ?? host;
+        if (_db.Devices.Any(d => d != _existing && d.Host.Equals(name, StringComparison.OrdinalIgnoreCase))) { Error = "Urządzenie o tej nazwie już istnieje."; return; }
+        if (!int.TryParse(SshPort, out var sshPort) || sshPort is < 1 or > 65535) { Error = "Nieprawidłowy port SSH."; return; }
+        if (!int.TryParse(SnmpPort, out var snmpPort) || snmpPort is < 1 or > 65535) { Error = "Nieprawidłowy port SNMP."; return; }
+        if (!int.TryParse(RestPort, out var restPort) || restPort is < 1 or > 65535) { Error = "Nieprawidłowy port REST."; return; }
+        var (user, pass) = Login();
+        if (profile.Access == "rest" && (user.Length == 0 || pass.Length == 0)) { Error = "Dla MikroTik REST API podaj login i hasło."; return; }
+        if (profile.Access == "ssh" && user.Length == 0) { Error = "Dla odczytu przez SSH podaj login i hasło."; return; }
+        if (profile.Access == "xiaomi" && pass.Length == 0) { Error = "Podaj hasło administratora routera Xiaomi."; return; }
+        if (profile.Access == "xiaomi" && Username.Trim().Length == 0) Username = "admin";
+        if (profile.Access == "snmp" && Vault == NoVault && IsV3)
+        {
+            if (V3User.Trim().Length == 0) { Error = "Podaj nazwę użytkownika SNMP v3."; return; }
+            if (V3Auth != "none" && AuthPassword.Length is > 0 and < 8) { Error = "Hasło uwierzytelniania SNMP v3 musi mieć co najmniej 8 znaków."; return; }
+            if (V3Auth != "none" && V3Priv != "none" && PrivPassword.Length is > 0 and < 8) { Error = "Hasło szyfrowania SNMP v3 musi mieć co najmniej 8 znaków."; return; }
+            if (V3Auth != "none" && AuthPassword.Length == 0 && !HasStoredAuth) { Error = "Podaj hasło uwierzytelniania SNMP v3."; return; }
+            if (V3Auth != "none" && V3Priv != "none" && PrivPassword.Length == 0 && !HasStoredPriv) { Error = "Podaj hasło szyfrowania SNMP v3."; return; }
+        }
+        if (profile.Access == "rest" && _caps is { Rest: false } c && !_restWarned)
+        {
+            _restWarned = true;
+            Error = (c.RestAuthFailed ? "REST API odpowiada, ale login lub hasło są błędne (albo użytkownik nie ma uprawnienia rest-api/api)."
+                    : c.Vendor is { } v && v != "MikroTik" ? $"To urządzenie wygląda na {v}, nie MikroTik — REST API nie odpowiada. Wybierz inny typ (np. Switch + SNMP)."
+                    : "REST API nie odpowiada na porcie 443 (www-ssl) ani 80 (www). Włącz na routerze: /ip service enable www")
+                  + " Kliknij ponownie, aby mimo to zapisać.";
+            return;
+        }
+
+        if (!SettingsViewModel.TryThreshold(ThCpu, 100, out var thCpu) || !SettingsViewModel.TryThreshold(ThMem, 100, out var thMem) || !SettingsViewModel.TryThreshold(ThDisk, 100, out var thDisk)
+            || !SettingsViewModel.TryThreshold(ThTemp, 150, out var thTemp) || !SettingsViewModel.TryThreshold(ThWan, 100000, out var thWan))
+        { Error = "Progi alertów: podaj liczby (procenty 0–100, temperatura 0–150 °C) albo zostaw puste."; ShowAdvanced = true; return; }
+        var d = _existing ?? new Device { Status = StatusKind.Ok, LastBackup = "—", Uptime = "—" };
+        var thresholds = new AlertThresholds { Cpu = thCpu, Memory = thMem, Disk = thDisk, Temperature = thTemp, WanMbps = thWan };
+        d.Thresholds = thresholds.IsEmpty ? null : thresholds;
+        var addressChanged = _existing != null && _existing.Ip != host;
+        if (_existing != null && _existing.Host != name)
+        {
+            foreach (var b in _db.Backups.Where(b => b.Host == _existing.Host)) b.Host = name;
+            foreach (var l in _db.BackupLog.Where(b => b.Host == _existing.Host)) l.Host = name;
+            foreach (var a in _db.Alerts.Where(a => a.Host == _existing.Host)) a.Host = name;
+            try { ServiceHub.Current.History.RenameHost(_existing.Host, name); } catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException) { }
+        }
+
+        d.Host = name;
+        d.Ip = host;
+        d.Client = Client;
+        d.Profile = profile.Label;
+        d.Access = profile.Access;
+        d.SnmpEnabled = profile.Access == "snmp";
+        d.Type = profile.Type;
+        if (profile.Label is DeviceProfiles.MikroTikRest or DeviceProfiles.MikroTikSnmp && _caps?.Board is { } board)
+            d.Type = board.StartsWith("CRS", StringComparison.OrdinalIgnoreCase) || board.StartsWith("CSS", StringComparison.OrdinalIgnoreCase) ? DeviceType.Switch
+                : board.StartsWith("cAP", StringComparison.OrdinalIgnoreCase) || board.StartsWith("wAP", StringComparison.OrdinalIgnoreCase) ? DeviceType.AccessPoint : DeviceType.Router;
+        d.SshPort = sshPort;
+        d.SnmpPort = snmpPort;
+        d.RestPort = restPort;
+        d.RestHttps = RestScheme == "HTTPS";
+        d.WanInterface = WanInterface.Trim().Length == 0 || WanInterface.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase) ? null : WanInterface.Trim();
+        d.Location = Location.Trim();
+        d.BackupCommand = BackupCommand.Trim().Length == 0 ? null : BackupCommand.Trim();
+        d.Model = Model.Trim();
+
+        // Credentials: own login/password on the device, or a shared vault entry.
+        if (Vault != NoVault)
+        {
+            d.CredentialId = _db.Credentials.FirstOrDefault(c => c.Name == Vault)?.Id;
+            d.OwnCredential = null;
+        }
+        else
+        {
+            var own = d.OwnCredential ?? new CredentialProfile { Name = "" };
+            own.Username = Username.Trim();
+            if (Password.Length > 0) own.PasswordEnc = Secrets.Protect(Password);
+            if (own.Username.Length == 0) own.PasswordEnc = null;
+            if (IsV3 && V3User.Trim().Length > 0)
+            {
+                own.SnmpVersion = "v3";
+                own.V3User = V3User.Trim();
+                own.V3Auth = V3Auth;
+                own.V3Priv = V3Auth == "none" ? "none" : V3Priv;
+                if (AuthPassword.Length > 0) own.V3AuthEnc = Secrets.Protect(AuthPassword);
+                if (PrivPassword.Length > 0) own.V3PrivEnc = Secrets.Protect(PrivPassword);
+            }
+            else
+            {
+                own.SnmpVersion = "v2c";
+                if (Community.Length > 0) own.CommunityEnc = Secrets.Protect(Community);
+            }
+            d.OwnCredential = own.Username.Length > 0 || own.CommunityEnc != null || own.SnmpVersion == "v3" ? own : null;
+            d.CredentialId = null;
+        }
+        if (addressChanged) { d.HostKey = null; d.CertThumbprint = null; d.Live = null; }
+
+        if (_existing == null) _db.Devices.Add(d);
+        _db.Discovered.RemoveAll(x => x.Ip == d.Ip);
+        ServiceHub.Current.Event(d, "inventory", StatusKind.Info, _existing == null ? $"Dodano urządzenie ({profile.Label})" : "Zmieniono ustawienia urządzenia",
+            $"{d.Ip} · {profile.Label} · użytkownik Rackline: {_shell.User.Name}");
+        _shell.Save();
+        _shell.CloseDialog();
+        _ = ServiceHub.Current.Poller.PollAsync(new[] { d });
+        _shell.Navigate("device", d);
+        _shell.ShowToast(_existing == null ? $"Dodano {d.Host} ({profile.Label}) — trwa pierwszy odczyt" : $"Zapisano {d.Host}");
+    }
+}

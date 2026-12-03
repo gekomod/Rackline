@@ -1,0 +1,575 @@
+<UserControl x:Class="Rackline.Views.SettingsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:Rackline.Controls">
+    <UserControl.Resources>
+        <ItemsPanelTemplate x:Key="Uniform"><UniformGrid Rows="1"/></ItemsPanelTemplate>
+    </UserControl.Resources>
+    <Grid Margin="32,28">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <Grid>
+            <StackPanel>
+                <TextBlock Text="Ustawienia" Style="{StaticResource H1}"/>
+                <TextBlock Text="Zespół, poświadczenia urządzeń, monitoring i dane lokalne" Style="{StaticResource Sub}"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button Style="{StaticResource BtnSecondary}" Content="+ Dodaj poświadczenie" Command="{Binding AddCredentialCommand}"/>
+                <Button Style="{StaticResource BtnPrimary}" Content="+ Dodaj użytkownika" Margin="10,0,0,0" Command="{Binding InviteCommand}"/>
+            </StackPanel>
+        </Grid>
+
+        <ListBox Grid.Row="1" Style="{StaticResource Tabs}" ItemsSource="{Binding Tabs}" SelectedItem="{Binding Tab}" Margin="0,20,0,0">
+            <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+        </ListBox>
+
+        <!-- Users & roles -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="0,20,0,0" Visibility="{Binding IsUsers, Converter={StaticResource BoolVis}}">
+            <StackPanel Margin="0,0,0,8">
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <Border Style="{StaticResource TableHeader}" Padding="20,10" CornerRadius="14,14,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2.2*"/><ColumnDefinition Width="1.1*"/><ColumnDefinition Width="1.6*"/><ColumnDefinition Width="0.8*"/><ColumnDefinition Width="0.9*"/><ColumnDefinition Width="110"/><ColumnDefinition Width="150"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Użytkownik" Style="{StaticResource TableHead}"/>
+                                <TextBlock Grid.Column="1" Text="Rola" Style="{StaticResource TableHead}"/>
+                                <TextBlock Grid.Column="2" Text="Dostęp do klientów" Style="{StaticResource TableHead}"/>
+                                <TextBlock Grid.Column="3" Text="MFA" Style="{StaticResource TableHead}"/>
+                                <TextBlock Grid.Column="4" Text="Ostatnio aktywny" Style="{StaticResource TableHead}"/>
+                                <TextBlock Grid.Column="5" Text="Konto" Style="{StaticResource TableHead}"/>
+                            </Grid>
+                        </Border>
+                        <ItemsControl ItemsSource="{Binding Users}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="20,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="2.2*"/><ColumnDefinition Width="1.1*"/><ColumnDefinition Width="1.6*"/><ColumnDefinition Width="0.8*"/><ColumnDefinition Width="0.9*"/><ColumnDefinition Width="110"/><ColumnDefinition Width="150"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Border Width="36" Height="36" CornerRadius="18" Background="{Binding AvatarIndex, Converter={StaticResource AvatarBrush}, ConverterParameter=bg}">
+                                                    <TextBlock Text="{Binding Initials}" FontSize="12" FontWeight="Bold" Foreground="{Binding AvatarIndex, Converter={StaticResource AvatarBrush}, ConverterParameter=fg}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <StackPanel Margin="12,0,8,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                                    <TextBlock Text="{Binding Email}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <Border Grid.Column="1" CornerRadius="999" Padding="10,3" Background="{StaticResource Divider}" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Role}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Text2}"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="2" Text="{Binding Scope}" Foreground="{StaticResource Text3}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding Mfa}" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="4" Text="{Binding LastActive}" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                                            <c:StatusPill Grid.Column="5" Kind="{Binding Status}" Text="{Binding State}"/>
+                                            <StackPanel Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <Button Style="{StaticResource BtnBase}" Height="32" Padding="12,0" Content="Edytuj" ToolTip="Rola, dostęp, hasło, zawieszenie"
+                                                        Command="{Binding DataContext.EditUserCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                                <Button Style="{StaticResource BtnBase}" Height="32" Padding="12,0" Content="Usuń" Margin="8,0,0,0" Foreground="{StaticResource RedText}"
+                                                        Command="{Binding DataContext.DeleteUserCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Padding="8,16,8,8" Margin="0,20,0,0">
+                    <StackPanel>
+                        <Grid Margin="12,0,12,10">
+                            <TextBlock Text="Uprawnienia ról" Style="{StaticResource CardTitle}"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <TextBlock Text="kliknij komórkę, aby zmienić" Style="{StaticResource Hint}" Margin="0,0,14,0" VerticalAlignment="Center"/>
+                                <Button Style="{StaticResource BtnLink}" Content="+ Nowa rola" Command="{Binding NewRoleCommand}"/>
+                            </StackPanel>
+                        </Grid>
+                        <Grid Margin="12,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.6*"/>
+                                <ColumnDefinition Width="4*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Uprawnienie" Style="{StaticResource TableHead}"/>
+                            <ItemsControl Grid.Column="1" ItemsSource="{Binding Roles}" ItemsPanel="{StaticResource Uniform}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding}" Style="{StaticResource TableHead}"/></DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding Permissions}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border CornerRadius="9" Padding="12,6">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="Transparent"/>
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{StaticResource Hover}"/></Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="1.6*"/>
+                                                <ColumnDefinition Width="4*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            <ItemsControl Grid.Column="1" ItemsSource="{Binding Cells}" ItemsPanel="{StaticResource Uniform}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Button Style="{StaticResource BtnPlain}" Tag="Transparent" HorizontalAlignment="Left" Padding="0" Click="Perm_Click">
+                                                            <Border CornerRadius="999" Padding="10,2" Background="{Binding Converter={StaticResource PermBrush}, ConverterParameter=bg}">
+                                                                <TextBlock Text="{Binding}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding Converter={StaticResource PermBrush}, ConverterParameter=fg}"/>
+                                                            </Border>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Padding="20" Margin="0,18,0,0">
+                    <StackPanel>
+                        <Grid>
+                            <StackPanel Margin="0,0,120,0">
+                                <TextBlock Text="Syslog i trapy SNMP" Style="{StaticResource CardTitle}"/>
+                                <TextBlock Text="Urządzenia same wysyłają zdarzenia do tego komputera — od razu, bez czekania na odczyt. Trafiają do Zdarzenia; ważne tworzą alerty." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <Button Style="{StaticResource BtnBase}" Content="Ustawienia" HorizontalAlignment="Right" VerticalAlignment="Top" Command="{Binding ReceiverSettingsCommand}"/>
+                        </Grid>
+                        <Border Style="{StaticResource Tile}" Margin="0,12,0,0">
+                            <TextBlock Text="{Binding ReceiverStatus}" FontWeight="Medium" TextWrapping="Wrap"/>
+                        </Border>
+                        <TextBlock Text="Konfiguracja na urządzeniach:" FontWeight="SemiBold" Margin="0,12,0,4"/>
+                        <TextBox Text="{Binding ReceiverHowTo, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontFamily="{StaticResource FontMono}" FontSize="11"
+                                 Background="{StaticResource SurfaceAlt}" BorderThickness="0" Padding="10,8"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- General -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,20,0,0" Visibility="{Binding IsGeneral, Converter={StaticResource BoolVis}}">
+            <StackPanel MaxWidth="720" HorizontalAlignment="Left">
+            <Border Style="{StaticResource Card}" Padding="20">
+                <StackPanel>
+                    <TextBlock Text="Konto" Style="{StaticResource CardTitle}"/>
+                    <TextBlock Text="{Binding Account}" Foreground="{StaticResource Muted}" Margin="0,4,0,14"/>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource BtnBase}" Content="Zmień hasło" Command="{Binding ChangePasswordCommand}"/>
+                        <Button Style="{StaticResource BtnBase}" Content="Wyloguj" Margin="10,0,0,0" Command="{Binding LogoutCommand}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}" Padding="20" Margin="0,18,0,0">
+                <StackPanel>
+                    <TextBlock Text="Dane lokalne" Style="{StaticResource CardTitle}"/>
+                    <TextBlock Text="Aplikacja działa bez zewnętrznej bazy. Wszystkie dane są zapisywane w pliku JSON na tym komputerze:" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                    <Border Style="{StaticResource Tile}">
+                        <TextBlock Text="{Binding DataPath}" FontFamily="{StaticResource FontMono}" FontSize="12" TextWrapping="Wrap"/>
+                    </Border>
+                    <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                        <Button Style="{StaticResource BtnBase}" Content="Otwórz folder danych" Command="{Binding OpenFolderCommand}"/>
+                        <Button Style="{StaticResource BtnBase}" Content="Usuń dane przykładowe" Margin="10,0,0,0" Command="{Binding RemoveDemoCommand}" ToolTip="Usuwa urządzenia, alerty i kopie z projektu; zostawia Twoje dane"/>
+                        <Button Style="{StaticResource BtnDanger}" Content="Przywróć dane przykładowe" Margin="10,0,0,0" Command="{Binding ResetCommand}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <TextBlock Text="{Binding Version}" Style="{StaticResource Hint}" Margin="4,16,0,0"/>
+        </StackPanel>
+        </ScrollViewer>
+
+        <!-- Clients -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,20,0,0" Visibility="{Binding IsClients, Converter={StaticResource BoolVis}}">
+            <Border Style="{StaticResource Card}" VerticalAlignment="Top">
+            <StackPanel>
+                <Grid Margin="20,16,20,10">
+                    <TextBlock Text="Klienci" Style="{StaticResource CardTitle}"/>
+                    <Button Style="{StaticResource BtnLink}" Content="+ Dodaj klienta" HorizontalAlignment="Right" Command="{Binding AddClientCommand}"/>
+                </Grid>
+                <ItemsControl ItemsSource="{Binding Clients}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="20,10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="2*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="150"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Client.AvatarIndex, Converter={StaticResource AvatarBrush}, ConverterParameter=bg}">
+                                            <TextBlock Text="{Binding Client.Initials}" FontSize="12" FontWeight="Bold" Foreground="{Binding Client.AvatarIndex, Converter={StaticResource AvatarBrush}, ConverterParameter=fg}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <TextBlock Text="{Binding Client.Name}" FontWeight="SemiBold" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Foreground="{StaticResource Text3}" VerticalAlignment="Center"><Run Text="{Binding Online, Mode=OneWay}"/> z <Run Text="{Binding Devices, Mode=OneWay}"/> online</TextBlock>
+                                    <TextBlock Grid.Column="2" Foreground="{StaticResource Text3}" VerticalAlignment="Center" Text="{Binding Alerts, StringFormat='Aktywne alerty: {0}'}"/>
+                                    <TextBlock Grid.Column="3" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Text="{Binding Client.Sla, StringFormat='SLA {0}'}"/>
+                                    <StackPanel Grid.Column="4" Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button Style="{StaticResource BtnBase}" Height="32" Padding="12,0" Content="Edytuj"
+                                                Command="{Binding DataContext.EditClientCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                        <Button Style="{StaticResource BtnBase}" Height="32" Padding="12,0" Content="Usuń" Margin="8,0,0,0" Foreground="{StaticResource RedText}"
+                                                Command="{Binding DataContext.DeleteClientCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+        </ScrollViewer>
+
+        <!-- Credential vault -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,20,0,0" Visibility="{Binding IsVault, Converter={StaticResource BoolVis}}">
+            <StackPanel>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <Grid Margin="20,16,20,4">
+                        <StackPanel>
+                            <TextBlock Text="Sejf poświadczeń" Style="{StaticResource CardTitle}"/>
+                            <TextBlock Text="Dane logowania SSH i SNMP (v2c / v3) przypisywane do urządzeń. Sekrety są szyfrowane Windows DPAPI." Style="{StaticResource Caption}" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <Button Style="{StaticResource BtnLink}" Content="+ Dodaj poświadczenie" HorizontalAlignment="Right" VerticalAlignment="Top" Command="{Binding AddCredentialCommand}"/>
+                    </Grid>
+                    <TextBlock Text="Sejf jest pusty. Dodaj poświadczenie, a następnie przypisz je do urządzeń (Urządzenia → urządzenie → Edytuj)." Style="{StaticResource Caption}" Margin="20,12,20,18" TextWrapping="Wrap"
+                               Visibility="{Binding Credentials, Converter={StaticResource NullVis}, ConverterParameter=invert}"/>
+                    <ItemsControl ItemsSource="{Binding Credentials}" Margin="0,8,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="20,12">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="140"/><ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="32" Height="32" CornerRadius="9" Background="#ecfdf3">
+                                            <c:Icon Data="{StaticResource IcLock}" Size="16" Foreground="#027a48" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding Summary}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Text="{Binding Usage}" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="3" Orientation="Horizontal">
+                                            <Button Style="{StaticResource BtnBase}" Height="32" Content="Edytuj" Command="{Binding DataContext.EditCredentialCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                            <Button Style="{StaticResource BtnBase}" Height="32" Content="Usuń" Margin="8,0,0,0" Foreground="{StaticResource RedText}" Command="{Binding DataContext.DeleteCredentialCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Tile}" Margin="0,16,0,0" Padding="16,12">
+                <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" LineHeight="19">
+                    <Bold>Przygotowanie urządzeń:</Bold> MikroTik: <Run FontFamily="{StaticResource FontMono}">/snmp set enabled=yes</Run> + <Run FontFamily="{StaticResource FontMono}">/snmp community</Run> ·
+                    Cisco: <Run FontFamily="{StaticResource FontMono}">snmp-server community &lt;nazwa&gt; RO</Run> ·
+                    Juniper: <Run FontFamily="{StaticResource FontMono}">set snmp community &lt;nazwa&gt; authorization read-only</Run> ·
+                    Linux: pakiet <Run FontFamily="{StaticResource FontMono}">snmpd</Run>. Do kopii konfiguracji i konsoli potrzebny jest dostęp SSH.
+                </TextBlock>
+            </Border>
+        </StackPanel>
+        </ScrollViewer>
+
+        <!-- Monitoring / probes -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,20,0,0" Visibility="{Binding IsProbes, Converter={StaticResource BoolVis}}">
+            <StackPanel MaxWidth="900" HorizontalAlignment="Left">
+            <Border Style="{StaticResource Card}" Padding="20">
+                <StackPanel>
+                    <Grid>
+                        <StackPanel>
+                            <TextBlock Text="Monitoring SNMP / ICMP" Style="{StaticResource CardTitle}"/>
+                            <TextBlock Text="Ta aplikacja jest sondą: odpytuje urządzenia bezpośrednio z tego komputera, gdy jest uruchomiona." Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding ProbeInfo}" Margin="0,12,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,5">
+                                    <TextBlock Text="{Binding Key}" Foreground="{StaticResource Muted}"/>
+                                    <TextBlock Text="{Binding Value}" FontWeight="Medium" HorizontalAlignment="Right"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                        <Button Style="{StaticResource BtnPrimary}" Content="Odczytaj teraz" Command="{Binding PollNowCommand}"/>
+                        <Button Style="{StaticResource BtnBase}" Content="Zmień ustawienia" Margin="10,0,0,0" Command="{Binding MonitoringCommand}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}" Padding="20" Margin="0,18,0,0">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="Automatyczne wykrywanie urządzeń" Style="{StaticResource CardTitle}"/>
+                            <TextBlock Text="Ping + ARP + SNMP z poświadczeniami z sejfu oraz sąsiedzi LLDP/CDP. Nowe urządzenia trafiają do Urządzenia → Wykryte w sieci." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                            <Button Style="{StaticResource BtnBase}" Content="Ustawienia" Command="{Binding DiscoverySettingsCommand}"/>
+                            <Button Style="{StaticResource BtnBase}" Content="+ Dodaj zakres" Margin="8,0,0,0" Command="{Binding AddRangeCommand}"/>
+                            <Button Style="{StaticResource BtnPrimary}" Content="Wykryj teraz" Margin="8,0,0,0" Command="{Binding DiscoverNowCommand}"/>
+                        </StackPanel>
+                    </Grid>
+                    <Border Style="{StaticResource Tile}" Margin="0,14,0,0">
+                        <TextBlock Text="{Binding LocalSubnetsText}" FontSize="12" Foreground="{StaticResource Text3}" TextWrapping="Wrap"/>
+                    </Border>
+                    <TextBlock Text="Brak dodatkowych zakresów — dodaj sieci klientów osiągalne z tego komputera (np. przez VPN)." Style="{StaticResource Hint}" Margin="2,10,0,0"
+                               Visibility="{Binding Ranges.Count, Converter={StaticResource NullVis}, ConverterParameter=invert}"/>
+                    <ItemsControl ItemsSource="{Binding Ranges}" Margin="0,6,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="0,8">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="150"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Cidr}" FontFamily="{StaticResource FontMono}" FontSize="12" VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Description}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Client, StringFormat=klient: {0}, TargetNullValue=klient: dowolny}" Style="{StaticResource Hint}" FontSize="11"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="State" Grid.Column="2" Text="włączony" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                        <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Button Style="{StaticResource BtnBase}" Height="30" Padding="12,0" Content="Edytuj" Command="{Binding DataContext.EditRangeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                            <Button Style="{StaticResource BtnBase}" Height="30" Padding="12,0" Content="Usuń" Margin="8,0,0,0" Foreground="{StaticResource RedText}" Command="{Binding DataContext.DeleteRangeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Enabled}" Value="False"><Setter TargetName="State" Property="Text" Value="wyłączony"/></DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}" Padding="20" Margin="0,18,0,0">
+                <StackPanel>
+                    <TextBlock Text="Pliki" Style="{StaticResource CardTitle}"/>
+                    <Grid Margin="0,10,0,0">
+                        <TextBlock Text="Historia metryk (48 h dokładnie, 31 dni uśrednione)" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                        <Button Style="{StaticResource BtnLink}" Content="Otwórz" HorizontalAlignment="Right" Command="{Binding OpenFolderCommand}" CommandParameter="{Binding MetricsPath}"/>
+                    </Grid>
+                    <Grid Margin="0,8,0,0">
+                        <TextBlock Text="Wersje konfiguracji urządzeń" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                        <Button Style="{StaticResource BtnLink}" Content="Otwórz" HorizontalAlignment="Right" Command="{Binding OpenFolderCommand}" CommandParameter="{Binding ConfigsPath}"/>
+                    </Grid>
+                    <Grid Margin="0,8,0,0">
+                        <TextBlock Text="Nagrania sesji SSH" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                        <Button Style="{StaticResource BtnLink}" Content="Otwórz" HorizontalAlignment="Right" Command="{Binding OpenFolderCommand}" CommandParameter="{Binding SessionsPath}"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+        </ScrollViewer>
+
+        <!-- Notifications -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,20,0,0" Visibility="{Binding IsNotify, Converter={StaticResource BoolVis}}">
+            <StackPanel MaxWidth="900" HorizontalAlignment="Left">
+                <Border Style="{StaticResource Card}" Padding="20">
+                    <StackPanel>
+                        <TextBlock Text="Praca w tle" Style="{StaticResource CardTitle}"/>
+                        <TextBlock Text="Monitoring, kopie i powiadomienia działają, dopóki Rackline jest uruchomiony — także gdy okno jest zamknięte do zasobnika." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        <Grid Margin="0,14,0,0">
+                            <StackPanel Margin="0,0,70,0">
+                                <TextBlock Text="Zamykanie okna chowa program do zasobnika" FontWeight="Medium"/>
+                                <TextBlock Text="„Zakończ” w menu ikony (prawy przycisk) zamyka program całkowicie." Style="{StaticResource Hint}"/>
+                            </StackPanel>
+                            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding CloseToTray}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+                        <Grid Margin="0,12,0,0">
+                            <StackPanel Margin="0,0,70,0">
+                                <TextBlock Text="Uruchamiaj z Windows (w zasobniku)" FontWeight="Medium"/>
+                                <TextBlock Text="{Binding AutostartInfo}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding StartWithWindows}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Padding="20" Margin="0,18,0,0">
+                    <StackPanel>
+                        <Grid>
+                            <StackPanel Margin="0,0,140,0">
+                                <TextBlock Text="Kanały powiadomień" Style="{StaticResource CardTitle}"/>
+                                <TextBlock Text="{Binding RulesText}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <Button Style="{StaticResource BtnBase}" Content="Zasady i cisza nocna" HorizontalAlignment="Right" VerticalAlignment="Top" Command="{Binding EditRulesCommand}"/>
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding Channels}" Margin="0,10,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="0,12">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="110"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                                <c:StatusPill Kind="{Binding Kind}" Text="{Binding State}" HorizontalAlignment="Left" Margin="0,4,0,0"/>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" Text="{Binding Summary}" Foreground="{StaticResource Text3}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Style="{StaticResource BtnBase}" Height="32" Padding="10,0" Content="Konfiguruj"
+                                                        Command="{Binding DataContext.ConfigureChannelCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                                <Button Style="{StaticResource BtnBase}" Height="32" Padding="10,0" Margin="6,0,0,0" Content="Test"
+                                                        Command="{Binding DataContext.TestChannelCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                                <Button Style="{StaticResource BtnBase}" Height="32" Padding="10,0" Margin="6,0,0,0" Content="Wł. / wył."
+                                                        Command="{Binding DataContext.ToggleChannelCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Padding="20" Margin="0,18,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Ostatnie wysyłki" Style="{StaticResource CardTitle}"/>
+                        <TextBlock Text="Brak wysyłek w tej sesji. Kliknij „Test” przy kanale, aby sprawdzić konfigurację." Style="{StaticResource Caption}" Margin="0,6,0,0"
+                                   Visibility="{Binding NotifyLog, Converter={StaticResource NullVis}, ConverterParameter=invert}"/>
+                        <ItemsControl ItemsSource="{Binding NotifyLog}" Margin="0,6,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,5">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/><ColumnDefinition Width="80"/><ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Time}" Style="{StaticResource Hint}" FontFamily="{StaticResource FontMono}"/>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                            <Ellipse Width="8" Height="8" Fill="{Binding Kind, Converter={StaticResource StatusBrush}, ConverterParameter=dot}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <TextBlock Text="{Binding Channel}" FontWeight="Medium"/>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Text="{Binding Text}" TextWrapping="Wrap" Foreground="{StaticResource Text3}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Alert thresholds -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,20,0,0" Visibility="{Binding IsThresholds, Converter={StaticResource BoolVis}}">
+            <StackPanel MaxWidth="900" HorizontalAlignment="Left">
+                <Border Style="{StaticResource Card}" Padding="20">
+                    <StackPanel>
+                        <Grid>
+                            <StackPanel Margin="0,0,140,0">
+                                <TextBlock Text="Progi globalne" Style="{StaticResource CardTitle}"/>
+                                <TextBlock Text="Alert powstaje po przekroczeniu progu i znika, gdy wartość spadnie wyraźnie poniżej (CPU/RAM o 10 pkt, temperatura o 5 °C). 0 = wyłączone." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <Button Style="{StaticResource BtnPrimary}" Content="Zmień progi" HorizontalAlignment="Right" VerticalAlignment="Top" Command="{Binding EditGlobalThresholdsCommand}"/>
+                        </Grid>
+                        <Border Style="{StaticResource Tile}" Margin="0,14,0,0">
+                            <TextBlock Text="{Binding GlobalThresholdText}" FontWeight="Medium" TextWrapping="Wrap"/>
+                        </Border>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Padding="20" Margin="0,18,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Klienci i urządzenia" Style="{StaticResource CardTitle}"/>
+                        <TextBlock Text="Klient może mieć własne progi dla wszystkich swoich urządzeń; pojedyncze urządzenie — w Edytuj → Ustawienia zaawansowane. Tryb serwisowy (bez alertów) włączysz w szczegółach urządzenia." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        <ItemsControl ItemsSource="{Binding ThresholdRows}" Margin="0,10,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="0,10">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="200"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Scope}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Values}" Foreground="{StaticResource Text3}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                            <Button Grid.Column="2" Style="{StaticResource BtnBase}" Height="32" Padding="10,0" Content="Edytuj"
+                                                    Visibility="{Binding Target, Converter={StaticResource NullVis}}"
+                                                    Command="{Binding DataContext.EditClientThresholdsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Full Rackline backup -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,20,0,0" Visibility="{Binding IsFullBackup, Converter={StaticResource BoolVis}}">
+            <StackPanel MaxWidth="900" HorizontalAlignment="Left">
+                <Border Style="{StaticResource Card}" Padding="20">
+                    <StackPanel>
+                        <TextBlock Text="Kopia całego Rackline" Style="{StaticResource CardTitle}"/>
+                        <TextBlock Text="Baza (urządzenia, klienci, użytkownicy, sejf, ustawienia, szablony), historia metryk i zdarzeń oraz kopie konfiguracji urządzeń — w jednym pliku .zip." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        <TextBlock Text="Folder kopii" FontWeight="SemiBold" Margin="0,14,0,4"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource Tile}"><TextBlock Text="{Binding BackupFolderText}" FontFamily="{StaticResource FontMono}" FontSize="12" TextWrapping="Wrap"/></Border>
+                            <Button Grid.Column="1" Style="{StaticResource BtnBase}" Content="Wybierz…" Margin="10,0,0,0" VerticalAlignment="Center" Command="{Binding PickBackupFolderCommand}"/>
+                        </Grid>
+                        <Grid Margin="0,14,0,0">
+                            <StackPanel Margin="0,0,70,0">
+                                <TextBlock Text="Kopia automatyczna codziennie" FontWeight="Medium"/>
+                                <TextBlock Text="Gdy Rackline działa (także w zasobniku). Starsze kopie są usuwane." Style="{StaticResource Hint}"/>
+                            </StackPanel>
+                            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding BackupDaily}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+                        <TextBlock Text="{Binding BackupPasswordText}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                        <Border Style="{StaticResource Tile}" Margin="0,12,0,0"><TextBlock Text="{Binding BackupStatus}" TextWrapping="Wrap" FontWeight="Medium"/></Border>
+                        <WrapPanel Margin="0,14,0,0">
+                            <Button Style="{StaticResource BtnPrimary}" Content="Utwórz kopię teraz" Command="{Binding BackupNowCommand}" Margin="0,0,8,6"/>
+                            <Button Style="{StaticResource BtnBase}" Content="Hasło kopii" Command="{Binding BackupPasswordCommand}" Margin="0,0,8,6"/>
+                            <Button Style="{StaticResource BtnBase}" Content="Liczba kopii" Command="{Binding BackupKeepCommand}" Margin="0,0,8,6"/>
+                            <Button Style="{StaticResource BtnBase}" Content="Przywróć z pliku…" Command="{Binding RestoreFromFileCommand}" Margin="0,0,8,6"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Padding="20" Margin="0,18,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Kopie w folderze" Style="{StaticResource CardTitle}"/>
+                        <TextBlock Text="Brak kopii w wybranym folderze." Style="{StaticResource Caption}" Margin="0,6,0,0"
+                                   Visibility="{Binding BackupFiles, Converter={StaticResource NullVis}, ConverterParameter=invert}"/>
+                        <ItemsControl ItemsSource="{Binding BackupFiles}" Margin="0,6,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="0,10">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Created}" FontWeight="SemiBold"/>
+                                                <TextBlock Text="{Binding Info}" Style="{StaticResource Hint}"/>
+                                                <TextBlock Text="{Binding Name}" Style="{StaticResource Hint}" FontFamily="{StaticResource FontMono}" FontSize="11"/>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" Text="{Binding Size}" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
+                                            <Button Grid.Column="2" Style="{StaticResource BtnBase}" Height="32" Padding="10,0" Content="Przywróć" VerticalAlignment="Center"
+                                                    Command="{Binding DataContext.RestoreBackupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

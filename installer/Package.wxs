@@ -1,0 +1,61 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <Package Name="Rackline"
+           Manufacturer="MSP Serwis"
+           Version="$(var.Version)"
+           UpgradeCode="2AC3BC5A-C4DF-4334-A38D-81B3F08BB96B"
+           Language="1045"
+           Codepage="1250"
+           Scope="perMachine"
+           InstallerVersion="500">
+
+    <SummaryInformation Description="Rackline — konsola MSP do monitoringu serwerów, switchy i routerów" Manufacturer="MSP Serwis" />
+
+    <MajorUpgrade DowngradeErrorMessage="Zainstalowana jest już nowsza wersja Rackline. Instalacja zostanie przerwana." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- Add/Remove Programs -->
+    <Icon Id="RacklineIcon.ico" SourceFile="$(AssetsDir)\rackline.ico" />
+    <Property Id="ARPPRODUCTICON" Value="RacklineIcon.ico" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <!-- Wizard: welcome → licence/notices → install folder → install → finish (with "launch" checkbox) -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Uruchom Rackline" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#RacklineExe]" />
+    <CustomAction Id="LaunchApplication" DllEntry="WixShellExec" Impersonate="yes" BinaryRef="Wix4UtilCA_X64" />
+    <UI>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApplication"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Rackline" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Feature Id="Main" Title="Rackline" Level="1">
+      <Component Id="RacklineExeComponent" Directory="INSTALLFOLDER" Bitness="always64">
+        <File Id="RacklineExe" Source="$(PublishDir)\Rackline.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="StartMenuShortcutComponent" Directory="ProgramMenuFolder">
+        <Shortcut Id="StartMenuShortcut" Name="Rackline" Description="Konsola MSP do monitoringu sieci"
+                  Target="[INSTALLFOLDER]Rackline.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\MSP Serwis\Rackline" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="DesktopShortcutComponent" Directory="DesktopFolder">
+        <Shortcut Id="DesktopShortcut" Name="Rackline" Description="Konsola MSP do monitoringu sieci"
+                  Target="[INSTALLFOLDER]Rackline.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\MSP Serwis\Rackline" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="NoticesComponent" Directory="INSTALLFOLDER" Bitness="always64">
+        <File Id="Notices" Source="THIRD-PARTY-NOTICES.txt" KeyPath="yes" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>

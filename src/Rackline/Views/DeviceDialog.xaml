@@ -1,0 +1,245 @@
+<UserControl x:Class="Rackline.Views.DeviceDialog"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Width="580">
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="Bold"/>
+            <TextBlock Text="Podaj adres, login i hasło. „Wykryj, co dostępne” sprawdzi ping, REST API (MikroTik), SSH, Winbox i SNMP oraz dobierze typ."
+                       Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Bottom">
+            <Border Background="#fef3f2" CornerRadius="10" Padding="12,10" Margin="0,14,0,0" Visibility="{Binding Error, Converter={StaticResource NullVis}}">
+                <TextBlock Text="{Binding Error}" Foreground="{StaticResource RedText}" TextWrapping="Wrap"/>
+            </Border>
+            <DockPanel Margin="0,18,0,0">
+                <Button DockPanel.Dock="Left" Style="{StaticResource BtnLink}" VerticalAlignment="Center" Command="{Binding ToggleAdvancedCommand}">
+                    <TextBlock>
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Text" Value="Ustawienia zaawansowane ▾"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ShowAdvanced}" Value="True"><Setter Property="Text" Value="Ukryj zaawansowane ▴"/></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Button>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Style="{StaticResource BtnBase}" Content="Anuluj" Command="{Binding CancelCommand}" IsCancel="True"/>
+                    <Button Style="{StaticResource BtnPrimary}" Content="{Binding SubmitText}" Margin="10,0,0,0" Command="{Binding SaveCommand}" IsDefault="True"/>
+                </StackPanel>
+            </DockPanel>
+        </StackPanel>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource DialogHeight}}" Margin="0,6,-12,0" Padding="4,4,12,4">
+            <StackPanel>
+                <!-- Type -->
+                <TextBlock Text="Typ urządzenia" Style="{StaticResource FieldLabel}" Margin="0,8,0,6"/>
+                <ComboBox Style="{StaticResource Combo}" ItemsSource="{Binding Profiles}" SelectedItem="{Binding Profile}" x:Name="ProfileBox"/>
+                <TextBlock Text="{Binding ProfileHint}" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="2,5,0,0"/>
+
+                <!-- Address + name -->
+                <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="Adres IP lub nazwa DNS" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                        <TextBox x:Name="AddressBox" Style="{StaticResource Input}" Height="40" Tag="np. 192.168.88.1" FontFamily="{StaticResource FontMono}"
+                                 Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Nazwa (puste = wykryta)" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                        <TextBox Style="{StaticResource Input}" Height="40" Tag="np. rt-biuro-01" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Login -->
+                <TextBlock Text="{Binding LoginLabel}" Style="{StaticResource FieldLabel}" Margin="0,12,0,6"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox Style="{StaticResource Input}" Height="40" Tag="login, np. admin" Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}"/>
+                    <PasswordBox Grid.Column="2" Style="{StaticResource PasswordInput}" Height="40" Padding="12,0" PasswordChanged="Password_Changed"/>
+                </Grid>
+                <TextBlock Text="{Binding PasswordHint}" Style="{StaticResource Hint}" Margin="2,4,0,0" HorizontalAlignment="Right"
+                           Visibility="{Binding PasswordHint, Converter={StaticResource NullVis}}"/>
+
+                <!-- SNMP -->
+                <StackPanel Visibility="{Binding ShowSnmp, Converter={StaticResource BoolVis}}">
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="110"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="SNMP" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <ComboBox Style="{StaticResource Combo}" ItemsSource="{Binding SnmpVersions}" SelectedItem="{Binding SnmpVersion}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Visibility="{Binding IsV2, Converter={StaticResource BoolVis}}">
+                            <TextBlock Text="Community" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <PasswordBox Style="{StaticResource PasswordInput}" Height="40" Padding="12,0" PasswordChanged="Community_Changed"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Visibility="{Binding IsV3, Converter={StaticResource BoolVis}}">
+                            <TextBlock Text="Użytkownik SNMP v3" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <TextBox Style="{StaticResource Input}" Height="40" Tag="np. mon_user" Text="{Binding V3User, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Text="{Binding CommunityHint}" Style="{StaticResource Hint}" Margin="124,4,0,0" Visibility="{Binding IsV2, Converter={StaticResource BoolVis}}"/>
+                    <Grid Margin="0,10,0,0" Visibility="{Binding IsV3, Converter={StaticResource BoolVis}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="110"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Uwierzytelnianie" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <ComboBox Style="{StaticResource Combo}" ItemsSource="{Binding AuthProtocols}" SelectedItem="{Binding V3Auth}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Hasło uwierzytelniania (auth)" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <PasswordBox Style="{StaticResource PasswordInput}" Height="40" Padding="12,0" PasswordChanged="Auth_Changed"/>
+                            <TextBlock Text="{Binding AuthHint}" Style="{StaticResource Hint}" Margin="2,4,0,0"/>
+                        </StackPanel>
+                        <StackPanel Grid.Row="1" Margin="0,8,0,0">
+                            <TextBlock Text="Szyfrowanie" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <ComboBox Style="{StaticResource Combo}" ItemsSource="{Binding PrivProtocols}" SelectedItem="{Binding V3Priv}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,8,0,0">
+                            <TextBlock Text="Hasło szyfrowania (privacy)" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <PasswordBox Style="{StaticResource PasswordInput}" Height="40" Padding="12,0" PasswordChanged="Priv_Changed"/>
+                            <TextBlock Text="{Binding PrivHint}" Style="{StaticResource Hint}" Margin="2,4,0,0"/>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+
+                <!-- Detect -->
+                <Border Background="{StaticResource SurfaceAlt}" BorderBrush="{StaticResource Border}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,16,0,0">
+                    <StackPanel>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource BtnSecondary}" Content="Wykryj, co dostępne" Command="{Binding DetectCommand}"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Automatyczne wykrywanie" FontWeight="SemiBold"/>
+                                <TextBlock Text="Sprawdza dostępne metody dostępu i ustawia typ." Style="{StaticResource Hint}"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <ItemsControl ItemsSource="{Binding Results}" Margin="0,10,0,0" Visibility="{Binding Results.Count, Converter={StaticResource NullVis}}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,3">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="22"/>
+                                            <ColumnDefinition Width="150"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock FontWeight="Bold">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="✗"/>
+                                                    <Setter Property="Foreground" Value="{StaticResource Faint}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Ok}" Value="True">
+                                                            <Setter Property="Text" Value="✓"/>
+                                                            <Setter Property="Foreground" Value="{StaticResource Green}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding Detail}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{StaticResource PrimaryHover}" FontWeight="SemiBold"
+                                   Visibility="{Binding Summary, Converter={StaticResource NullVis}}"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Client -->
+                <TextBlock Text="Klient" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
+                <ComboBox Style="{StaticResource Combo}" ItemsSource="{Binding Clients}" SelectedItem="{Binding Client}"/>
+
+                <!-- Advanced -->
+                <StackPanel Visibility="{Binding ShowAdvanced, Converter={StaticResource BoolVis}}">
+                    <StackPanel Visibility="{Binding HasVault, Converter={StaticResource BoolVis}}">
+                        <TextBlock Text="Wspólne poświadczenie z sejfu (zamiast loginu powyżej)" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
+                        <ComboBox Style="{StaticResource Combo}" ItemsSource="{Binding VaultOptions}" SelectedItem="{Binding Vault}"/>
+                    </StackPanel>
+                    <Grid Margin="0,14,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Port SSH" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <TextBox Style="{StaticResource Input}" Height="40" Text="{Binding SshPort, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Port SNMP" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <TextBox Style="{StaticResource Input}" Height="40" Text="{Binding SnmpPort, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="4">
+                            <TextBlock Text="Port REST" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <TextBox Style="{StaticResource Input}" Height="40" Text="{Binding RestPort, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="6">
+                            <TextBlock Text="REST przez" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <ComboBox Style="{StaticResource Combo}" ItemsSource="{Binding RestSchemes}" SelectedItem="{Binding RestScheme}"/>
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Text="Interfejs WAN (routery)" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
+                    <TextBox Style="{StaticResource Input}" Height="40" Tag="auto — np. ether1, Gi0/0/0, pppoe-out1" Text="{Binding WanInterface, UpdateSourceTrigger=PropertyChanged}"/>
+                    <Grid Margin="0,14,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Model" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <TextBox Style="{StaticResource Input}" Height="40" Tag="np. MikroTik CCR2004" Text="{Binding Model, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Lokalizacja" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <TextBox Style="{StaticResource Input}" Height="40" Tag="np. Serwerownia A, szafa 2" Text="{Binding Location, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Text="Progi alertów tego urządzenia (puste = jak klient / globalne, 0 = wyłączone)" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel><TextBlock Text="CPU %" Style="{StaticResource Hint}" Margin="0,0,0,4"/><TextBox Style="{StaticResource Input}" Height="36" Text="{Binding ThCpu}"/></StackPanel>
+                        <StackPanel Grid.Column="2"><TextBlock Text="RAM %" Style="{StaticResource Hint}" Margin="0,0,0,4"/><TextBox Style="{StaticResource Input}" Height="36" Text="{Binding ThMem}"/></StackPanel>
+                        <StackPanel Grid.Column="4"><TextBlock Text="Dysk %" Style="{StaticResource Hint}" Margin="0,0,0,4"/><TextBox Style="{StaticResource Input}" Height="36" Text="{Binding ThDisk}"/></StackPanel>
+                        <StackPanel Grid.Column="6"><TextBlock Text="Temp. °C" Style="{StaticResource Hint}" Margin="0,0,0,4"/><TextBox Style="{StaticResource Input}" Height="36" Text="{Binding ThTemp}"/></StackPanel>
+                        <StackPanel Grid.Column="8"><TextBlock Text="WAN Mb/s" Style="{StaticResource Hint}" Margin="0,0,0,4"/><TextBox Style="{StaticResource Input}" Height="36" Text="{Binding ThWan}"/></StackPanel>
+                    </Grid>
+                    <TextBlock Text="Polecenie kopii konfiguracji (SSH)" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
+                    <TextBox Style="{StaticResource Input}" Height="40" Tag="domyślne wg producenta, np. /export terse" Text="{Binding BackupCommand, UpdateSourceTrigger=PropertyChanged}"/>
+                    <Button Style="{StaticResource BtnLink}" HorizontalAlignment="Left" Margin="0,12,0,0" Content="Zapomnij zapisany klucz SSH i certyfikat HTTPS"
+                            Command="{Binding ResetTrustCommand}" Visibility="{Binding IsEdit, Converter={StaticResource BoolVis}}"/>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

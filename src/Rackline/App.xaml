@@ -1,0 +1,36 @@
+﻿<Application x:Class="Rackline.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Rackline.ViewModels"
+             xmlns:v="clr-namespace:Rackline.Views"
+             ShutdownMode="OnExplicitShutdown">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Themes/Theme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- View-model → view mapping -->
+            <DataTemplate DataType="{x:Type vm:LoginViewModel}"><v:LoginView/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:LoadingViewModel}"><v:LoadingView/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:ShellViewModel}"><v:ShellView/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:OverviewViewModel}"><v:OverviewPage/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:DevicesViewModel}"><v:DevicesPage/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:DeviceDetailViewModel}"><v:DeviceDetailPage/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:TopologyViewModel}"><v:TopologyPage/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:ConsoleViewModel}"><v:ConsolePage/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:AlertsViewModel}"><v:AlertsPage/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:EventsViewModel}"><v:EventsPage/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:TemplatesViewModel}"><v:TemplatesPage/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:ReportsViewModel}"><v:ReportsPage/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:FinderViewModel}"><v:FinderPage/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:AuditViewModel}"><v:AuditPage/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:BackupsViewModel}"><v:BackupsPage/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><v:SettingsPage/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:ConfirmDialogViewModel}"><v:ConfirmDialog/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:FormDialogViewModel}"><v:FormDialog/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:ScanDialogViewModel}"><v:ScanDialog/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:DeviceDialogViewModel}"><v:DeviceDialog/></DataTemplate>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>
