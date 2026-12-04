@@ -175,13 +175,15 @@
                     </Grid>
                 </StackPanel>
 
-                <!-- Navigation -->
-                <StackPanel Margin="0,22,0,0">
+                <!-- Navigation: scrolls when the window is too short for every item -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,22,0,6" Focusable="False">
+                <StackPanel>
                     <TextBlock Text="Monitorowanie" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Subtle}" Margin="12,0,0,6"/>
                     <ItemsControl ItemsSource="{Binding Monitoring}" ItemTemplate="{StaticResource NavTemplate}"/>
                     <TextBlock Text="Narzędzia" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Subtle}" Margin="12,14,0,6"/>
                     <ItemsControl ItemsSource="{Binding Tools}" ItemTemplate="{StaticResource NavTemplate}"/>
                 </StackPanel>
+                </ScrollViewer>
             </DockPanel>
         </Border>
 
