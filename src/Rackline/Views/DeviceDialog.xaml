@@ -48,8 +48,8 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel>
-                        <TextBlock Text="Adres IP lub nazwa DNS" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
-                        <TextBox x:Name="AddressBox" Style="{StaticResource Input}" Height="40" Tag="np. 192.168.88.1" FontFamily="{StaticResource FontMono}"
+                        <TextBlock Text="{Binding AddressLabel}" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                        <TextBox x:Name="AddressBox" Style="{StaticResource Input}" Height="40" Tag="{Binding AddressTag}" FontFamily="{StaticResource FontMono}"
                                  Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2">
@@ -58,7 +58,59 @@
                     </StackPanel>
                 </Grid>
 
+                <!-- Service check -->
+                <StackPanel Visibility="{Binding IsCheck, Converter={StaticResource BoolVis}}">
+                    <Grid Margin="0,12,0,0" Visibility="{Binding IsTcp, Converter={StaticResource BoolVis}}">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Port TCP" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <TextBox Style="{StaticResource Input}" Height="40" Tag="np. 3389" Text="{Binding CheckPort}"/>
+                        </StackPanel>
+                        <TextBlock Grid.Column="2" Style="{StaticResource Hint}" TextWrapping="Wrap" VerticalAlignment="Bottom" Margin="0,0,0,4"
+                                   Text="Popularne: 25 / 587 SMTP, 443 HTTPS, 993 IMAPS, 3389 RDP, 1433 SQL Server, 3306 MySQL, 5432 PostgreSQL, 22 SSH."/>
+                    </Grid>
+                    <Grid Margin="0,12,0,0" Visibility="{Binding IsDns, Converter={StaticResource BoolVis}}">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Nazwa do sprawdzenia" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <TextBox Style="{StaticResource Input}" Height="40" Tag="np. firma.pl" Text="{Binding CheckName}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Oczekiwany adres (puste = dowolny)" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <TextBox Style="{StaticResource Input}" Height="40" Tag="np. 203.0.113.10" Text="{Binding CheckExpect}"/>
+                        </StackPanel>
+                    </Grid>
+                    <Grid Margin="0,12,0,0" Visibility="{Binding IsHttp, Converter={StaticResource BoolVis}}">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="160"/></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Tekst, który musi być na stronie (opcjonalnie)" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <TextBox Style="{StaticResource Input}" Height="40" Tag="np. Zaloguj się" Text="{Binding CheckExpect}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Kody HTTP OK" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <TextBox Style="{StaticResource Input}" Height="40" Tag="200-399" Text="{Binding CheckStatus}"/>
+                        </StackPanel>
+                    </Grid>
+                    <CheckBox Style="{StaticResource Check}" Margin="0,10,0,0" IsChecked="{Binding CheckIgnoreCert}" Visibility="{Binding IsHttp, Converter={StaticResource BoolVis}}">
+                        <TextBlock TextWrapping="Wrap" Text="Nie zgłaszaj awarii przy błędzie certyfikatu (np. samopodpisany) — data wygaśnięcia i tak trafi do Terminów"/>
+                    </CheckBox>
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Ostrzeżenie, gdy odpowiedź wolniejsza niż (ms)" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <TextBox Style="{StaticResource Input}" Height="40" Tag="3000 — 0 = wyłączone" Text="{Binding CheckSlow}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Limit czasu (s)" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <TextBox Style="{StaticResource Input}" Height="40" Tag="10" Text="{Binding CheckTimeout}"/>
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="2,8,0,0"
+                               Text="Awaria usługi to alert krytyczny po dwóch nieudanych próbach z rzędu; czas odpowiedzi trafia do historii i SLA w raportach."/>
+                </StackPanel>
+
                 <!-- Login -->
+                <StackPanel Visibility="{Binding ShowLogin, Converter={StaticResource BoolVis}}">
                 <TextBlock Text="{Binding LoginLabel}" Style="{StaticResource FieldLabel}" Margin="0,12,0,6"/>
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -71,6 +123,7 @@
                 </Grid>
                 <TextBlock Text="{Binding PasswordHint}" Style="{StaticResource Hint}" Margin="2,4,0,0" HorizontalAlignment="Right"
                            Visibility="{Binding PasswordHint, Converter={StaticResource NullVis}}"/>
+                </StackPanel>
 
                 <!-- SNMP -->
                 <StackPanel Visibility="{Binding ShowSnmp, Converter={StaticResource BoolVis}}">
@@ -126,7 +179,8 @@
                 </StackPanel>
 
                 <!-- Detect -->
-                <Border Background="{DynamicResource SurfaceAlt}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,16,0,0">
+                <Border Background="{DynamicResource SurfaceAlt}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,16,0,0"
+                        Visibility="{Binding ShowDetect, Converter={StaticResource BoolVis}}">
                     <StackPanel>
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Style="{StaticResource BtnSecondary}" Content="Wykryj, co dostępne" Command="{Binding DetectCommand}"/>
@@ -198,7 +252,7 @@
                             <TextBox Style="{StaticResource Input}" Height="40" Text="{Binding SnmpPort, UpdateSourceTrigger=PropertyChanged}"/>
                         </StackPanel>
                         <StackPanel Grid.Column="4">
-                            <TextBlock Text="Port REST" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                            <TextBlock Text="{Binding RestPortLabel}" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
                             <TextBox Style="{StaticResource Input}" Height="40" Text="{Binding RestPort, UpdateSourceTrigger=PropertyChanged}"/>
                         </StackPanel>
                         <StackPanel Grid.Column="6">
@@ -223,6 +277,8 @@
                             <TextBox Style="{StaticResource Input}" Height="40" Tag="np. Serwerownia A, szafa 2" Text="{Binding Location, UpdateSourceTrigger=PropertyChanged}"/>
                         </StackPanel>
                     </Grid>
+                    <TextBlock Text="Gwarancja / wsparcie producenta do (dd.mm.rrrr)" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
+                    <TextBox Style="{StaticResource Input}" Height="40" Tag="np. 14.03.2028 — przypomnienie w Inwentarz → Terminy" Text="{Binding Warranty}"/>
                     <TextBlock Text="Progi alertów tego urządzenia (puste = jak klient / globalne, 0 = wyłączone)" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
                     <Grid>
                         <Grid.ColumnDefinitions>

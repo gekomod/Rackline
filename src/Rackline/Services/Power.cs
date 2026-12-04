@@ -153,6 +153,6 @@ public sealed class Redfish : IDisposable
     public static string StateLabel(string s) => s switch { "On" => "włączony", "Off" => "wyłączony", "PoweringOn" => "włączanie…", "PoweringOff" => "wyłączanie…", "" => "nieznany", _ => s };
 
     /// <summary>Device looks like a server management controller (iDRAC / iLO / BMC).</summary>
-    public static bool Supported(Device d) => !d.IsDemo && (d.Live?.HardwareStatus != null
+    public static bool Supported(Device d) => !d.IsDemo && d.Type == DeviceType.Server && d.Access is "snmp" or "ping" && (d.Live?.HardwareStatus != null
         || $"{d.SysDescr} {d.Model}".Contains("iDRAC", StringComparison.OrdinalIgnoreCase) || $"{d.SysDescr} {d.Model} {d.Host}".Contains("iLO", StringComparison.OrdinalIgnoreCase));
 }

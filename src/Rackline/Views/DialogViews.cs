@@ -92,3 +92,8 @@ public partial class AuditPage : UserControl
 {
     public AuditPage() => InitializeComponent();
 }
+
+public partial class InventoryPage : UserControl
+{
+    public InventoryPage() => InitializeComponent();
+}

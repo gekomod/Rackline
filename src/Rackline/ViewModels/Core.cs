@@ -305,6 +305,7 @@ public sealed class ShellViewModel : ObservableObject
             new() { Key = "backups", Label = "Kopie konfiguracji", Icon = Res.Geo("IcArchive") },
             new() { Key = "finder", Label = "Wyszukaj MAC / IP", Icon = Res.Geo("IcSearch") },
             new() { Key = "audit", Label = "Audyt bezpieczeństwa", Icon = Res.Geo("IcShield") },
+            new() { Key = "inventory", Label = "Inwentarz i terminy", Icon = Res.Geo("IcCalendar") },
             new() { Key = "templates", Label = "Szablony MikroTik", Icon = Res.Geo("IcCode") },
             new() { Key = "reports", Label = "Raporty", Icon = Res.Geo("IcReport") },
         };
@@ -354,12 +355,92 @@ public sealed class ShellViewModel : ObservableObject
         _clock.Tick += (_, _) => OnPropertyChanged(nameof(MonitorStatus));
         _clock.Start();
 
+        UpdateCommand = new RelayCommand(async () => await InstallUpdateAsync(), () => Update != null && !UpdateBusy);
+        SkipUpdateCommand = new RelayCommand(() =>
+        {
+            if (Update == null) return;
+            Store.Db.Settings.UpdateSkipVersion = Update.Tag;
+            Store.Save();
+            Update = null;
+        });
+        UpdateNotesCommand = new RelayCommand(() => { if (Update != null) OpenUrl(Update.PageUrl); });
+        _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(6) };
+        _updateTimer.Tick += async (_, _) => await CheckUpdateAsync(false);
+        _updateTimer.Start();
+        var first = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
+        first.Tick += async (_, _) => { first.Stop(); await CheckUpdateAsync(false); };
+        first.Start();
+
         RefreshCounts();
         Navigate("overview");
         if (Store.StartupNotice is { } notice) { Store.ClearStartupNotice(); ShowToast(notice, notice.Contains("uszkodzona")); }
     }
 
     private readonly DispatcherTimer _clock;
+    private readonly DispatcherTimer _updateTimer;
+    private Services.AppRelease? _update;
+    private bool _updateBusy;
+    private string? _updateProgress;
+
+    // ── Application updates ──
+    public Services.AppRelease? Update { get => _update; private set { if (Set(ref _update, value)) { OnPropertyChanged(nameof(ShowUpdateBanner)); OnPropertyChanged(nameof(UpdateBannerText)); } } }
+    public bool ShowUpdateBanner => Update != null && IsAdmin;
+    public string UpdateBannerText => Update == null ? "" : $"Dostępna nowa wersja Rackline {Update.Version.ToString(3)} (masz {Services.Updater.Current.ToString(3)})";
+    public bool UpdateBusy { get => _updateBusy; private set { if (Set(ref _updateBusy, value)) System.Windows.Input.CommandManager.InvalidateRequerySuggested(); } }
+    public string? UpdateProgress { get => _updateProgress; private set => Set(ref _updateProgress, value); }
+    public RelayCommand UpdateCommand { get; }
+    public RelayCommand SkipUpdateCommand { get; }
+    public RelayCommand UpdateNotesCommand { get; }
+
+    /// <summary>Checks GitHub Releases; manual = from Settings (shows the result, ignores "skip this version").</summary>
+    public async Task<string> CheckUpdateAsync(bool manual)
+    {
+        var s = Store.Db.Settings;
+        if (!manual && !s.UpdateCheck) return "";
+        try
+        {
+            var u = await Services.Updater.CheckAsync();
+            s.UpdateCheckedAt = DateTime.Now;
+            Store.Save();
+            if (u == null) { Update = null; return $"Masz najnowszą wersję ({Services.Updater.Current.ToString(3)})."; }
+            if (!manual && s.UpdateSkipVersion == u.Tag) return "";
+            Update = u;
+            return $"Dostępna wersja {u.Version.ToString(3)}.";
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return "Nie udało się sprawdzić aktualizacji: " + ex.Message;
+        }
+    }
+
+    private async Task InstallUpdateAsync()
+    {
+        if (Update is not { } u) return;
+        UpdateBusy = true;
+        try
+        {
+            var progress = new Progress<double>(p => UpdateProgress = $"Pobieranie {p * 100:0}%…");
+            var path = await Services.Updater.DownloadAsync(u, progress);
+            UpdateProgress = "Uruchamianie instalatora…";
+            Services.ServiceHub.Current.Event(new Device { Host = "Rackline", Client = "" }, "action", StatusKind.Info, $"Aktualizacja Rackline do {u.Version.ToString(3)}", u.AssetName);
+            try { Services.Updater.Launch(u, path); }
+            catch (System.ComponentModel.Win32Exception) { UpdateProgress = null; ShowToast("Instalacja anulowana (brak zgody administratora).", true); return; }
+            Store.Save();
+            ((App)System.Windows.Application.Current).ExitApplication();
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or System.IO.IOException or TaskCanceledException or System.IO.InvalidDataException)
+        {
+            UpdateProgress = null;
+            ShowToast("Aktualizacja nieudana: " + ex.Message, true);
+        }
+        finally { UpdateBusy = false; }
+    }
+
+    public static void OpenUrl(string url)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch (System.ComponentModel.Win32Exception) { }
+    }
 
     public RelayCommand RemoveSamplesCommand { get; }
     public RelayCommand HideSampleBannerCommand { get; }
@@ -412,6 +493,7 @@ public sealed class ShellViewModel : ObservableObject
         Services.ServiceHub.Current.Poller.Completed -= OnPolled;
         Services.ServiceHub.Current.Discovery.Completed -= OnDiscovered;
         _clock.Stop();
+        _updateTimer.Stop();
         Page?.OnLeave();
         _console?.CloseAll();
     }
@@ -506,6 +588,7 @@ public sealed class ShellViewModel : ObservableObject
             "reports" => new ReportsViewModel(this),
             "finder" => new FinderViewModel(this, arg as string),
             "audit" => new AuditViewModel(this),
+            "inventory" => new InventoryViewModel(this, arg as string),
             "backups" => new BackupsViewModel(this),
             "settings" => new SettingsViewModel(this, arg as string),
             _ => new OverviewViewModel(this),

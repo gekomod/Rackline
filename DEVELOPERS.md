@@ -77,6 +77,31 @@ ackline.db` (SQLite) + `metrics\`, `configs\`, `sessions\`, `backups\` |
   (dlatego w XAML pędzle motywu są `DynamicResource`); kolory budowane w kodzie biorą się z `Palette` (przebudowa przy zmianie).
   Nowy kolor w widoku = klucz w `ThemeManager.Colors` + `Theme.xaml`, nigdy `#hex` na sztywno.
 
+## Usługi, UPS, NAS, wirtualizacja, terminy, aktualizacje (3.9)
+
+- **Testy usług** (`Access = "check"`, `Device.Check`, `Services/ServiceProbe.cs`): HTTP(S) (kody OK np. `200-399`, tekst na
+  stronie, certyfikat i data jego wygaśnięcia), port TCP, DNS (zapytanie A wprost do serwera z pola adresu) i ping. Czas
+  odpowiedzi trafia do kolumny `lat` w `history.db` (eksport CSV `czas_odpowiedzi_ms`). Alert „Usługa niedostępna” po dwóch
+  nieudanych próbach, „Wolna odpowiedź usługi” powyżej progu `SlowMs`.
+- **UPS** (`Services/DeviceProbe.Storage.cs`): APC PowerNet (318) albo standardowy UPS-MIB (1.3.6.1.2.1.33) — bateria,
+  czas podtrzymania, obciążenie, napięcia, wymiana baterii; alerty: praca z baterii, niski poziom, bateria do wymiany, przeciążenie.
+- **NAS / dyski**: Synology (6574: dyski, RAID, DSM), QNAP (NAS-MIB 24681), `hrStorage` jako wolumeny na serwerach i NAS-ach.
+  Redfish (`RedfishProbe.Storage.cs`): dyski i woluminy DMTF Storage albo HPE SmartStorage (co 15 min), `FirmwareInventory` (co 6 h).
+- **Wirtualizacja** (`Access = "hv"`, `Services/HypervisorProbe.cs`): Proxmox VE (REST :8006, bilet albo token
+  `użytkownik@realm!token` + sekret w polu hasła), VMware ESXi / vCenter (SOAP `/sdk`, PropertyCollector), Hyper-V (WMI
+  `root\virtualization\v2`, pakiet System.Management). Wynik to grupy `node` / `vm` / `vol` / `fw` w karcie „Wirtualizacja”.
+  Certyfikat przypinany przy pierwszym połączeniu (`CertThumbprint`), jak przy Redfish.
+- **Inwentarz i terminy** (`ViewModels/InventoryViewModel.cs`, `Services/Scheduler.cs`): gwarancje urządzeń, licencje,
+  domeny (RDAP przez rdap.org dwa razy dziennie) i certyfikaty z testów usług; alerty „Termin · …” — ostrzeżenie 30 dni,
+  krytyczny 7 dni przed (przycisk „Przypomnienia” w Inwentarzu). Zakładka „Firmware” porównuje wersje komponentów między urządzeniami.
+- **Raporty e-mail** (`ReportSchedule`): PDF za poprzedni miesiąc / tydzień, wysyłany o 7:00 przez SMTP z Ustawienia →
+  Powiadomienia (wymagany adres „Od”); nieudana wysyłka = alert „Raport e-mail nieudany” i ponowna próba po godzinie.
+- **Aktualizacja w aplikacji** (`Services/Updater.cs`): GitHub Releases `gekomod/Rackline` (`releases/latest`) przy starcie
+  (po 20 s) i co 6 h; plik weryfikowany rozmiarem i SHA-256 (`digest` zasobu). Instalacja przez `Rackline-Setup.exe /update`
+  (cicha, bez kreatora, zachowuje skróty i autostart) albo `msiexec /passive`.
+- Status urządzenia: osiągalne ze stanem sprzętu „ostrzeżenie” / „krytyczny” ma status „Ostrzeżenie” (wcześniej „Online”).
+  Alert sprzętowy ma teraz tytuł zaczynający się od klucza („Stan sprzętu: …”), więc się nie dubluje i rozwiązuje.
+
 ## Baza danych (SQLite)
 
 - `rackline.db` — SQLite z dziennikiem WAL; każdy zapis to jedna transakcja (awaria prądu nie zostawi połowy zapisu).

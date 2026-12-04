@@ -11,7 +11,7 @@ namespace Rackline.Services;
 /// supplies with input voltage, temperatures and fans with thresholds, network adapters of the server and of the
 /// controller itself, and the hardware logs (iLO IML / IEL, iDRAC SEL). Needs the controller login (read-only is enough).
 /// </summary>
-public static class RedfishProbe
+public static partial class RedfishProbe
 {
     private static readonly TimeSpan NicEvery = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan LogEvery = TimeSpan.FromMinutes(5);
@@ -85,6 +85,9 @@ public static class RedfishProbe
                     live.LogTime = DateTime.Now;
                 }
             }
+
+            // Drives / RAID (15 min) and firmware (6 h)
+            await ReadInventory(rf, d, root, sys, system, live);
 
             live.RedfishTime = DateTime.Now;
             live.RedfishError = null;

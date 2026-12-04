@@ -207,7 +207,7 @@ public static class ReportGenerator
         return t;
     }
 
-    private static string TypeName(DeviceType t) => t switch { DeviceType.Router => "Router", DeviceType.Switch => "Switch", DeviceType.AccessPoint => "Access point", _ => "Serwer" };
+    private static string TypeName(DeviceType t) => t switch { DeviceType.Router => "Router", DeviceType.Switch => "Switch", DeviceType.AccessPoint => "Access point", DeviceType.Ups => "UPS", DeviceType.Storage => "NAS / macierz", DeviceType.Hypervisor => "Hiperwizor", DeviceType.Service => "Usługa", _ => "Serwer" };
     private static string Mbps(double bps) => (bps / 1e6).ToString(bps < 10e6 ? "0.0" : "0", Pl) + " Mb/s";
     private static string Dur(TimeSpan d) => d.TotalDays >= 1 ? $"{(int)d.TotalDays} d {d.Hours} h" : d.TotalHours >= 1 ? $"{(int)d.TotalHours} h {d.Minutes} min" : $"{Math.Max(1, (int)Math.Round(d.TotalMinutes))} min";
 }

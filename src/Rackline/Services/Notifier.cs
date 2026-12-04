@@ -160,16 +160,29 @@ public sealed class Notifier
 
     // ── Channels ───────────────────────────────────────────────
 
-    private async Task SendEmailAsync(string subject, string body)
+    private Task SendEmailAsync(string subject, string body) => SendMailAsync(S.EmailTo, subject, body, null);
+
+    /// <summary>E-mail through the SMTP server from the notification settings (also used for scheduled reports).</summary>
+    public async Task SendMailAsync(string recipients, string subject, string body, string? attachment)
     {
         var s = S;
-        var to = s.EmailTo.Split(',', ';', ' ').Where(x => x.Contains('@')).ToList();
-        if (s.SmtpHost.Length == 0 || to.Count == 0) throw new InvalidOperationException("Uzupełnij serwer SMTP i adresatów.");
+        var to = recipients.Split(',', ';', ' ').Where(x => x.Contains('@')).ToList();
+        if (s.SmtpHost.Length == 0) throw new InvalidOperationException("Skonfiguruj serwer SMTP w Ustawienia → Powiadomienia.");
+        if (to.Count == 0) throw new InvalidOperationException("Podaj adresatów.");
         var msg = new MimeMessage();
-        msg.From.Add(MailboxAddress.Parse(s.EmailFrom.Length > 0 ? s.EmailFrom : s.SmtpUser));
+        var from = s.EmailFrom.Trim().Length > 0 ? s.EmailFrom.Trim() : s.SmtpUser.Trim();
+        if (!from.Contains('@') || !MailboxAddress.TryParse(from, out var sender))
+            throw new InvalidOperationException("Podaj adres nadawcy (pole „Od”) w Ustawienia → Powiadomienia.");
+        msg.From.Add(sender);
         foreach (var t in to) msg.To.Add(MailboxAddress.Parse(t));
         msg.Subject = subject;
-        msg.Body = new TextPart("plain") { Text = body };
+        if (attachment == null) msg.Body = new TextPart("plain") { Text = body };
+        else
+        {
+            var builder = new BodyBuilder { TextBody = body };
+            await builder.Attachments.AddAsync(attachment);
+            msg.Body = builder.ToMessageBody();
+        }
         using var smtp = new SmtpClient { Timeout = 20000 };
         var security = s.SmtpSecurity switch { "SSL" => SecureSocketOptions.SslOnConnect, "Brak" => SecureSocketOptions.None, _ => SecureSocketOptions.StartTls };
         await smtp.ConnectAsync(s.SmtpHost, s.SmtpPort, security);

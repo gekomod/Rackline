@@ -5,7 +5,7 @@ using Rackline.Models;
 namespace Rackline.Services;
 
 /// <summary>Collects a <see cref="DeviceLive"/> snapshot over SNMP (standard MIBs + MikroTik / Cisco / Juniper extensions).</summary>
-public static class DeviceProbe
+public static partial class DeviceProbe
 {
     private const string SysGroup = "1.3.6.1.2.1.1";
     private const string IfTable = "1.3.6.1.2.1.2.2.1";
@@ -59,7 +59,11 @@ public static class DeviceProbe
         if (ent == Ent.Dell) ReadIdrac(snmp, live, previous);
         if (ent == Ent.Hp) ReadIlo(snmp, live, previous);
         if (descr.Length == 0 && live.HardwareModel != null) descr = (ent == Ent.Dell ? "Dell iDRAC · " : ent == Ent.Hp ? "HPE iLO · " : "") + live.HardwareModel;
-        if (!bmc && device.Type != DeviceType.Server) ReadPoe(snmp, live);
+        if (ent == Ent.Synology) { ReadUcdCpu(snmp, live); ReadSynology(snmp, live, ref descr); }
+        if (ent == Ent.Qnap) ReadQnap(snmp, live, ref descr);
+        if (!bmc && device.Type is DeviceType.Server or DeviceType.Storage or DeviceType.Hypervisor) ReadVolumes(snmp, live);
+        if (!bmc && IsUps(device, ent)) ReadUps(snmp, live, ent);
+        if (!bmc && device.Type is DeviceType.Switch or DeviceType.Router or DeviceType.AccessPoint) ReadPoe(snmp, live);
         PickWan(device, live);
         try { ReadNeighbors(snmp, live, ent, bmc); }
         catch (SnmpException) { /* discovery is optional — keep the rest of the snapshot */ }
@@ -70,7 +74,7 @@ public static class DeviceProbe
 
     private static class Ent
     {
-        public const int Cisco = 9, Hp = 232, Dell = 674, Juniper = 2636, Ibm = 2, Supermicro = 10876, Lenovo = 19046, MikroTik = 14988;
+        public const int Cisco = 9, Hp = 232, Dell = 674, Juniper = 2636, Ibm = 2, Supermicro = 10876, Lenovo = 19046, MikroTik = 14988, Synology = 6574, Qnap = 24681;
     }
 
     // ── Server management controllers (iDRAC / iLO) ─────────────

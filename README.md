@@ -42,7 +42,7 @@
 
 ## Supported vendors
 
-Cisco (IOS, IOS-XE, NX-OS) · MikroTik RouterOS · HPE/Aruba (ArubaOS-Switch, AOS-CX) · Juniper Junos · Ubiquiti UniFi · Dell iDRAC · HPE iLO · Windows Server · Linux
+Cisco (IOS, IOS-XE, NX-OS) · MikroTik RouterOS · HPE/Aruba (ArubaOS-Switch, AOS-CX) · Juniper Junos · Ubiquiti UniFi · Dell iDRAC · HPE iLO · Windows Server · Linux · Proxmox VE · VMware ESXi · Hyper-V · Synology · QNAP · UPS (APC, UPS-MIB)
 
 ## Screenshots
 

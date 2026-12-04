@@ -92,7 +92,7 @@ public sealed class OverviewViewModel : PageViewModel
         Subtitle = $"{shell.Scope.Label} · stan na {Fmt.Now} · " + (crit == 0 ? "brak spraw krytycznych" : $"{crit} {Fmt.Pl(crit, "sprawa wymaga", "sprawy wymagają", "spraw wymaga")} uwagi");
 
         int n = devices.Count, online = devices.Count(d => d.Status != StatusKind.Down);
-        int srv = devices.Count(d => d.Type == DeviceType.Server), sw = devices.Count(d => d.Type == DeviceType.Switch), rt = devices.Count(d => d.Type == DeviceType.Router);
+        int srv = devices.Count(d => d.Type is DeviceType.Server or DeviceType.Hypervisor or DeviceType.Storage), sw = devices.Count(d => d.Type == DeviceType.Switch), rt = devices.Count(d => d.Type == DeviceType.Router);
         int warn = alerts.Count(a => a.Severity == StatusKind.Warn);
         int bkOk = backups.Count(b => b.Status != StatusKind.Down), bkFail = backups.Count - bkOk;
         Kpis = new[]
@@ -256,7 +256,13 @@ public sealed class DevicesViewModel : PageViewModel
             new TypeTab(nameof(DeviceType.Switch), "Switche", scoped.Count(d => d.Type == DeviceType.Switch)),
             new TypeTab(nameof(DeviceType.Router), "Routery", scoped.Count(d => d.Type == DeviceType.Router)),
             new TypeTab(nameof(DeviceType.AccessPoint), "Access pointy", scoped.Count(d => d.Type == DeviceType.AccessPoint)),
+            new TypeTab(nameof(DeviceType.Hypervisor), "Wirtualizacja", scoped.Count(d => d.Type == DeviceType.Hypervisor)),
+            new TypeTab(nameof(DeviceType.Storage), "NAS", scoped.Count(d => d.Type == DeviceType.Storage)),
+            new TypeTab(nameof(DeviceType.Ups), "UPS", scoped.Count(d => d.Type == DeviceType.Ups)),
+            new TypeTab(nameof(DeviceType.Service), "Usługi", scoped.Count(d => d.Type == DeviceType.Service)),
         };
+        // Types without devices are not shown (except the standard four).
+        Types = Types.Where((t, i) => i <= 4 || t.Count > 0).ToList();
         _type = Types[0];
 
         var clients = scoped.Select(d => d.Client).Distinct().Count();
@@ -651,11 +657,29 @@ public sealed class DeviceDetailViewModel : PageViewModel
     public bool IsDemo => Device.IsDemo;
     public string Breadcrumb { get; private set; } = "";
     public string Headline { get; private set; } = "";
-    public Geometry TypeIcon => Res.Geo(Device.Type switch { DeviceType.Server => "IcServer", DeviceType.Router => "IcRouter", DeviceType.AccessPoint => "IcWifi", _ => "IcNetwork" });
+    public Geometry TypeIcon => Res.Geo(DeviceDetailViewModel.IconKey(Device.Type));
     public IReadOnlyList<string> Tabs { get; private set; } = new[] { "Przegląd", "Interfejsy", "Sąsiedzi", "Zdarzenia" };
     public string Tab { get => _tab; set { if (Set(ref _tab, value)) { OnPropertyChanged(nameof(IsOverview)); OnPropertyChanged(nameof(IsInterfaces)); OnPropertyChanged(nameof(IsEvents)); OnPropertyChanged(nameof(IsNeighbors)); OnPropertyChanged(nameof(IsHardware)); OnPropertyChanged(nameof(IsClients)); OnPropertyChanged(nameof(IsUpdates));
                 if (value == "Aktualizacje" && _upd == null && !UpdBusy) _ = CheckUpdatesAsync(true); } } }
-    public bool IsHardware => Tab == "Sprzęt";
+    public bool IsHardware => Tab == HwTab;
+    /// <summary>Name of the tab with components: hardware, UPS, disks of a NAS, virtualisation.</summary>
+    public string HwTab => Device.Access == "hv" ? "Wirtualizacja" : Device.Type == DeviceType.Ups ? "UPS" : Device.Type == DeviceType.Storage ? "Dyski i RAID" : "Sprzęt";
+    public static string IconKey(DeviceType t) => t switch
+    {
+        DeviceType.Server => "IcServer", DeviceType.Router => "IcRouter", DeviceType.AccessPoint => "IcWifi", DeviceType.Ups => "IcBattery",
+        DeviceType.Storage => "IcDatabase", DeviceType.Hypervisor => "IcLayers", DeviceType.Service => "IcGlobe", _ => "IcNetwork",
+    };
+    /// <summary>Web interface of the device (iLO / iDRAC, NAS, UPS card, hypervisor, checked site).</summary>
+    public string? WebUrl => Device.IsDemo ? null
+        : Device.Access == "check" ? (Device.Check?.Kind == "http" ? Device.Check.Target : null)
+        : Device.Access == "hv" ? Device.HvKind switch { "proxmox" => $"https://{Device.Ip}:{(Device.RestPort is > 0 and not 443 ? Device.RestPort : 8006)}", "vmware" => $"https://{Device.Ip}/ui/", _ => null }
+        : Redfish.Supported(Device) || Device.Type is DeviceType.Ups or DeviceType.Storage ? $"https://{Device.Ip}"
+        : Device.Access == "rest" ? $"{(Device.RestHttps ? "https" : "http")}://{Device.Ip}" : null;
+    public bool HasWeb => WebUrl != null;
+    public bool ShowPower => Device.Type is not (DeviceType.Service or DeviceType.Ups) && Device.Access is not ("check" or "hv");
+    public string WebLabel => Device.Access == "check" ? "Otwórz stronę" : Redfish.Supported(Device) ? "Otwórz konsolę iLO / iDRAC" : Device.Access == "hv" ? "Otwórz panel hiperwizora" : "Otwórz panel WWW";
+    private RelayCommand? _web;
+    public RelayCommand OpenWebCommand => _web ??= new RelayCommand(() => { if (WebUrl is { } u) ShellViewModel.OpenUrl(u); });
     public bool IsClients => Tab == "Klienci";
 
     // ── Maintenance mode ──
@@ -979,6 +1003,10 @@ public sealed class DeviceDetailViewModel : PageViewModel
     public IReadOnlyList<Uplink> Uplinks { get; private set; } = Array.Empty<Uplink>();
     public IReadOnlyList<PortCell> Legend { get; private set; } = Array.Empty<PortCell>();
     public IReadOnlyList<InterfaceRow> Interfaces { get; private set; } = Array.Empty<InterfaceRow>();
+    /// <summary>Network ports and LLDP neighbours make sense for network gear and servers — not for UPS cards, hypervisor APIs or service checks.</summary>
+    public bool IsNetworkDevice => Device.Access is not ("check" or "hv") && Device.Type is not (DeviceType.Ups or DeviceType.Service);
+    public bool ShowInterfacesOnOverview => HasData && (Interfaces.Count > 0 || IsNetworkDevice && Device.Live == null);
+    public bool ShowSshActions => Device.Access is not ("check" or "hv" or "xiaomi") && Device.Type is not (DeviceType.Ups or DeviceType.Service);
     public IReadOnlyList<KeyValue> Info { get; private set; } = Array.Empty<KeyValue>();
     public IReadOnlyList<DeviceEvent> Events { get; private set; } = Array.Empty<DeviceEvent>();
 
@@ -1048,7 +1076,46 @@ public sealed class DeviceDetailViewModel : PageViewModel
 
         var metrics = new List<Metric>();
         BuildHardware(live);
-        if (live != null && HasHardware && live.HardwareStatus != null)
+        if (d.Access == "check")
+        {
+            var day = Hub.Metrics.AvailabilityOf(d.Host, DateTime.Now.AddHours(-24), DateTime.Now);
+            var lat = Hub.Metrics.Query(d.Host, TimeSpan.FromHours(6), 60).Where(s => s.Latency != null).ToList();
+            var maxLat = Math.Max(100, lat.Select(s => s.Latency ?? 0).DefaultIfEmpty().Max() * 1.15);
+            metrics.Add(new Metric { Label = "Stan", Sub = ServiceProbe.KindLabel(d.Check?.Kind ?? "http"), Value = d.PollError == null && live != null ? "Działa" : live == null && d.PollError == null ? "—" : "Awaria" });
+            metrics.Add(new Metric { Label = "Czas odpowiedzi", Sub = lat.Count > 1 ? $"śr. 6 h: {lat.Average(s => s.Latency!.Value):0} ms" : "ostatni test", Value = live?.ResponseMs is { } ms && d.PollError == null ? $"{ms:0} ms" : "—",
+                Spark = lat.Select(s => s.Latency!.Value / maxLat).ToArray() });
+            metrics.Add(new Metric { Label = "Dostępność", Sub = "ostatnie 24 h", Value = day.Percent is { } pct ? $"{pct:0.##}%".Replace('.', ',') : "—" });
+            metrics.Add(live?.CertExpires is { } ce
+                ? new Metric { Label = "Certyfikat", Sub = $"ważny do {ce:dd.MM.yyyy}", Value = (ce.Date - DateTime.Today).TotalDays is var left && left < 0 ? "wygasł" : $"{left:0} dni" }
+                : new Metric { Label = "Wynik", Sub = "ostatni test", Value = live?.HttpStatus is { } httpCode ? $"HTTP {httpCode}" : d.PollError != null ? "błąd" : "OK" });
+        }
+        else if (live != null && (live.BatteryPercent != null || live.OnBattery != null))
+        {
+            metrics.Add(new Metric { Label = "Zasilanie", Sub = live.OnBattery == true ? "praca z baterii!" : "z sieci", Value = live.OnBattery == true ? "Bateria" : "Sieć" });
+            metrics.Add(new Metric { Label = "Bateria", Sub = live.BatteryReplace == true ? "do wymiany" : "naładowanie", Value = live.BatteryPercent is { } bp ? $"{bp:0}%" : "—" });
+            metrics.Add(new Metric { Label = "Podtrzymanie", Sub = "szacowany czas", Value = live.RuntimeMin is { } rm ? Rackline.Infrastructure.Format.Minutes(rm) : "—" });
+            metrics.Add(new Metric { Label = "Obciążenie", Sub = live.InputVoltage is { } iv ? $"wejście {iv:0} V" : "wyjście", Value = live.LoadPercent is { } lp ? $"{lp:0}%" : "—", Spark = Spark(s => s.Cpu, 100) });
+        }
+        else if (live != null && d.Access == "hv")
+        {
+            var stores = live.Hardware.Where(h => h.Kind == "vol" && h.UsedPercent != null).ToList();
+            metrics.Add(new Metric { Label = "CPU", Sub = "hosty", Value = live.Cpu is { } c ? $"{c:0}%" : "—", Spark = Spark(s => s.Cpu, 100) });
+            metrics.Add(new Metric { Label = "Pamięć", Sub = live.MemoryText ?? "", Value = live.Memory is { } m ? $"{m:0}%" : "—", Spark = Spark(s => s.Mem, 100) });
+            metrics.Add(new Metric { Label = "Maszyny wirtualne", Sub = $"uruchomione z {live.VmTotal ?? 0}", Value = $"{live.VmRunning ?? 0}" });
+            metrics.Add(new Metric { Label = "Magazyny", Sub = stores.Count > 0 ? stores.OrderByDescending(s => s.UsedPercent).First().Name : "brak danych",
+                Value = stores.Count > 0 ? $"{stores.Max(s => s.UsedPercent):0}%" : "—" });
+        }
+        else if (live != null && HasHardware && live.HardwareStatus != null && d.Type == DeviceType.Storage)
+        {
+            var disks = live.Hardware.Where(h => h.Kind == "disk").ToList();
+            var bad = live.Hardware.Count(h => h.Status is "warn" or "critical");
+            metrics.Add(new Metric { Label = "Stan", Sub = bad > 0 ? $"{bad} {Fmt.Pl(bad, "problem", "problemy", "problemów")}" : $"{disks.Count} {Fmt.Pl(disks.Count, "dysk", "dyski", "dysków")} OK",
+                Value = live.HardwareStatus switch { "ok" => "OK", "warn" => "Ostrzeżenie", "critical" => "Krytyczny", _ => "—" } });
+            metrics.Add(new Metric { Label = "CPU", Sub = "obciążenie", Value = live.Cpu is { } c ? $"{c:0}%" : "—", Spark = Spark(s => s.Cpu, 100) });
+            metrics.Add(new Metric { Label = "Pamięć", Sub = live.MemoryText ?? "", Value = live.Memory is { } m ? $"{m:0}%" : "—", Spark = Spark(s => s.Mem, 100) });
+            metrics.Add(new Metric { Label = "Temperatura", Sub = "system", Value = live.Temperature is { } t ? $"{t:0.#} °C" : "—", Spark = Spark(s => s.Temp, 100) });
+        }
+        else if (live != null && HasHardware && live.HardwareStatus != null)
         {
             var fans = live.Hardware.Where(h => h.Kind == "fan" && h.Number > 0).ToList();
             var bad = live.Hardware.Count(h => h.Status is "warn" or "critical");
@@ -1107,9 +1174,10 @@ public sealed class DeviceDetailViewModel : PageViewModel
         LastColumn = "Błędy";
 
         var info = new List<KeyValue> { new("Adres IP", d.Ip) };
-        if (live?.SysName is { Length: > 0 } sn) info.Add(new("Nazwa SNMP", sn));
-        info.Add(new("System", Or(d.System)));
-        info.Add(new("Uptime", d.Uptime));
+        var network = d.Access is not ("check" or "hv");
+        if (network && live?.SysName is { Length: > 0 } sn) info.Add(new("Nazwa SNMP", sn));
+        if (network || d.System is { Length: > 0 }) info.Add(new("System", Or(d.System)));
+        if (network || live?.UptimeSeconds > 0) info.Add(new("Uptime", d.Uptime));
         if (live?.HardwareModel is { Length: > 0 } hwm) info.Add(new("Sprzęt", hwm + (live.ServiceTag is { Length: > 0 } st ? $" · {st}" : "")));
         if (live?.HardwareStatus is { } hs) info.Add(new("Stan sprzętu", hs switch { "ok" => "OK", "warn" => "Ostrzeżenie", _ => "Krytyczny" }));
         if (live?.PowerW is { } pw) info.Add(new("Pobór mocy", $"{pw:0} W"));
@@ -1119,14 +1187,27 @@ public sealed class DeviceDetailViewModel : PageViewModel
             "snmp" => $"SNMP {cred?.SnmpVersion ?? "v2c"}{(cred?.SnmpVersion == "v3" ? $" ({cred.V3User}, {cred.V3Auth}/{cred.V3Priv})" : "")} · {Db.Settings.PollIntervalSeconds} s",
             "ssh" => $"SSH :{d.SshPort} · {Db.Settings.PollIntervalSeconds} s",
             "xiaomi" => $"API Xiaomi (MiWiFi) · {Db.Settings.PollIntervalSeconds} s",
+            "hv" => $"API {HypervisorProbe.KindLabel(d.HvKind)} · {Db.Settings.PollIntervalSeconds} s",
+            "check" => $"{ServiceProbe.KindLabel(d.Check?.Kind ?? "http")} · {Db.Settings.PollIntervalSeconds} s",
             _ => "tylko ping",
         }));
+        if (d.Access == "check")
+        {
+            info.Add(new("Sprawdzane", ServiceProbe.Describe(d)));
+            if (live?.CheckResult is { Length: > 0 } cr) info.Add(new("Wynik", cr));
+            if (live?.CertExpires is { } ce) info.Add(new("Certyfikat", $"{live.CertSubject} · do {ce:dd.MM.yyyy}"));
+            if (d.Check?.SlowMs is > 0 and var slow) info.Add(new("Próg wolnej odp.", $"{slow} ms"));
+        }
+        if (d.WarrantyUntil is { } wu) info.Add(new("Gwarancja do", wu.ToString("dd.MM.yyyy")));
         info.Add(new("Typ", DeviceProfiles.For(d)));
         if (live?.WanName != null) info.Add(new("Interfejs WAN", live.WanName + (d.WanInterface == null ? " (auto)" : "")));
-        info.Add(new("Logowanie", d.OwnCredential is { } own ? (own.Username.Length > 0 ? own.Username : "tylko SNMP") : cred?.Name is { Length: > 0 } cn ? $"sejf: {cn}" : "brak"));
+        if (d.Access != "check") info.Add(new("Logowanie", d.OwnCredential is { } own ? (own.Username.Length > 0 ? own.Username : "tylko SNMP") : cred?.Name is { Length: > 0 } cn ? $"sejf: {cn}" : "brak"));
         info.Add(new("Ostatni odczyt", live != null ? live.Time.ToString("dd.MM HH:mm:ss") : "—"));
-        info.Add(new("Ostatnia kopia", d.LastBackup));
-        info.Add(new("Klucz SSH", d.HostKey != null ? d.HostKey[..Math.Min(20, d.HostKey.Length)] + "…" : "nie zapisano"));
+        if (ShowSshActions)
+        {
+            info.Add(new("Ostatnia kopia", d.LastBackup));
+            info.Add(new("Klucz SSH", d.HostKey != null ? d.HostKey[..Math.Min(20, d.HostKey.Length)] + "…" : "nie zapisano"));
+        }
         Info = info;
 
         Events = Db.Alerts.Where(a => a.Host == d.Host)
@@ -1140,13 +1221,16 @@ public sealed class DeviceDetailViewModel : PageViewModel
                 Db.Devices.Any(x => !x.IsDemo && (x.Host.Equals(n.Name.Split('.')[0], StringComparison.OrdinalIgnoreCase) || x.Ip == n.Ip))))
             .ToList();
 
-        EmptyTitle = d.Access switch { "rest" => "Brak danych z REST API", "snmp" => "Brak danych SNMP", "ssh" => "Brak danych przez SSH", "xiaomi" => "Brak danych z routera Xiaomi", _ => "Monitorowanie tylko pingiem" };
+        EmptyTitle = d.Access switch { "rest" => "Brak danych z REST API", "snmp" => "Brak danych SNMP", "ssh" => "Brak danych przez SSH", "xiaomi" => "Brak danych z routera Xiaomi",
+            "hv" => "Brak danych z hiperwizora", "check" => d.PollError != null ? "Usługa nie odpowiada" : "Oczekiwanie na pierwszy test", _ => "Monitorowanie tylko pingiem" };
         EmptyText = d.Access switch
         {
             "rest" => d.PollError ?? "Oczekiwanie na pierwszy odczyt… Sprawdź login i hasło (grupa z uprawnieniem „rest-api”) oraz czy na routerze działa usługa www-ssl.",
             "snmp" => d.PollError ?? "Oczekiwanie na pierwszy odczyt… Upewnij się, że na urządzeniu włączono SNMP i podano właściwe community / użytkownika v3.",
             "ssh" => d.PollError ?? "Oczekiwanie na pierwszy odczyt przez SSH… Sprawdź login i hasło (wystarczy zwykły użytkownik).",
             "xiaomi" => d.PollError ?? "Oczekiwanie na pierwszy odczyt… Podaj hasło administratora routera (to samo, co do panelu WWW).",
+            "hv" => d.PollError ?? "Oczekiwanie na pierwszy odczyt API hiperwizora…",
+            "check" => d.PollError ?? "Test zostanie wykonany za chwilę.",
             _ => "Urządzenie jest sprawdzane tylko pingiem. Zmień typ w edycji (np. „Switch + SNMP” albo „MikroTik — REST API”), aby zobaczyć metryki, porty i ruch.",
         };
     }
@@ -1155,10 +1239,12 @@ public sealed class DeviceDetailViewModel : PageViewModel
     {
         HasHardware = live != null && (live.Hardware.Count > 0 || live.HardwareLog.Count > 0);
         var tabs = new List<string> { "Przegląd" };
-        if (HasHardware) tabs.Add("Sprzęt");
+        if (HasHardware) tabs.Add(HwTab);
         if (live?.Clients.Count > 0) tabs.Add("Klienci");
         if (MikroTikUpdates.Supported(Device) && Shell.CanChange) tabs.Add("Aktualizacje");
-        tabs.AddRange(new[] { "Interfejsy", "Sąsiedzi", "Zdarzenia" });
+        if (IsNetworkDevice || live?.Interfaces.Count > 0) tabs.Add("Interfejsy");
+        if (IsNetworkDevice || live?.Neighbors.Count > 0) tabs.Add("Sąsiedzi");
+        tabs.Add("Zdarzenia");
         if (!tabs.SequenceEqual(Tabs)) Tabs = tabs;
         var clients = live?.Clients ?? new List<NetClient>();
         ClientRows = clients.OrderBy(c => c.Link != "LAN").ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
@@ -1180,7 +1266,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
         {
             HardwareTiles = Array.Empty<HwTile>(); HardwareGroups = Array.Empty<HwGroup>(); HardwareLog = Array.Empty<HwLogRow>();
             Gauges = Array.Empty<HwGauge>(); PowerSeries = Array.Empty<double>();
-            if (_tab == "Sprzęt") _tab = "Przegląd";
+            if (_tab == HwTab) _tab = "Przegląd";
             return;
         }
         var hw = live!.Hardware;
@@ -1198,7 +1284,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
             new("Model", live.HardwareModel ?? "—", live.ServiceTag is { } st ? $"Service tag / S/N: {st}" : "", K(live.HardwareStatus ?? "unknown")),
             new("Procesory", CpuText(), cpus.Count > 0 ? $"{cpus.Sum(c => c.Number ?? 0):0} rdzeni łącznie" : "", Worst(cpus)),
             new("Pamięć RAM", mem.Count > 0 ? $"{mem.Sum(m => m.Number ?? 0):0.#} GB" : "—", mem.Count > 0 ? $"{mem.Count} {Fmt.Pl(mem.Count, "moduł", "moduły", "modułów")}" : "", Worst(mem)),
-            new("Dyski", disks.Count > 0 ? $"{disks.Count} szt." : "—", disks.Count > 0 ? $"{disks.Sum(d => d.Number ?? 0) / 1024:0.##} TB łącznie" : "", Worst(disks)),
+            new("Dyski", disks.Count > 0 ? $"{disks.Count} szt." : "—", disks.Sum(d => d.Number ?? 0) is > 0 and var gib ? $"{gib / 1024:0.##} TB łącznie" : "", Worst(disks)),
             new("Zasilanie", live.PowerW is { } pw ? $"{pw:0} W" : "—", psus.Count > 0 ? $"{psus.Count} {Fmt.Pl(psus.Count, "zasilacz", "zasilacze", "zasilaczy")}" : "", Worst(psus)),
         };
 
@@ -1210,12 +1296,32 @@ public sealed class DeviceDetailViewModel : PageViewModel
             var bad = items.Count(i => i.Status is "warn" or "critical");
             var nic = kind == "nic";
             var summary = bad > 0 ? $"{bad} z {items.Count} wymaga uwagi"
-                : nic ? $"{items.Count(i => i.Number == 1)} z {items.Count} z linkiem" : $"{items.Count} · OK";
+                : nic ? $"{items.Count(i => i.Number == 1)} z {items.Count} z linkiem"
+                : kind == "vm" ? $"{items.Count(i => i.Number2 == 1)} z {items.Count} uruchomionych" : $"{items.Count} · OK";
+            if (kind == "vm")
+            {
+                groups.Add(new HwGroup(title, summary, Worst(items), items.OrderByDescending(i => i.Number2).ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase)
+                    .Select(i =>
+                    {
+                        // "4 vCPU · 8 GB RAM" in the value column, usage / IP / node in the detail column
+                        var parts = i.Detail.Split(" · ");
+                        return new HwRow(i.Name, string.Join(" · ", parts.Take(2)), string.Join(" · ", parts.Skip(2)),
+                            i.Status is "warn" or "critical" ? K(i.Status) : i.Number2 == 1 ? StatusKind.Ok : StatusKind.Muted, i.Value);
+                    }).ToList()));
+                return;
+            }
             groups.Add(new HwGroup(title, summary, Worst(items),
                 items.Select(i => new HwRow(i.Name, i.Value, i.Detail, nic && i.Status is "ok" or "unknown" ? (i.Number == 1 ? StatusKind.Ok : StatusKind.Muted) : K(i.Status),
                     nic && i.Status is "ok" or "unknown" ? (i.Number == 1 ? "Link" : i.Number == 0 ? "Brak linku" : "—")
                     : i.Status switch { "ok" => "OK", "warn" => "Ostrzeżenie", "critical" => "Krytyczny", _ => "Nieznany" })).ToList()));
         }
+        Group("battery", "Bateria");
+        Group("ups", "Wejście i wyjście");
+        Group("node", Device.Access == "hv" ? "Hosty / węzły" : "Węzły");
+        Group("vm", "Maszyny wirtualne");
+        Group("vol", Device.Access == "hv" ? "Magazyny danych" : "Wolumeny");
+        Group("raid", "Macierze RAID / pule");
+        Group("disk", "Dyski");
         Group("temp", "Temperatury");
         Group("fan", "Wentylatory");
         Group("psu", "Zasilacze");
@@ -1223,10 +1329,11 @@ public sealed class DeviceDetailViewModel : PageViewModel
         Group("nic", "Karty sieciowe");
         Group("cpu", "Procesory");
         Group("mem", "Pamięć");
-        Group("disk", "Dyski");
         Group("clients", "Klienci sieci");
+        Group("fw", "Firmware i oprogramowanie");
         HardwareGroups = groups;
-        HardwareTiles = HardwareTiles.Where(t => t.Value != "—").ToList();
+        HardwareTiles = Device.Type is DeviceType.Ups or DeviceType.Hypervisor ? HardwareTiles.Take(1).Where(t => t.Value != "—").ToList()
+            : HardwareTiles.Where(t => t.Value != "—").ToList();
 
         HardwareLog = live.HardwareLog.Take(150).Select(e => new HwLogRow(
             e.Time is { } t ? t.ToString(t.Year == DateTime.Now.Year ? "dd.MM HH:mm" : "dd.MM.yyyy HH:mm") : "—", e.Message, K(e.Severity), e.Source)).ToList();
@@ -1240,6 +1347,41 @@ public sealed class DeviceDetailViewModel : PageViewModel
         var hw = live.Hardware;
         var gauges = new List<HwGauge>();
         static StatusKind Level(double frac, double warn, double crit) => frac >= crit ? StatusKind.Down : frac >= warn ? StatusKind.Warn : StatusKind.Ok;
+
+        if (live.BatteryPercent != null || live.OnBattery != null)
+        {
+            if (live.BatteryPercent is { } bp)
+                gauges.Add(new HwGauge("Bateria", $"{bp:0} %", live.BatteryReplace == true ? "bateria do wymiany" : live.OnBattery == true ? "rozładowywanie" : "naładowanie", bp / 100, -1,
+                    bp < 30 ? StatusKind.Down : bp < 60 ? StatusKind.Warn : StatusKind.Ok));
+            if (live.RuntimeMin is { } rm)
+                gauges.Add(new HwGauge("Czas podtrzymania", Rackline.Infrastructure.Format.Minutes(rm), "przy obecnym obciążeniu", Math.Min(1, rm / 60), -1,
+                    rm < 5 ? StatusKind.Down : rm < 10 ? StatusKind.Warn : StatusKind.Ok));
+            if (live.LoadPercent is { } lp)
+                gauges.Add(new HwGauge("Obciążenie", $"{lp:0} %", hw.FirstOrDefault(h => h.Kind == "ups" && h.Name == "Napięcie wyjściowe")?.Value is { } ov ? "wyjście " + ov : "wyjście", lp / 100, -1, Level(lp / 100, 0.75, 0.9)));
+            if (live.InputVoltage is { } iv && iv > 0)
+            {
+                var high = iv > 160;
+                double lo = high ? 180 : 90, hi = high ? 260 : 140, nom = high ? 230 : 120;
+                var off = Math.Abs(iv - nom) / nom;
+                gauges.Add(new HwGauge("Napięcie sieci", $"{iv:0} V", live.OnBattery == true ? "brak zasilania sieciowego" : $"nominalnie {nom:0} V", Math.Clamp((iv - lo) / (hi - lo), 0, 1), (nom - lo) / (hi - lo),
+                    live.OnBattery == true || off > 0.1 ? StatusKind.Down : off > 0.06 ? StatusKind.Warn : StatusKind.Ok));
+            }
+            else if (live.OnBattery == true)
+                gauges.Add(new HwGauge("Napięcie sieci", "brak", "UPS pracuje z baterii", 0, -1, StatusKind.Down));
+            Gauges = gauges;
+            PowerSeries = Array.Empty<double>(); PowerChartStats = ""; PowerChartScale = "";
+            return;
+        }
+        if (Device.Access == "hv")
+        {
+            if (live.Cpu is { } c) gauges.Add(new HwGauge("CPU hostów", $"{c:0} %", hw.Count(h => h.Kind == "node") is var n and > 1 ? $"{n} hosty / węzły" : "obciążenie", c / 100, -1, Level(c / 100, 0.8, 0.95)));
+            if (live.Memory is { } m) gauges.Add(new HwGauge("Pamięć", $"{m:0} %", live.MemoryText ?? "", m / 100, -1, Level(m / 100, 0.85, 0.95)));
+            foreach (var st in hw.Where(h => h.Kind == "vol" && h.UsedPercent != null).OrderByDescending(h => h.UsedPercent).Take(2))
+                gauges.Add(new HwGauge(st.Name, $"{st.UsedPercent:0} %", st.Value, st.UsedPercent!.Value / 100, -1, Level(st.UsedPercent!.Value / 100, 0.85, 0.95)));
+            Gauges = gauges;
+            PowerSeries = Array.Empty<double>(); PowerChartStats = ""; PowerChartScale = "";
+            return;
+        }
 
         // Power draw against the supplies' capacity (marker = controller's average)
         if (live.PowerW is { } w and > 0)

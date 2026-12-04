@@ -32,6 +32,52 @@
 
             <Border Style="{StaticResource Card}" Padding="22" Margin="0,18,0,0">
                 <StackPanel>
+                    <Grid>
+                        <StackPanel Margin="0,0,180,0">
+                            <TextBlock Text="Wysyłka automatyczna" Style="{StaticResource CardTitle}"/>
+                            <TextBlock Text="{Binding SmtpInfo}" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        </StackPanel>
+                        <Button Style="{StaticResource BtnSecondary}" Content="Dodaj wysyłkę" HorizontalAlignment="Right" VerticalAlignment="Top" Command="{Binding AddScheduleCommand}"/>
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding Schedules}" Margin="0,12,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="0,10">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock FontWeight="SemiBold"><Run Text="{Binding ClientText, Mode=OneWay}"/><Run Text="  →  " Foreground="{DynamicResource Muted}"/><Run Text="{Binding Schedule.Recipients, Mode=OneWay}" FontWeight="Normal"/></TextBlock>
+                                            <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"><Run Text="{Binding When, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Next, Mode=OneWay}"/></TextBlock>
+                                            <TextBlock Text="{Binding Last}" FontSize="12" TextWrapping="Wrap">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Failed}" Value="True"><Setter Property="Foreground" Value="{DynamicResource RedText}"/></DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Style="{StaticResource BtnLink}" Content="Wyślij teraz" Margin="0,0,14,0"
+                                                    Command="{Binding DataContext.SendNowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                            <Button Style="{StaticResource BtnLink}" Content="Edytuj" Margin="0,0,14,0"
+                                                    Command="{Binding DataContext.EditScheduleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                            <Button Style="{StaticResource BtnLink}" Content="Usuń" Foreground="{DynamicResource RedText}"
+                                                    Command="{Binding DataContext.DeleteScheduleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Text="Brak zaplanowanych wysyłek." Style="{StaticResource Hint}" Margin="0,4,0,0" Visibility="{Binding HasSchedules, Converter={StaticResource BoolVis}, ConverterParameter=invert}"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Padding="22" Margin="0,18,0,0">
+                <StackPanel>
                     <TextBlock Text="Zawartość raportu" Style="{StaticResource CardTitle}"/>
                     <TextBlock TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource Text3}" LineHeight="20">
                         • Podsumowanie: średnia dostępność, liczba urządzeń, awarie i ostrzeżenia, kopie udane / nieudane<LineBreak/>

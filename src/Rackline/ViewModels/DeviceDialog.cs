@@ -63,6 +63,16 @@ public sealed class DeviceDialogViewModel : ObservableObject
         ThCpu = F(existing?.Thresholds?.Cpu); ThMem = F(existing?.Thresholds?.Memory); ThDisk = F(existing?.Thresholds?.Disk);
         ThTemp = F(existing?.Thresholds?.Temperature); ThWan = F(existing?.Thresholds?.WanMbps);
         HasStoredCommunity = own?.CommunityEnc != null;
+        var chk = src?.Check;
+        if (chk?.Kind == "http" && existing != null) _address = chk.Target;
+        CheckPort = chk?.Port is > 0 ? chk.Port.ToString() : "";
+        CheckName = chk?.Kind == "dns" ? chk.Target : "";
+        CheckExpect = chk?.Expect ?? "";
+        CheckStatus = chk?.Status ?? "200-399";
+        CheckSlow = (chk?.SlowMs ?? 3000).ToString();
+        CheckTimeout = ((chk?.TimeoutMs ?? 10000) / 1000).ToString();
+        CheckIgnoreCert = chk?.IgnoreCertErrors ?? false;
+        Warranty = existing?.WarrantyUntil?.ToString("dd.MM.yyyy") ?? "";
 
         DetectCommand = new RelayCommand(async () => await DetectAsync(), () => !Detecting && Address.Trim().Length > 0);
         SaveCommand = new RelayCommand(async () => await SaveAsync(), () => !Detecting);
@@ -90,14 +100,42 @@ public sealed class DeviceDialogViewModel : ObservableObject
     public string Profile
     {
         get => _profile;
-        set { if (Set(ref _profile, value)) { OnPropertyChanged(nameof(ProfileHint)); OnPropertyChanged(nameof(LoginLabel)); OnPropertyChanged(nameof(ShowSnmp)); OnPropertyChanged(nameof(ShowRest)); } }
+        set
+        {
+            if (!Set(ref _profile, value)) return;
+            foreach (var p in new[] { nameof(ProfileHint), nameof(LoginLabel), nameof(ShowSnmp), nameof(ShowRest), nameof(IsCheck), nameof(IsHttp), nameof(IsTcp), nameof(IsDns),
+                         nameof(IsHv), nameof(ShowLogin), nameof(ShowDetect), nameof(AddressLabel), nameof(AddressTag), nameof(RestPortLabel) })
+                OnPropertyChanged(p);
+            if (DeviceProfiles.HvKind(value) == "proxmox" && RestPort == "443") RestPort = "8006";
+            else if (DeviceProfiles.HvKind(value) is "vmware" && RestPort == "8006") RestPort = "443";
+        }
     }
+    // Service checks
+    public bool IsCheck => DeviceProfiles.Get(Profile).Access == "check";
+    public bool IsHttp => DeviceProfiles.CheckKind(Profile) == "http";
+    public bool IsTcp => DeviceProfiles.CheckKind(Profile) == "tcp";
+    public bool IsDns => DeviceProfiles.CheckKind(Profile) == "dns";
+    public bool IsHv => DeviceProfiles.Get(Profile).Access == "hv";
+    public bool ShowLogin => !IsCheck;
+    public bool ShowDetect => !IsCheck && !IsHv;
+    public string AddressLabel => IsHttp ? "Adres strony (URL)" : IsDns ? "Serwer DNS (adres IP)" : "Adres IP lub nazwa DNS";
+    public string AddressTag => IsHttp ? "np. https://firma.pl/logowanie" : IsDns ? "np. 192.168.1.10 albo 1.1.1.1" : "np. 192.168.88.1";
+    public string RestPortLabel => IsHv ? "Port API" : "Port REST";
+    public string CheckPort { get; set; }
+    public string CheckName { get; set; }
+    public string CheckExpect { get; set; }
+    public string CheckStatus { get; set; }
+    public string CheckSlow { get; set; }
+    public string CheckTimeout { get; set; }
+    public bool CheckIgnoreCert { get; set; }
+    public string Warranty { get; set; }
     public string ProfileHint => DeviceProfiles.Get(Profile).Hint;
     public string LoginLabel => DeviceProfiles.Get(Profile).Access switch
     {
         "rest" => "Login i hasło (wymagane dla REST API)",
         "ssh" => "Login i hasło SSH (wymagane — z nich odczytywane są dane)",
         "xiaomi" => "Hasło administratora routera (login: admin — jak do panelu WWW)",
+        "hv" => DeviceProfiles.HvKind(Profile) == "hyperv" ? "Konto administratora hosta Hyper-V (DOMENA\\użytkownik) i hasło" : "Login i hasło API hiperwizora (wystarczy tylko do odczytu)",
         _ => "Login i hasło (SSH: konsola i kopie konfiguracji)",
     };
     public bool ShowSnmp => DeviceProfiles.Get(Profile).Access is "snmp" or "auto";
@@ -234,11 +272,32 @@ public sealed class DeviceDialogViewModel : ObservableObject
     {
         Error = null;
         var host = Address.Trim();
-        if (host.Length == 0 || host.Contains(' ')) { Error = "Podaj adres IP lub nazwę DNS."; return; }
+        string? url = null;
+        if (IsHttp)
+        {
+            if (!host.Contains("://")) host = "https://" + host;
+            if (!Uri.TryCreate(host, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) { Error = "Podaj pełny adres strony, np. https://firma.pl"; return; }
+            url = u.ToString();
+            host = u.Host;
+        }
+        if (host.Length == 0 || host.Contains(' ')) { Error = IsDns ? "Podaj adres serwera DNS." : "Podaj adres IP lub nazwę DNS."; return; }
+        int checkPort = 0, slowMs = 0, timeoutS = 10;
+        if (IsTcp && (!int.TryParse(CheckPort.Trim(), out checkPort) || checkPort is < 1 or > 65535)) { Error = "Podaj port TCP do sprawdzenia (1–65535)."; return; }
+        if (IsDns && CheckName.Trim().Length == 0) { Error = "Podaj nazwę, o którą ma pytać test DNS (np. firma.pl)."; return; }
+        if (IsCheck && (!int.TryParse(CheckSlow.Trim().Length == 0 ? "0" : CheckSlow.Trim(), out slowMs) || slowMs < 0)) { Error = "Próg wolnej odpowiedzi: liczba milisekund (0 = wyłączony)."; return; }
+        if (IsCheck && (!int.TryParse(CheckTimeout.Trim(), out timeoutS) || timeoutS is < 1 or > 60)) { Error = "Limit czasu: 1–60 sekund."; return; }
+        DateTime? warranty = null;
+        if (Warranty.Trim().Length > 0)
+        {
+            if (!DateTime.TryParseExact(Warranty.Trim(), new[] { "dd.MM.yyyy", "d.M.yyyy", "yyyy-MM-dd" }, System.Globalization.CultureInfo.GetCultureInfo("pl-PL"), System.Globalization.DateTimeStyles.None, out var w))
+            { Error = "Gwarancja: data w formacie dd.mm.rrrr."; ShowAdvanced = true; return; }
+            warranty = w;
+        }
         if ((Profile == DeviceProfiles.Auto || Profile == DeviceProfiles.MikroTikRest) && (_caps == null || _caps.Ip != host)) await DetectAsync(applyProfile: false);
+        if (IsHv && Login().Item1.Length == 0 && DeviceProfiles.HvKind(Profile) != "hyperv") { Error = "Podaj login i hasło (albo token API) hiperwizora."; return; }
         var profile = DeviceProfiles.Get(Profile == DeviceProfiles.Auto ? (_caps?.Suggest().Label ?? DeviceProfiles.PingOnly) : Profile);
 
-        var name = Name.Trim().Length > 0 ? Name.Trim() : _caps?.Identity ?? _caps?.SysName?.Split('.')[0] ?? host;
+        var name = Name.Trim().Length > 0 ? Name.Trim() : IsCheck ? (IsDns ? $"DNS {CheckName.Trim()}" : IsTcp ? $"{host}:{checkPort}" : host) : _caps?.Identity ?? _caps?.SysName?.Split('.')[0] ?? host;
         if (_db.Devices.Any(d => d != _existing && d.Host.Equals(name, StringComparison.OrdinalIgnoreCase))) { Error = "Urządzenie o tej nazwie już istnieje."; return; }
         if (!int.TryParse(SshPort, out var sshPort) || sshPort is < 1 or > 65535) { Error = "Nieprawidłowy port SSH."; return; }
         if (!int.TryParse(SnmpPort, out var snmpPort) || snmpPort is < 1 or > 65535) { Error = "Nieprawidłowy port SNMP."; return; }
@@ -299,6 +358,15 @@ public sealed class DeviceDialogViewModel : ObservableObject
         d.Location = Location.Trim();
         d.BackupCommand = BackupCommand.Trim().Length == 0 ? null : BackupCommand.Trim();
         d.Model = Model.Trim();
+        d.WarrantyUntil = warranty;
+        d.HvKind = DeviceProfiles.HvKind(profile.Label);
+        d.Check = profile.Access != "check" ? null : new ServiceCheck
+        {
+            Kind = DeviceProfiles.CheckKind(profile.Label) ?? "http",
+            Target = IsHttp ? url! : IsDns ? CheckName.Trim() : "",
+            Port = checkPort, Expect = CheckExpect.Trim(), Status = CheckStatus.Trim().Length > 0 ? CheckStatus.Trim() : "200-399",
+            SlowMs = slowMs, TimeoutMs = timeoutS * 1000, IgnoreCertErrors = CheckIgnoreCert, DnsServer = "",
+        };
 
         // Credentials: own login/password on the device, or a shared vault entry.
         if (Vault != NoVault)

@@ -21,6 +21,85 @@ public sealed class ReportsViewModel : PageViewModel
         _client = shell.ClientFilter ?? All;
         GenerateCommand = new RelayCommand(async () => await Generate(), () => !Busy);
         OpenLastCommand = new RelayCommand(() => { if (_last != null) Process.Start(new ProcessStartInfo(_last) { UseShellExecute = true }); }, () => _last != null);
+        AddScheduleCommand = new RelayCommand(() => EditSchedule(null), () => Shell.IsAdmin);
+        EditScheduleCommand = new RelayCommand(p => { if (p is ScheduleRow r) EditSchedule(r.Schedule); }, _ => Shell.IsAdmin);
+        DeleteScheduleCommand = new RelayCommand(p =>
+        {
+            if (p is not ScheduleRow r) return;
+            Shell.Confirm("Usunąć wysyłkę?", $"Raport dla „{r.ClientText}” nie będzie już wysyłany do {r.Schedule.Recipients}.", "Usuń", true, () =>
+            {
+                Db.ReportSchedules.Remove(r.Schedule);
+                Shell.Save();
+                BuildSchedules();
+            });
+        }, _ => Shell.IsAdmin);
+        SendNowCommand = new RelayCommand(async p =>
+        {
+            if (p is not ScheduleRow r || Busy) return;
+            Busy = true;
+            Shell.ShowToast($"Wysyłanie raportu do {r.Schedule.Recipients}…");
+            var error = await Hub.Scheduler.SendReportAsync(r.Schedule);
+            Busy = false;
+            BuildSchedules();
+            Shell.ShowToast(error == null ? $"Wysłano raport do {r.Schedule.Recipients}" : "Wysyłka nieudana: " + error, error != null);
+        }, _ => !Busy && Shell.IsAdmin);
+        BuildSchedules();
+    }
+
+    // ── Scheduled e-mail reports ──
+    public IReadOnlyList<ScheduleRow> Schedules { get; private set; } = Array.Empty<ScheduleRow>();
+    public bool HasSchedules => Schedules.Count > 0;
+    public string SmtpInfo => Db.Settings.Notify.SmtpHost.Length > 0
+        ? $"Wysyłka przez serwer SMTP {Db.Settings.Notify.SmtpHost} (Ustawienia → Powiadomienia) o 7:00 w wybranym dniu."
+        : "Najpierw skonfiguruj serwer SMTP w Ustawienia → Powiadomienia — z niego wysyłane są raporty.";
+    public RelayCommand AddScheduleCommand { get; }
+    public RelayCommand EditScheduleCommand { get; }
+    public RelayCommand DeleteScheduleCommand { get; }
+    public RelayCommand SendNowCommand { get; }
+
+    private void BuildSchedules()
+    {
+        Schedules = Db.ReportSchedules.Where(r => r.Client.Length == 0 ? Shell.AllowedClients == null && Shell.ClientFilter == null : Shell.InScope(r.Client))
+            .Select(r => new ScheduleRow(r)).ToList();
+        OnPropertyChanged(nameof(Schedules));
+        OnPropertyChanged(nameof(HasSchedules));
+        OnPropertyChanged(nameof(SmtpInfo));
+    }
+
+    private static readonly string[] PeriodOptions = { "Co miesiąc — poprzedni miesiąc", "Co tydzień (poniedziałek) — poprzednie 7 dni" };
+
+    private void EditSchedule(ReportSchedule? existing)
+    {
+        var fields = new List<FormField>
+        {
+            new() { Key = "client", Label = "Klient", Options = Clients, Value = existing == null ? Client : existing.Client.Length > 0 ? existing.Client : All },
+            new() { Key = "period", Label = "Okres i częstotliwość", Options = PeriodOptions, Value = existing?.Period == "weekly" ? PeriodOptions[1] : PeriodOptions[0] },
+            new() { Key = "day", Label = "Dzień miesiąca wysyłki (1–28, dla raportu miesięcznego)", Value = (existing?.Day ?? 1).ToString() },
+            new() { Key = "to", Label = "Adresaci (po przecinku)", Placeholder = "np. it@klient.pl, kierownik@klient.pl", Value = existing?.Recipients ?? "" },
+            new() { Key = "on", Label = "Wysyłka", Options = new[] { "Włączona", "Wstrzymana" }, Value = existing?.Enabled == false ? "Wstrzymana" : "Włączona" },
+        };
+        Shell.ShowDialog(new FormDialogViewModel(Shell, existing == null ? "Automatyczna wysyłka raportu" : "Edytuj wysyłkę raportu",
+            "Raport PDF (SLA, incydenty, WAN, kopie) trafi e-mailem do klienta lub do Ciebie — bez pamiętania o tym co miesiąc.", existing == null ? "Dodaj" : "Zapisz", fields, v =>
+            {
+                var to = v["to"].Split(',', ';', ' ').Where(x => x.Length > 0).ToList();
+                if (to.Count == 0 || to.Any(x => !System.Net.Mail.MailAddress.TryCreate(x, out _))) return "Podaj poprawne adresy e-mail, oddzielone przecinkami.";
+                if (!int.TryParse(v["day"], out var day) || day is < 1 or > 28) return "Dzień miesiąca: 1–28.";
+                var r = existing ?? new ReportSchedule();
+                r.Client = v["client"] == All ? "" : v["client"];
+                r.Period = v["period"] == PeriodOptions[1] ? "weekly" : "monthly";
+                r.Day = day;
+                r.Recipients = string.Join(", ", to);
+                r.Enabled = v["on"] == "Włączona";
+                if (existing == null)
+                {
+                    // Start with the next period: do not send the report for the period that already passed.
+                    r.LastSent = DateTime.Now;
+                    Db.ReportSchedules.Add(r);
+                }
+                Shell.Save();
+                BuildSchedules();
+                return null;
+            }));
     }
 
     public override string Title => "Raporty";
@@ -73,4 +152,24 @@ public sealed class ReportsViewModel : PageViewModel
         }
         finally { Busy = false; }
     }
+}
+
+public sealed record ScheduleRow(ReportSchedule Schedule)
+{
+    public string ClientText => Schedule.Client.Length > 0 ? Schedule.Client : "Wszyscy klienci";
+    public string When => Schedule.Period == "weekly" ? "co tydzień, poniedziałek 7:00 — poprzednie 7 dni" : $"co miesiąc, {Schedule.Day}. dnia o 7:00 — poprzedni miesiąc";
+    public string Next
+    {
+        get
+        {
+            if (!Schedule.Enabled) return "wstrzymana";
+            var now = DateTime.Now;
+            var (_, _, due) = Rackline.Services.Scheduler.LatestPeriod(Schedule, now);
+            var next = Schedule.LastSent == null || Schedule.LastSent < due ? due : Schedule.Period == "weekly" ? due.AddDays(7) : due.AddMonths(1);
+            if (next < now) next = now;
+            return "następna: " + next.ToString("dd.MM.yyyy HH:mm");
+        }
+    }
+    public string Last => Schedule.LastError is { } e ? "Błąd: " + e : Schedule.LastSent is { } t ? $"ostatnio: {t:dd.MM.yyyy HH:mm}" : "";
+    public bool Failed => Schedule.LastError != null;
 }

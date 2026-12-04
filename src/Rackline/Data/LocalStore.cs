@@ -61,6 +61,8 @@ public sealed class LocalStore
         new("discovered", db => db.Discovered, typeof(DiscoveredDevice), o => ((DiscoveredDevice)o).Ip),
         new("backuplog", db => db.BackupLog, typeof(BackupLogEntry), o => ((BackupLogEntry)o).Host),
         new("templates", db => db.Templates, typeof(ScriptTemplate), o => ((ScriptTemplate)o).Name),
+        new("deadlines", db => db.Deadlines, typeof(Deadline), o => ((Deadline)o).Id),
+        new("reportschedules", db => db.ReportSchedules, typeof(ReportSchedule), o => ((ReportSchedule)o).Id),
     };
 
     private static void CreateSchema(SqliteConnection c)

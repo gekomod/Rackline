@@ -33,6 +33,16 @@ namespace RacklineSetup
             }
         }
 
+        /// <summary>Rackline starts at sign-in (HKLM Run value written by this installer).</summary>
+        public static bool AutostartEnabled
+        {
+            get
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(RunKey))
+                    return k?.GetValue("Rackline") != null;
+            }
+        }
+
         public static string ExistingVersion
         {
             get

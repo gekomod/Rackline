@@ -113,6 +113,19 @@ public static class DeviceProfiles
     public const string SshServer = "Serwer — SSH (bez SNMP)";
     public const string Xiaomi = "Router Xiaomi / Redmi (MiWiFi)";
     public const string PingOnly = "Inne — tylko ping";
+    public const string UpsSnmp = "UPS — SNMP";
+    public const string NasSnmp = "NAS Synology / QNAP — SNMP";
+    public const string Proxmox = "Proxmox VE — API";
+    public const string Vmware = "VMware ESXi / vCenter — API";
+    public const string HyperV = "Hyper-V — WMI";
+    public const string CheckHttp = "Usługa — strona WWW (HTTP/HTTPS)";
+    public const string CheckTcp = "Usługa — port TCP";
+    public const string CheckDns = "Usługa — DNS";
+
+    /// <summary>Hypervisor API of a profile ("proxmox" | "vmware" | "hyperv"), null for other profiles.</summary>
+    public static string? HvKind(string label) => label switch { Proxmox => "proxmox", Vmware => "vmware", HyperV => "hyperv", _ => null };
+    /// <summary>Service check kind of a profile ("http" | "tcp" | "dns"), null for other profiles.</summary>
+    public static string? CheckKind(string label) => label switch { CheckHttp => "http", CheckTcp => "tcp", CheckDns => "dns", _ => null };
 
     public static readonly IReadOnlyList<DeviceProfile> All = new[]
     {
@@ -129,6 +142,14 @@ public static class DeviceProfiles
         new DeviceProfile(SshServer, DeviceType.Server, "ssh", true, "Bez SNMP: CPU, pamięć, dyski, sieć, uptime i temperatura odczytywane przez SSH (Linux, BSD, Windows z OpenSSH). Wystarczy zwykły użytkownik."),
         new DeviceProfile(Windows, DeviceType.Server, "snmp", false, "Dostępność pingiem; metryki, jeśli włączona usługa SNMP."),
         new DeviceProfile(ServerSnmp, DeviceType.Server, "snmp", false, "Serwer, NAS lub inne urządzenie z SNMP."),
+        new DeviceProfile(NasSnmp, DeviceType.Storage, "snmp", false, "Synology DSM / QNAP QTS przez SNMP: stan systemu, dyski (SMART), RAID, wolumeny z zajętością, temperatura, wersja DSM. Włącz SNMP w Panelu sterowania → Terminal i SNMP."),
+        new DeviceProfile(UpsSnmp, DeviceType.Ups, "snmp", false, "UPS z kartą sieciową (APC NMC, Eaton, CyberPower, Riello…) — standard UPS-MIB lub APC PowerNet: bateria, czas podtrzymania, obciążenie, napięcia, praca z baterii."),
+        new DeviceProfile(Proxmox, DeviceType.Hypervisor, "hv", true, "Proxmox VE (port 8006): węzły, maszyny wirtualne i kontenery, magazyny danych. Login np. root@pam lub monitor@pve (rola PVEAuditor) albo token API: użytkownik@realm!token + sekret w polu hasła."),
+        new DeviceProfile(Vmware, DeviceType.Hypervisor, "hv", true, "ESXi lub vCenter przez API vSphere (HTTPS /sdk): hosty, maszyny wirtualne, datastore. Wystarczy konto tylko do odczytu."),
+        new DeviceProfile(HyperV, DeviceType.Hypervisor, "hv", true, "Host Hyper-V przez WMI (DCOM/RPC): maszyny wirtualne, CPU, pamięć, dyski. Konto administratora hosta (DOMENA\\użytkownik); zapora musi przepuszczać WMI."),
+        new DeviceProfile(CheckHttp, DeviceType.Service, "check", false, "Sprawdza stronę lub API: kod odpowiedzi, czas, opcjonalnie tekst na stronie oraz ważność certyfikatu HTTPS (trafia do Terminów)."),
+        new DeviceProfile(CheckTcp, DeviceType.Service, "check", false, "Sprawdza, czy port odpowiada (np. 25 SMTP, 3389 RDP, 1433 SQL). Na portach TLS (443, 465, 993, 995…) odczytuje też certyfikat."),
+        new DeviceProfile(CheckDns, DeviceType.Service, "check", false, "Odpytuje serwer DNS (adres powyżej) o nazwę i sprawdza odpowiedź — np. czy firma.pl wskazuje właściwy adres."),
         new DeviceProfile(PingOnly, DeviceType.Server, "ping", false, "Tylko dostępność (ping)."),
     };
 
@@ -141,6 +162,10 @@ public static class DeviceProfiles
         if (d.Access == "rest") return MikroTikRest;
         if (d.Access == "ssh") return SshServer;
         if (d.Access == "xiaomi") return Xiaomi;
+        if (d.Access == "hv") return d.HvKind switch { "vmware" => Vmware, "hyperv" => HyperV, _ => Proxmox };
+        if (d.Access == "check") return d.Check?.Kind switch { "tcp" => CheckTcp, "dns" => CheckDns, _ => CheckHttp };
+        if (d.Type == DeviceType.Ups) return UpsSnmp;
+        if (d.Type == DeviceType.Storage) return NasSnmp;
         var mikrotik = Vendors.Detect(d) == "MikroTik";
         return (d.Type, d.Access) switch
         {

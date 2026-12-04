@@ -7,7 +7,7 @@ namespace Rackline.Models;
 public enum StatusKind { Ok, Warn, Down, Info, Muted }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
-public enum DeviceType { Server, Switch, Router, AccessPoint }
+public enum DeviceType { Server, Switch, Router, AccessPoint, Ups, Storage, Hypervisor, Service }
 
 public sealed class Client
 {
@@ -77,6 +77,12 @@ public sealed class Device : ObservableObject
     /// <summary>Overrides the vendor default command used for configuration backups.</summary>
     public string? BackupCommand { get; set; }
     public string? SysDescr { get; set; }
+    /// <summary>Service check settings (Access "check": HTTP / TCP / DNS / ping).</summary>
+    public ServiceCheck? Check { get; set; }
+    /// <summary>Warranty / support contract end (Terminy).</summary>
+    public DateTime? WarrantyUntil { get; set; }
+    /// <summary>Hypervisor API: "proxmox" | "vmware" | "hyperv" (Access "hv").</summary>
+    public string? HvKind { get; set; }
 
     /// <summary>Latest data collected over SNMP.</summary>
     public DeviceLive? Live { get => _live; set => Set(ref _live, value); }
@@ -89,6 +95,55 @@ public sealed class Device : ObservableObject
         StatusKind.Down => "Offline",
         _ => "Nieznany"
     };
+}
+
+/// <summary>What a service check (Access "check") tests.</summary>
+public sealed class ServiceCheck
+{
+    public string Kind { get; set; } = "http";        // http | tcp | dns | ping
+    /// <summary>http: full URL; tcp: unused (device Ip + Port); dns: name to resolve.</summary>
+    public string Target { get; set; } = "";
+    public int Port { get; set; }
+    /// <summary>http: text that must appear in the response; dns: expected address (empty = any answer).</summary>
+    public string Expect { get; set; } = "";
+    /// <summary>http: accepted status codes, e.g. "200-399" or "200,301".</summary>
+    public string Status { get; set; } = "200-399";
+    public int TimeoutMs { get; set; } = 10000;
+    /// <summary>Slower answers raise a warning (0 = off).</summary>
+    public int SlowMs { get; set; } = 3000;
+    /// <summary>http: do not fail on certificate errors (the expiry is still reported).</summary>
+    public bool IgnoreCertErrors { get; set; }
+    /// <summary>dns: server to ask (empty = system resolver).</summary>
+    public string DnsServer { get; set; } = "";
+}
+
+/// <summary>Something that expires: warranty, licence, domain, certificate, contract (Inwentarz → Terminy).</summary>
+public sealed class Deadline
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Kind { get; set; } = "Licencja";    // Gwarancja | Licencja | Domena | Certyfikat | Umowa | Inne
+    public string Name { get; set; } = "";
+    public string Client { get; set; } = "";
+    public DateTime? Expires { get; set; }
+    public string Note { get; set; } = "";
+    /// <summary>Domain: the expiry date is read from RDAP once a day.</summary>
+    public bool AutoRdap { get; set; }
+    public DateTime? CheckedAt { get; set; }
+    public string? CheckError { get; set; }
+}
+
+/// <summary>PDF report e-mailed automatically (Raporty → Wysyłka automatyczna).</summary>
+public sealed class ReportSchedule
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Client { get; set; } = "";
+    /// <summary>"monthly" (previous calendar month, on the given day) | "weekly" (previous 7 days, on Monday).</summary>
+    public string Period { get; set; } = "monthly";
+    public int Day { get; set; } = 1;
+    public string Recipients { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+    public DateTime? LastSent { get; set; }
+    public string? LastError { get; set; }
 }
 
 public sealed class DeviceDetail
@@ -330,6 +385,14 @@ public sealed class AppSettings
     /// <summary>Raise an alert for syslog messages up to this severity (2 = crit).</summary>
     public int SyslogAlertLevel { get; set; } = 2;
     public AlertThresholds Thresholds { get; set; } = AlertThresholds.Defaults();
+    // Application updates (GitHub Releases)
+    public bool UpdateCheck { get; set; } = true;
+    public DateTime? UpdateCheckedAt { get; set; }
+    public string? UpdateSkipVersion { get; set; }
+    // Deadlines: warning / critical alert this many days before expiry
+    public int DeadlineWarnDays { get; set; } = 30;
+    public int DeadlineCriticalDays { get; set; } = 7;
+    public DateTime? DeadlinesCheckedAt { get; set; }
 }
 
 /// <summary>Alert thresholds. null = inherit (device → client → global); 0 = disabled.</summary>
@@ -486,11 +549,30 @@ public sealed class DeviceLive
     public List<NetClient> Clients { get; set; } = new();
     public DateTime? InventoryTime { get; set; }
     public DateTime? LogTime { get; set; }
+    /// <summary>Service check: response time, result text, HTTP status and the server certificate.</summary>
+    public double? ResponseMs { get; set; }
+    public string? CheckResult { get; set; }
+    public int? HttpStatus { get; set; }
+    public DateTime? CertExpires { get; set; }
+    public string? CertSubject { get; set; }
+    public string? CertIssuer { get; set; }
+    /// <summary>UPS: battery charge, runtime left, output load, on battery, battery needs replacing.</summary>
+    public double? BatteryPercent { get; set; }
+    public double? RuntimeMin { get; set; }
+    public double? LoadPercent { get; set; }
+    public bool? OnBattery { get; set; }
+    public bool? BatteryReplace { get; set; }
+    public double? InputVoltage { get; set; }
+    /// <summary>Firmware inventory (Redfish): read every 6 h.</summary>
+    public DateTime? FirmwareTime { get; set; }
+    /// <summary>Hypervisor: running / all virtual machines.</summary>
+    public int? VmRunning { get; set; }
+    public int? VmTotal { get; set; }
 }
 
 public sealed class HwComponent
 {
-    public string Kind { get; set; } = "";       // temp | fan | psu | cpu | mem | disk | nic | volt
+    public string Kind { get; set; } = "";       // temp | fan | psu | cpu | mem | disk | nic | volt | raid | vol | fw | vm | battery | ups
     public string Name { get; set; } = "";
     public string Value { get; set; } = "";
     public string Detail { get; set; } = "";
@@ -588,5 +670,7 @@ public sealed class AppDatabase
     public List<DiscoveredDevice> Discovered { get; set; } = new();
     public List<BackupLogEntry> BackupLog { get; set; } = new();
     public List<ScriptTemplate> Templates { get; set; } = new();
+    public List<Deadline> Deadlines { get; set; } = new();
+    public List<ReportSchedule> ReportSchedules { get; set; } = new();
     public AppSettings Settings { get; set; } = new();
 }

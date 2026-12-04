@@ -141,15 +141,19 @@
                 <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="18,14">
                     <StackPanel>
                         <Grid>
-                            <ListBox Style="{StaticResource Segmented}" Background="{DynamicResource Divider}" ItemsSource="{Binding Types}" SelectedItem="{Binding Type}">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <!-- 3.9: up to nine type tabs — scroll sideways in narrow windows instead of running under the search box -->
+                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,12,0">
+                            <ListBox Style="{StaticResource Segmented}" Background="{DynamicResource Divider}" ItemsSource="{Binding Types}" SelectedItem="{Binding Type}" HorizontalAlignment="Left">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
                                         <TextBlock><Run Text="{Binding Label, Mode=OneWay}"/> <Run Text="{Binding Count, Mode=OneWay}" Foreground="{DynamicResource Subtle}"/></TextBlock>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Grid Width="260">
+                            </ScrollViewer>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Grid Width="210">
                                     <TextBox Style="{StaticResource InputSmall}" Padding="30,0,10,0" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Tag="     Szukaj…"/>
                                     <c:Icon Data="{StaticResource IcSearch}" Size="15" Foreground="{DynamicResource Subtle}" HorizontalAlignment="Left" Margin="12,0,0,0" IsHitTestVisible="False"/>
                                 </Grid>
@@ -242,6 +246,10 @@
                                         <DataTrigger Binding="{Binding Type}" Value="Switch"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcNetwork}"/></DataTrigger>
                                         <DataTrigger Binding="{Binding Type}" Value="Router"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcRouter}"/></DataTrigger>
                                         <DataTrigger Binding="{Binding Type}" Value="AccessPoint"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcWifi}"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding Type}" Value="Ups"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcBattery}"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding Type}" Value="Storage"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcDatabase}"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding Type}" Value="Hypervisor"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcLayers}"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding Type}" Value="Service"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcGlobe}"/></DataTrigger>
                                         <DataTrigger Binding="{Binding LastBackupFailed}" Value="True"><Setter TargetName="Bk" Property="Foreground" Value="{DynamicResource RedText}"/></DataTrigger>
                                     </DataTemplate.Triggers>
                                 </DataTemplate>

@@ -25,6 +25,7 @@
             <DataTemplate DataType="{x:Type vm:ReportsViewModel}"><v:ReportsPage/></DataTemplate>
             <DataTemplate DataType="{x:Type vm:FinderViewModel}"><v:FinderPage/></DataTemplate>
             <DataTemplate DataType="{x:Type vm:AuditViewModel}"><v:AuditPage/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:InventoryViewModel}"><v:InventoryPage/></DataTemplate>
             <DataTemplate DataType="{x:Type vm:BackupsViewModel}"><v:BackupsPage/></DataTemplate>
             <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><v:SettingsPage/></DataTemplate>
             <DataTemplate DataType="{x:Type vm:ConfirmDialogViewModel}"><v:ConfirmDialog/></DataTemplate>

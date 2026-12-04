@@ -20,6 +20,7 @@ public sealed class ServiceHub : IDisposable
         Discovery = new Discovery(store, ui);
         Notifier = new Notifier(store, ui);
         Receiver = new EventReceiver(store, Metrics, ui);
+        Scheduler = new Scheduler(store, Metrics, ui);
         _fullBackupTimer = new System.Windows.Threading.DispatcherTimer(TimeSpan.FromMinutes(20), System.Windows.Threading.DispatcherPriority.Background, async (_, _) => await FullBackupIfDueAsync(), ui);
         _fullBackupTimer.Start();
         Alerts.Changed += (alert, device, detail, resolved) =>
@@ -31,6 +32,9 @@ public sealed class ServiceHub : IDisposable
             }
             catch (Microsoft.Data.Sqlite.SqliteException) { }
         };
+        // 3.9: hardware alerts used to be titled differently from their key and were never matched (re-raised, not resolved).
+        foreach (var a in store.Db.Alerts.Where(a => !a.IsResolved && a.Message is "Krytyczny stan sprzętu" or "Ostrzeżenie sprzętowe"))
+            a.Message = a.Message == "Krytyczny stan sprzętu" ? "Stan sprzętu: krytyczny" : "Stan sprzętu: ostrzeżenie";
         Current = this;
     }
 
@@ -70,6 +74,8 @@ public sealed class ServiceHub : IDisposable
         finally { _fullBackupRunning = false; }
     }
     public EventReceiver Receiver { get; }
+    /// <summary>Deadlines (Inwentarz → Terminy) and scheduled e-mail reports.</summary>
+    public Scheduler Scheduler { get; }
 
     public LocalStore Store { get; }
     /// <summary>Metric history, availability and the event timeline (history.db).</summary>
@@ -181,6 +187,7 @@ public sealed class PollingService : IDisposable
             {
                 if (settings.PollingEnabled) await PollAsync(null);
                 await _backups.RunScheduledAsync();
+                if (ServiceHub.Current?.Scheduler is { } scheduler) await scheduler.TickAsync();
                 // Automatic discovery runs in the background (a scan can take a minute).
                 if (ServiceHub.Current?.Discovery is { IsDue: true, IsRunning: false } discovery)
                     _ = Task.Run(() => discovery.RunAsync(_cts.Token));
@@ -254,6 +261,25 @@ public sealed class PollingService : IDisposable
                 }
                 catch (Exception ex) { error = "SSH: " + SshConnector.Describe(ex); }
         }
+        else if (d.Access == "check")
+        {
+            try { result = await ServiceProbe.RunAsync(d, _cts.Token); }
+            catch (ServiceCheckException ex) { error = ex.Message; }
+            catch (Exception ex) when (ex is not OperationCanceledException || !_cts.IsCancellationRequested) { error = ex.Message; }
+        }
+        else if (d.Access == "hv")
+        {
+            try
+            {
+                result = await HypervisorProbe.CollectAsync(d, cred, tp => _ui.Invoke(() => { d.CertThumbprint = tp; }), timeout);
+                // Hypervisor hosts with SNMP too: keep the network interfaces from SNMP when it answers
+                if (d.SnmpEnabled && (cred?.CommunityEnc != null || cred?.SnmpVersion == "v3"))
+                    try { var snmp = await Task.Run(() => DeviceProbe.Collect(d, cred, d.Live, timeout)); result.Live.Interfaces = snmp.Live.Interfaces; result.Live.Neighbors = snmp.Live.Neighbors; }
+                    catch (Exception) { /* optional */ }
+            }
+            catch (RestException ex) { error = ex.Message; }
+            catch (Exception ex) { error = HypervisorProbe.KindLabel(d.HvKind) + ": " + ex.Message; }
+        }
         else if (d.SnmpEnabled)
         {
             try { result = await Task.Run(() => DeviceProbe.Collect(d, cred, d.Live, timeout)); }
@@ -278,7 +304,7 @@ public sealed class PollingService : IDisposable
                 if (error != null) error = null;   // SNMP failed, but the controller answers over Redfish
             }
         }
-        if (result == null)
+        if (result == null && d.Access != "check")
         {
             try
             {
@@ -291,7 +317,7 @@ public sealed class PollingService : IDisposable
         if (result != null)
         {
             var l = result.Live;
-            _metrics.Add(d.Host, new MetricSample(new DateTimeOffset(l.Time).ToUnixTimeSeconds(), l.Cpu, l.Memory, l.Temperature, l.PoeUsedW, l.WanInBps, l.WanOutBps, true, l.PowerW));
+            _metrics.Add(d.Host, new MetricSample(new DateTimeOffset(l.Time).ToUnixTimeSeconds(), l.Cpu, l.Memory, l.Temperature, l.PoeUsedW, l.WanInBps, l.WanOutBps, true, l.PowerW, l.ResponseMs));
             try
             {
                 string Port(int ifIndex) => l.Interfaces.FirstOrDefault(i => i.Index == ifIndex)?.Name ?? (ifIndex > 0 ? "ifIndex " + ifIndex : "");
@@ -339,9 +365,42 @@ public sealed class PollingService : IDisposable
             if (string.IsNullOrWhiteSpace(d.System)) d.System = ShortSystem(result.SysDescr);
             if (string.IsNullOrWhiteSpace(d.Model) && result.Live.HardwareModel is { Length: > 0 } hm) d.Model = hm;
         }
-        var monitored = d.Access is "rest" or "ssh" or "xiaomi" || d.SnmpEnabled;
-        var method = d.Access switch { "rest" => "REST API", "ssh" => "SSH", "xiaomi" => "API Xiaomi", _ => "SNMP" };
+        var monitored = d.Access is "rest" or "ssh" or "xiaomi" or "hv" || (d.SnmpEnabled && d.Access != "check");
+        var method = d.Access switch { "rest" => "REST API", "ssh" => "SSH", "xiaomi" => "API Xiaomi", "hv" => "API " + HypervisorProbe.KindLabel(d.HvKind), _ => "SNMP" };
         d.PollError = result == null && monitored ? error : null;
+
+        // Service checks: down / slow
+        if (d.Access == "check")
+        {
+            var what = ServiceProbe.Describe(d);
+            if (result != null) Alerts.Resolve(db, d, "Usługa niedostępna", $"Usługa działa ({result.Live.CheckResult})");
+            else if (fails >= 2) Alerts.Raise(db, d, StatusKind.Down, "Usługa niedostępna", $"Usługa niedostępna: {what}", error ?? "Brak odpowiedzi");
+            var slow = d.Check?.SlowMs ?? 0;
+            if (result?.Live.ResponseMs is { } ms && slow > 0 && ms >= slow)
+                Alerts.Raise(db, d, StatusKind.Warn, "Wolna odpowiedź usługi", $"Wolna odpowiedź usługi ({ms:0} ms)", $"{what}: {ms:0} ms — próg {slow} ms");
+            else if (result?.Live.ResponseMs is { } ms2 && (slow <= 0 || ms2 < slow * 0.8))
+                Alerts.Resolve(db, d, "Wolna odpowiedź usługi", $"Czas odpowiedzi {ms2:0} ms");
+            d.PollError = result == null ? error : null;
+            d.Status = result != null ? (result.Live.ResponseMs is { } r && slow > 0 && r >= slow ? StatusKind.Warn : StatusKind.Ok) : fails >= 2 ? StatusKind.Down : d.Status;
+            return;
+        }
+
+        // UPS: on battery, low battery, battery to replace, overload
+        if (result?.Live is { BatteryPercent: not null } or { OnBattery: not null } && result.Live is var ups)
+        {
+            if (ups.OnBattery == true)
+                Alerts.Raise(db, d, StatusKind.Down, "Zasilanie z baterii UPS", "Zasilanie z baterii UPS — brak prądu w sieci",
+                    $"Bateria {ups.BatteryPercent:0}%{(ups.RuntimeMin is { } rm ? $", podtrzymanie ok. {Rackline.Infrastructure.Format.Minutes(rm)}" : "")}");
+            else if (ups.OnBattery == false) Alerts.Resolve(db, d, "Zasilanie z baterii UPS", "Zasilanie sieciowe przywrócone");
+            if (ups.BatteryPercent is < 30 || ups.RuntimeMin is < 5 || ups.Hardware.Any(h => h.Kind == "battery" && h.Name == "Naładowanie" && h.Status == "critical"))
+                Alerts.Raise(db, d, StatusKind.Down, "Niski poziom baterii UPS", $"Niski poziom baterii UPS ({ups.BatteryPercent:0}%)",
+                    ups.RuntimeMin is { } rm2 ? $"Pozostało ok. {Rackline.Infrastructure.Format.Minutes(rm2)} pracy" : "Bateria rozładowana");
+            else if (ups.BatteryPercent is >= 40) Alerts.Resolve(db, d, "Niski poziom baterii UPS", $"Bateria {ups.BatteryPercent:0}%");
+            if (ups.BatteryReplace == true) Alerts.Raise(db, d, StatusKind.Warn, "Bateria UPS do wymiany", "Bateria UPS do wymiany", "UPS zgłasza potrzebę wymiany baterii");
+            else if (ups.BatteryReplace == false) Alerts.Resolve(db, d, "Bateria UPS do wymiany", "Bateria sprawna");
+            if (ups.LoadPercent is >= 90) Alerts.Raise(db, d, StatusKind.Warn, "Przeciążenie UPS", $"Przeciążenie UPS ({ups.LoadPercent:0}%)", $"Obciążenie wyjścia {ups.LoadPercent:0}% — przy zaniku zasilania czas podtrzymania będzie krótki");
+            else if (ups.LoadPercent is < 85) Alerts.Resolve(db, d, "Przeciążenie UPS", $"Obciążenie {ups.LoadPercent:0}%");
+        }
 
         // Reachability
         if (reachable)
@@ -373,7 +432,7 @@ public sealed class PollingService : IDisposable
         Threshold(live?.WanInBps / 1e6, th.WanMbps, Math.Max(1, (th.WanMbps ?? 0) * 0.1), "Wysoki ruch WAN", v => $"Wysoki ruch WAN ({v:0} Mb/s)", v => $"Ruch WAN {v:0} Mb/s");
         if (live != null)
         {
-            var disks = live.Hardware.Where(h => h.Kind == "disk" && h.UsedPercent != null).ToList();
+            var disks = live.Hardware.Where(h => h.Kind is "disk" or "vol" && h.UsedPercent != null).ToList();
             var full = th.Disk is > 0 ? disks.Where(h => h.UsedPercent >= th.Disk).ToList() : new List<HwComponent>();
             if (full.Count > 0)
             {
@@ -385,10 +444,12 @@ public sealed class PollingService : IDisposable
                 Alerts.Resolve(db, d, "Mało miejsca na dysku", "Zajętość dysków poniżej progu");
         }
 
-        // Server hardware health (iDRAC / iLO)
-        if (live?.HardwareStatus is "warn" or "critical")
+        // Server hardware health (iDRAC / iLO, NAS, hypervisors) — UPS has its own alerts above
+        if (live?.BatteryPercent != null || live?.OnBattery != null) { }
+        else if (live?.HardwareStatus is "warn" or "critical")
             Alerts.Raise(db, d, live.HardwareStatus == "critical" ? StatusKind.Down : StatusKind.Warn, "Stan sprzętu",
-                live.HardwareStatus == "critical" ? "Krytyczny stan sprzętu" : "Ostrzeżenie sprzętowe",
+                d.Access == "hv" ? (live.HardwareStatus == "critical" ? "Stan sprzętu: problem krytyczny w wirtualizacji" : "Stan sprzętu: ostrzeżenie wirtualizacji")
+                : live.HardwareStatus == "critical" ? "Stan sprzętu: krytyczny" : "Stan sprzętu: ostrzeżenie",
                 live.Hardware.Where(h => h.Status is "warn" or "critical").Select(h => $"{h.Name}: {h.Value}").ToList() is { Count: > 0 } bad
                     ? "Wymaga uwagi: " + string.Join(", ", bad.Take(5)) + (bad.Count > 5 ? $" i {bad.Count - 5} więcej" : "")
                     : "Kontroler zarządzania (iDRAC / iLO) zgłasza problem — sprawdź dziennik sprzętu.");
@@ -409,7 +470,7 @@ public sealed class PollingService : IDisposable
         var errors = live?.Interfaces.Any(i => i.IsPhysical && i.ErrorsDelta > 0) == true;
         d.Status = !reachable
             ? (fails >= 2 ? StatusKind.Down : d.Status)
-            : (result == null && monitored) || over || errors ? StatusKind.Warn : StatusKind.Ok;
+            : (result == null && monitored) || over || errors || live?.HardwareStatus is "warn" or "critical" ? StatusKind.Warn : StatusKind.Ok;
     }
 
     public static string FormatUptime(long seconds)

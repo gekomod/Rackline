@@ -13,7 +13,7 @@ Aplikacja zawiera również biblioteki na licencji MIT (treść licencji poniże
 
   * SSH.NET — Copyright © Renci 2010-2026
   * #SNMP (SharpSnmpLib) — Copyright (c) 2008-2024 Malcolm Crowe, Lex Li, and other contributors
-  * .NET 8 / Windows Presentation Foundation / System.Security.Cryptography.ProtectedData
+  * .NET 8 / Windows Presentation Foundation / System.Security.Cryptography.ProtectedData / System.Management
     — Copyright (c) .NET Foundation and Contributors
 
 -----------------------------------------------------------

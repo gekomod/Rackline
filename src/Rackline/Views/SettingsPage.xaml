@@ -187,6 +187,22 @@
                     </StackPanel>
                 </StackPanel>
             </Border>
+            <Border Style="{StaticResource Card}" Padding="20" Margin="0,18,0,0">
+                <StackPanel>
+                    <Grid>
+                        <StackPanel Margin="0,0,70,0">
+                            <TextBlock Text="Aktualizacje" Style="{StaticResource CardTitle}"/>
+                            <TextBlock Text="Sprawdzaj nowe wersje Rackline (GitHub) przy starcie i co 6 godzin. Instalacja zawsze po Twoim kliknięciu; instalator jest weryfikowany sumą SHA-256."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        </StackPanel>
+                        <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding UpdateCheck}" HorizontalAlignment="Right" VerticalAlignment="Top"/>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                        <Button Style="{StaticResource BtnBase}" Content="Sprawdź teraz" Command="{Binding CheckUpdateCommand}"/>
+                        <TextBlock Text="{Binding UpdateStatus}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" MaxWidth="520"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
             <TextBlock Text="{Binding Version}" Style="{StaticResource Hint}" Margin="4,16,0,0"/>
         </StackPanel>
         </ScrollViewer>

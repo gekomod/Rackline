@@ -211,6 +211,15 @@ public static class Format
         _ => bps.ToString("0", Pl) + " b/s",
     };
 
+    /// <summary>Duration in minutes: "45 min", "2 h 05 min", "3 d 4 h".</summary>
+    public static string Minutes(double min) => min switch
+    {
+        < 1 => "< 1 min",
+        < 60 => $"{min:0} min",
+        < 1440 => $"{(int)(min / 60)} h {(int)(min % 60):00} min",
+        _ => $"{(int)(min / 1440)} d {(int)(min % 1440 / 60)} h",
+    };
+
     public static string Speed(long mbps) => mbps switch
     {
         <= 0 => "—",

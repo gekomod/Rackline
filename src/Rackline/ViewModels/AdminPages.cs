@@ -273,6 +273,23 @@ public sealed partial class SettingsViewModel : PageViewModel
     public string ConfigsPath => Store.ConfigsDirectory;
     public string SessionsPath => Store.SessionsDirectory;
     public string Version => $"Rackline {Rackline.Infrastructure.AppInfo.Version} · .NET {Environment.Version}";
+
+    // ── Application updates ──
+    private string? _updateStatus;
+    private RelayCommand? _checkUpdate;
+    public bool UpdateCheck { get => Db.Settings.UpdateCheck; set { Db.Settings.UpdateCheck = value; Store.Save(); OnPropertyChanged(); } }
+    public string UpdateStatus
+    {
+        get => _updateStatus ?? (Db.Settings.UpdateCheckedAt is { } t ? $"Ostatnie sprawdzenie: {t:dd.MM.yyyy HH:mm}" : "Jeszcze nie sprawdzano.")
+            + (Services.Updater.InstalledWithSetup ? "" : " · instalacja z pakietu MSI: aktualizacja przez msiexec, Rackline trzeba potem uruchomić ponownie.");
+        private set { _updateStatus = value; OnPropertyChanged(); }
+    }
+    public RelayCommand CheckUpdateCommand => _checkUpdate ??= new RelayCommand(async () =>
+    {
+        UpdateStatus = "Sprawdzanie…";
+        var result = await Shell.CheckUpdateAsync(manual: true);
+        UpdateStatus = result + (Shell.Update != null ? " Kliknij „Zaktualizuj teraz” na pasku u góry." : "");
+    }, () => Shell.IsAdmin);
     public string Account => $"{Shell.User.Name} · {Shell.User.Email}";
 
     public RelayCommand InviteCommand { get; }

@@ -24,7 +24,7 @@ namespace RacklineSetup
                 Shutdown(0);
                 return;
             }
-            MainWindow = new SetupWindow(uninstall);
+            MainWindow = new SetupWindow(uninstall, args.Contains("/update"));
             MainWindow.Show();
         }
     }

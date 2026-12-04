@@ -74,9 +74,13 @@ namespace RacklineSetup
         private void Raise([CallerMemberName] string name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         private static SolidColorBrush B(string hex) { var b = (SolidColorBrush)new BrushConverter().ConvertFromString(hex); b.Freeze(); return b; }
 
-        public SetupWindow(bool uninstall)
+        private readonly bool _update;
+
+        /// <param name="update">Silent upgrade started by Rackline ("/update"): no wizard, the current shortcuts and autostart are kept, Rackline starts again afterwards.</param>
+        public SetupWindow(bool uninstall, bool update = false)
         {
             _uninstall = uninstall;
+            _update = update && !uninstall && Engine.ExistingInstallFolder != null;
             InitializeComponent();
             Title = WindowTitle;
             DataContext = this;
@@ -106,6 +110,22 @@ namespace RacklineSetup
                     new ComponentItem { Key = "desktop", Name = "Skrót na pulpicie", Desc = "Dla wszystkich użytkowników", Size = "" },
                     new ComponentItem { Key = "autostart", Name = "Uruchamiaj przy logowaniu do Windows", Desc = "Monitoring i zaplanowane kopie działają tylko, gdy aplikacja jest uruchomiona", Size = "", IsChecked = false },
                 };
+                if (_update)
+                {
+                    Components.First(c => c.Key == "start").IsChecked = File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "Rackline.lnk"));
+                    Components.First(c => c.Key == "desktop").IsChecked = File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "Rackline.lnk"));
+                    Components.First(c => c.Key == "autostart").IsChecked = Engine.AutostartEnabled;
+                    Loaded += async (_, __) =>
+                    {
+                        Show(Array.IndexOf(_panels, PInstall));
+                        await RunInstall();
+                        if (!_failed)
+                        {
+                            Engine.LaunchUnelevated(Path.Combine(Folder, "Rackline.exe"));
+                            Close();
+                        }
+                    };
+                }
             }
             Show(0);
         }
@@ -327,7 +347,7 @@ namespace RacklineSetup
                 Desktop = Components.First(c => c.Key == "desktop").IsChecked,
                 Autostart = Components.First(c => c.Key == "autostart").IsChecked,
             };
-            if (NeedsAccount)
+            if (NeedsAccount && !_update)
             {
                 o.AdminName = AdminName.Text.Trim();
                 o.AdminEmail = AdminEmail.Text.Trim();
