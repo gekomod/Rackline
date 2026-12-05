@@ -36,6 +36,7 @@
 - **Real-time monitoring** — SNMP v2c/v3, ICMP, WMI and SSH; CPU, memory, temperature, port traffic and PoE every 60 s.
 - **Tabbed SSH / Telnet console** — per-vendor command snippets, broadcast to many sessions, session recording.
 - **Automatic config backups** — daily running-config backups, change detection, line-by-line diff, one-click restore.
+- **Port configuration** — state, description, VLANs (access/trunk), PoE and speed for MikroTik, Allied Telesis and Cisco, with a change summary before applying.
 - **Network topology** — discovered from LLDP/CDP at layer 2 and 3.
 - **Alerts and on-call** — thresholds, maintenance windows, Teams / e-mail / SMS.
 - **Multi-client** — separate client environments, roles, credential vault, Microsoft Entra ID sign-in.

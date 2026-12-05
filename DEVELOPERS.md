@@ -203,6 +203,29 @@ interfejs WAN bez linku, nieudana kopia, wykryta zmiana konfiguracji.
   `%APPDATA%\Rackline-LicenseGen\signing-key.pem` — **zrób jego kopię**, nigdy nie dodawaj do repo (`*.pem`, `*.lic` są w `.gitignore`).
   Utrata klucza = nowa para kluczy, nowy klucz publiczny w `Licensing.cs` i ponowne wydanie wszystkich licencji.
 
+## Konfiguracja portów (3.11)
+
+Zakładka **Interfejsy** urządzenia → ikona ustawień w wierszu portu (tylko konta z uprawnieniem
+„Aktualizacje, zasilanie, porty i szablony”). Formularz: stan portu, opis, VLAN bez tagu (PVID), VLAN-y z tagiem,
+dla Cisco tryb access/trunk i native VLAN, PoE i prędkość — tylko to, co dane urządzenie obsługuje.
+Przed zastosowaniem okno **Podsumowanie zmian** pokazuje każdą zmianę linia po linii.
+
+| Urządzenie | Odczyt | Zapis | Trwały zapis |
+|---|---|---|---|
+| **MikroTik** RouterOS 7 | REST (lub SSH `print terse`) | REST `set/add` na `/interface/bridge/port` i `/interface/bridge/vlan` (lub SSH) | konfiguracja RouterOS jest zapisywana od razu |
+| **Allied Telesis** (AlliedWare Plus, np. AT-GS948MX) | SNMP (Q-BRIDGE-MIB, IF-MIB) | SNMP SET + odczyt kontrolny | SSH: `write` (rezerwowo `copy running-config startup-config`) |
+| **Cisco** Catalyst (IOS/IOS-XE) i Small Business | SSH (`show interfaces … switchport`, `show vlan brief`, `show power inline`) | SSH, tryb konfiguracji; błąd przerywa i wysyła `end` | `write memory` / `copy running-config startup-config` |
+
+- **Dane logowania**: zapis SNMP v2c wymaga pola **Community z zapisem** (osobno od community do odczytu); Cisco z hasłem
+  trybu uprzywilejowanego — pole **Hasło enable (Cisco)**. Oba w formularzu urządzenia i w sejfie poświadczeń.
+- **Port zarządzania** (WAN albo port, na którym switch widzi MAC tego komputera): wyłączenie go lub zmiana VLAN-ów wymaga
+  zaznaczenia „Rozumiem, że mogę stracić połączenie z urządzeniem”.
+- VLAN-y spoza listy urządzenia są odrzucane. MikroTik: wspólny wpis `/interface/bridge/vlan` dla kilku portów jest rozdzielany,
+  zmieniane są tylko VLAN-y danego portu (informacja w podsumowaniu).
+- Każda zmiana trafia do dziennika zdarzeń (`action`) z nazwą użytkownika Rackline; po zastosowaniu urządzenie jest odpytywane ponownie.
+- Kod: `Services/Ports/` (`PortDrivers.For` wybiera sterownik), formularz `ViewModels/PortEditor.cs`, testy `tests/Rackline.Tests`.
+  Dawna nazwa uprawnienia „Aktualizacje, zasilanie i szablony MikroTik” jest automatycznie zmieniana na nową.
+
 ## Budowanie
 
 Wymagany tylko **.NET 8 SDK** (WiX i biblioteki pobierają się z NuGet):

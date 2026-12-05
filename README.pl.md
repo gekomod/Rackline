@@ -36,6 +36,7 @@
 - **Monitoring w czasie rzeczywistym** — SNMP v2c/v3, ICMP, WMI i SSH; CPU, pamięć, temperatura, ruch na portach i PoE co 60 s.
 - **Konsola SSH / Telnet w kartach** — fragmenty poleceń per producent, wysyłanie do wielu sesji, nagrywanie sesji.
 - **Automatyczne kopie konfiguracji** — codzienny backup, wykrywanie zmian, porównanie wersji, przywracanie jednym kliknięciem.
+- **Konfiguracja portów** — stan, opis, VLAN-y (access/trunk), PoE i prędkość dla MikroTik, Allied Telesis i Cisco, z podsumowaniem zmian przed zastosowaniem.
 - **Topologia sieci** — wykrywana z LLDP/CDP w warstwie 2 i 3.
 - **Alerty i dyżury** — progi, okna serwisowe, Teams / e-mail / SMS.
 - **Wielu klientów** — osobne środowiska, role, sejf poświadczeń, logowanie przez Microsoft Entra ID.
