@@ -123,6 +123,17 @@
                 </Grid>
                 <TextBlock Text="{Binding PasswordHint}" Style="{StaticResource Hint}" Margin="2,4,0,0" HorizontalAlignment="Right"
                            Visibility="{Binding PasswordHint, Converter={StaticResource NullVis}}"/>
+                <Grid Margin="0,10,0,0" Visibility="{Binding ShowSnmp, Converter={StaticResource BoolVis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Hasło enable (Cisco)" Style="{StaticResource FieldLabel}" VerticalAlignment="Center"/>
+                    <PasswordBox Grid.Column="2" Style="{StaticResource PasswordInput}" Height="40" Padding="12,0" PasswordChanged="Enable_Changed"/>
+                </Grid>
+                <TextBlock Text="{Binding EnableHint}" Style="{StaticResource Hint}" Margin="2,4,0,0" HorizontalAlignment="Right"
+                           Visibility="{Binding ShowSnmp, Converter={StaticResource BoolVis}}"/>
                 </StackPanel>
 
                 <!-- SNMP -->
@@ -147,6 +158,11 @@
                         </StackPanel>
                     </Grid>
                     <TextBlock Text="{Binding CommunityHint}" Style="{StaticResource Hint}" Margin="124,4,0,0" Visibility="{Binding IsV2, Converter={StaticResource BoolVis}}"/>
+                    <StackPanel Margin="124,10,0,0" Visibility="{Binding IsV2, Converter={StaticResource BoolVis}}">
+                        <TextBlock Text="Community z zapisem" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                        <PasswordBox Style="{StaticResource PasswordInput}" Height="40" Padding="12,0" PasswordChanged="WriteCommunity_Changed"/>
+                        <TextBlock Text="{Binding WriteCommunityHint}" Style="{StaticResource Hint}" Margin="2,4,0,0"/>
+                    </StackPanel>
                     <Grid Margin="0,10,0,0" Visibility="{Binding IsV3, Converter={StaticResource BoolVis}}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="110"/>

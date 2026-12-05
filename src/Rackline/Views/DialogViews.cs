@@ -57,6 +57,16 @@ public partial class DeviceDialog : UserControl
         if (DataContext is ViewModels.DeviceDialogViewModel vm) vm.Community = ((PasswordBox)sender).Password;
     }
 
+    private void WriteCommunity_Changed(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is ViewModels.DeviceDialogViewModel vm) vm.WriteCommunity = ((PasswordBox)sender).Password;
+    }
+
+    private void Enable_Changed(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is ViewModels.DeviceDialogViewModel vm) vm.EnablePassword = ((PasswordBox)sender).Password;
+    }
+
     private void Auth_Changed(object sender, RoutedEventArgs e)
     {
         if (DataContext is ViewModels.DeviceDialogViewModel vm) vm.AuthPassword = ((PasswordBox)sender).Password;

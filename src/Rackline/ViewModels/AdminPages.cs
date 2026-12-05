@@ -383,8 +383,10 @@ public sealed partial class SettingsViewModel : PageViewModel
                 new FormField { Key = "pass", Label = "SSH · hasło", IsSecret = true, Placeholder = isNew ? "" : keep },
                 new FormField { Key = "key", Label = "SSH · klucz prywatny (ścieżka, opcjonalnie)", Placeholder = @"np. C:\Users\…\.ssh\id_ed25519", Value = c.PrivateKeyPath ?? "" },
                 new FormField { Key = "phrase", Label = "SSH · hasło klucza (opcjonalnie)", IsSecret = true, Placeholder = isNew ? "" : keep },
+                new FormField { Key = "enable", Label = "SSH · hasło enable (Cisco, opcjonalnie)", IsSecret = true, Placeholder = isNew || c.EnableEnc == null ? "puste = login od razu z pełnymi uprawnieniami" : keep },
                 new FormField { Key = "ver", Label = "SNMP · wersja", Options = First(new[] { "v2c", "v3" }, c.SnmpVersion) },
                 new FormField { Key = "community", Label = "SNMP v2c · community", IsSecret = true, Placeholder = isNew ? "puste = public" : keep },
+                new FormField { Key = "wcommunity", Label = "SNMP v2c · community z zapisem (zmiana portów, opcjonalnie)", IsSecret = true, Placeholder = isNew || c.WriteCommunityEnc == null ? "potrzebne do zmiany portów na Allied Telesis" : keep },
                 new FormField { Key = "v3user", Label = "SNMP v3 · użytkownik", Value = c.V3User ?? "" },
                 new FormField { Key = "v3auth", Label = "SNMP v3 · uwierzytelnianie", Options = First(new[] { "SHA", "SHA256", "MD5", "none" }, c.V3Auth) },
                 new FormField { Key = "v3authpass", Label = "SNMP v3 · hasło uwierzytelniania", IsSecret = true, Placeholder = isNew ? "" : keep },
@@ -406,6 +408,8 @@ public sealed partial class SettingsViewModel : PageViewModel
                 if (v["phrase"].Length > 0) c.PassphraseEnc = Secrets.Protect(v["phrase"]);
                 c.SnmpVersion = v["ver"];
                 if (v["community"].Length > 0) c.CommunityEnc = Secrets.Protect(v["community"]);
+                if (v["wcommunity"].Length > 0) c.WriteCommunityEnc = Secrets.Protect(v["wcommunity"]);
+                if (v["enable"].Length > 0) c.EnableEnc = Secrets.Protect(v["enable"]);
                 c.V3User = v["v3user"].Length > 0 ? v["v3user"] : null;
                 c.V3Auth = v["v3auth"];
                 if (v["v3authpass"].Length > 0) c.V3AuthEnc = Secrets.Protect(v["v3authpass"]);

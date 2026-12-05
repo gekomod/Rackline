@@ -63,6 +63,8 @@ public sealed class DeviceDialogViewModel : ObservableObject
         ThCpu = F(existing?.Thresholds?.Cpu); ThMem = F(existing?.Thresholds?.Memory); ThDisk = F(existing?.Thresholds?.Disk);
         ThTemp = F(existing?.Thresholds?.Temperature); ThWan = F(existing?.Thresholds?.WanMbps);
         HasStoredCommunity = own?.CommunityEnc != null;
+        HasStoredWriteCommunity = own?.WriteCommunityEnc != null;
+        HasStoredEnable = own?.EnableEnc != null;
         var chk = src?.Check;
         if (chk?.Kind == "http" && existing != null) _address = chk.Target;
         CheckPort = chk?.Port is > 0 ? chk.Port.ToString() : "";
@@ -144,6 +146,14 @@ public sealed class DeviceDialogViewModel : ObservableObject
     public string Username { get => _username; set => Set(ref _username, value); }
     public string Password { get => _password; set => _password = value; }
     public string Community { get => _community; set => _community = value; }
+    /// <summary>SNMP v2c write community (port changes on Allied Telesis); empty = keep the stored one.</summary>
+    public string WriteCommunity { get; set; } = "";
+    /// <summary>Cisco enable password; empty = keep the stored one.</summary>
+    public string EnablePassword { get; set; } = "";
+    public string WriteCommunityHint => HasStoredWriteCommunity ? "zapisane — pozostaw puste, aby nie zmieniać" : "opcjonalnie — do zmiany portów (Allied Telesis)";
+    public string EnableHint => HasStoredEnable ? "zapisane — pozostaw puste, aby nie zmieniać" : "opcjonalnie — Cisco, gdy login nie daje od razu pełnych uprawnień";
+    public bool HasStoredWriteCommunity { get; }
+    public bool HasStoredEnable { get; }
 
     // SNMP v2c / v3 entered directly on the device.
     public IReadOnlyList<string> SnmpVersions { get; } = new[] { "v2c", "v3" };
@@ -393,7 +403,9 @@ public sealed class DeviceDialogViewModel : ObservableObject
             {
                 own.SnmpVersion = "v2c";
                 if (Community.Length > 0) own.CommunityEnc = Secrets.Protect(Community);
+                if (WriteCommunity.Length > 0) own.WriteCommunityEnc = Secrets.Protect(WriteCommunity);
             }
+            if (EnablePassword.Length > 0) own.EnableEnc = Secrets.Protect(EnablePassword);
             d.OwnCredential = own.Username.Length > 0 || own.CommunityEnc != null || own.SnmpVersion == "v3" ? own : null;
             d.CredentialId = null;
         }

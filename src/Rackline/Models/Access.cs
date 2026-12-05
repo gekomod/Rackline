@@ -10,7 +10,9 @@ public static class Access
     public const string Operate = "Operacje: odświeżanie, kopie, tryb serwisowy, alerty";
     public const string Edit = "Dodawanie, edycja i usuwanie urządzeń";
     public const string Console = "Konsola SSH";
-    public const string Change = "Aktualizacje, zasilanie i szablony MikroTik";
+    public const string Change = "Aktualizacje, zasilanie, porty i szablony";
+    /// <summary>Earlier names of permissions, renamed in place so roles keep the admin's settings.</summary>
+    private static readonly Dictionary<string, string> Renamed = new() { ["Aktualizacje, zasilanie i szablony MikroTik"] = Change };
     public const string Settings = "Ustawienia, użytkownicy, klienci i sejf";
 
     public static readonly string[] All = { View, Operate, Edit, Console, Change, Settings };
@@ -30,7 +32,10 @@ public static class Access
     /// <summary>Replaces the decorative table from the design with the real permissions (once); keeps admin edits later.</summary>
     public static bool EnsureMatrix(AppDatabase db)
     {
-        if (db.Permissions.Select(p => p.Name).SequenceEqual(All)) return false;
+        var renamed = false;
+        foreach (var p in db.Permissions)
+            if (Renamed.TryGetValue(p.Name, out var now)) { p.Name = now; renamed = true; }
+        if (db.Permissions.Select(p => p.Name).SequenceEqual(All)) return renamed;
         if (db.Roles.Count == 0) db.Roles.AddRange(BuiltInRoles);
         db.Permissions.Clear();
         foreach (var name in All)
