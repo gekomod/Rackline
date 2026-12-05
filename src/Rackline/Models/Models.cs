@@ -184,6 +184,9 @@ public sealed class InterfaceRow
     public string Speed { get; set; } = "";
     public string Traffic { get; set; } = "";
     public string Poe { get; set; } = "";
+    /// <summary>The pencil button: physical port on a supported device, user with the Change permission.</summary>
+    public bool CanEdit { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public System.Windows.Input.ICommand? EditCommand { get; set; }
 }
 
 public sealed class KeyValue

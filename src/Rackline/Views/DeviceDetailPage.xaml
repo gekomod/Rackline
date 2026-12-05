@@ -20,7 +20,7 @@
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="110"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="110"/><ColumnDefinition Width="56"/>
-                                <ColumnDefinition Width="70"/><ColumnDefinition Width="1.8*"/><ColumnDefinition Width="56"/>
+                                <ColumnDefinition Width="70"/><ColumnDefinition Width="1.8*"/><ColumnDefinition Width="56"/><ColumnDefinition Width="36"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Port" Style="{StaticResource TableHead}"/>
                             <TextBlock Grid.Column="1" Text="Opis" Style="{StaticResource TableHead}"/>
@@ -39,7 +39,7 @@
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="110"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="110"/><ColumnDefinition Width="56"/>
-                                                <ColumnDefinition Width="70"/><ColumnDefinition Width="1.8*"/><ColumnDefinition Width="56"/>
+                                                <ColumnDefinition Width="70"/><ColumnDefinition Width="1.8*"/><ColumnDefinition Width="56"/><ColumnDefinition Width="36"/>
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Text="{Binding Port}" FontFamily="{StaticResource FontMono}" FontSize="12" FontWeight="Medium" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" ToolTip="{Binding Port}"/>
                                             <TextBlock Grid.Column="1" Text="{Binding Description}" FontWeight="Medium" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
@@ -48,6 +48,9 @@
                                             <TextBlock Grid.Column="4" Text="{Binding Speed}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
                                             <TextBlock Grid.Column="5" Text="{Binding Traffic}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
                                             <TextBlock Grid.Column="6" Text="{Binding Poe}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
+                                            <Button Grid.Column="7" Style="{StaticResource BtnRow}" Padding="6" ToolTip="Zmień konfigurację portu" AutomationProperties.Name="{Binding Port, StringFormat=Edytuj port {0}}" Command="{Binding EditCommand}" Visibility="{Binding CanEdit, Converter={StaticResource BoolVis}}" HorizontalAlignment="Right">
+                                                <c:Icon Data="{StaticResource IcSettings}" Size="15"/>
+                                            </Button>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
@@ -437,7 +440,12 @@
             </ScrollViewer>
 
             <!-- Interfaces tab -->
-            <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource InterfacesTable}" Visibility="{Binding IsInterfaces, Converter={StaticResource BoolVis}}"/>
+            <DockPanel Visibility="{Binding IsInterfaces, Converter={StaticResource BoolVis}}">
+                <Border DockPanel.Dock="Top" Style="{StaticResource Card}" Padding="16,12" Margin="0,0,0,12" Visibility="{Binding PortEditHint, Converter={StaticResource NullVis}}">
+                    <TextBlock Text="{Binding PortEditHint}" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                </Border>
+                <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource InterfacesTable}"/>
+            </DockPanel>
 
             <!-- Neighbours tab -->
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,0,-14,0" Padding="0,0,14,0" Visibility="{Binding IsNeighbors, Converter={StaticResource BoolVis}}">

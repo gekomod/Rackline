@@ -10,6 +10,7 @@ using Microsoft.Win32;
 using Rackline.Infrastructure;
 using Rackline.Models;
 using Rackline.Services;
+using Rackline.Services.Ports;
 
 namespace Rackline.ViewModels;
 
@@ -755,6 +756,87 @@ public sealed class DeviceDetailViewModel : PageViewModel
             Shell.ShowToast($"{Device.Host}: {text}", true);
         }
     }
+    // ── Port configuration ─────────────────────────────────────
+
+    private static bool IsDeviceError(Exception ex) => ex is RestException or InvalidOperationException or Renci.SshNet.Common.SshException
+        or System.Net.Sockets.SocketException or TimeoutException or IOException or Lextm.SharpSnmpLib.SnmpException or SnmpWriteException or SnmpAccessException;
+
+    private static string Describe(Exception ex) => ex is Renci.SshNet.Common.SshException or System.Net.Sockets.SocketException ? SshConnector.Describe(ex) : ex.Message;
+
+    private PortContext? PortCtx(IfStat port)
+    {
+        var cred = Hub.CredentialFor(Device);
+        if (cred == null) { Shell.ShowToast($"{Device.Host}: brak danych logowania — podaj je w edycji urządzenia.", true); return null; }
+        return new PortContext(Device, cred, port,
+            tp => System.Windows.Application.Current.Dispatcher.Invoke(() => { Device.CertThumbprint = tp; Store.Save(); }),
+            fp => System.Windows.Application.Current.Dispatcher.Invoke(() => { Device.HostKey = fp; Store.Save(); }));
+    }
+
+    private async void EditPort(IfStat port)
+    {
+        if (PortDrivers.For(Device) is not { } driver || PortCtx(port) is not { } ctx || Busy) return;
+        Shell.ShowToast($"{Device.Host}: odczyt portu {port.Name}…");
+        PortConfig cfg; PortCapabilities caps;
+        Busy = true;
+        try { (cfg, caps) = await driver.ReadAsync(ctx, port.Name, CancellationToken.None); Store.Save(); }
+        catch (Exception ex) when (IsDeviceError(ex)) { Shell.ShowToast($"{Device.Host}: nie udało się odczytać portu {port.Name} — {Describe(ex)}", true); return; }
+        finally { Busy = false; }
+
+        var mgmt = Device.Live is { } live ? ManagementPort.Find(Device, live, ManagementPort.LocalMacs(live)) : null;
+        var isMgmt = mgmt?.IfName == port.Name;
+        var subtitle = string.Join(" ", new[]
+        {
+            isMgmt ? $"To port zarządzania ({mgmt!.Value.Reason})." : mgmt == null ? "Nie udało się ustalić portu, przez który Rackline łączy się z urządzeniem — zachowaj ostrożność." : null,
+            caps.VlanNote is { } note ? $"VLAN: {note}." : null,
+            "Przed wysłaniem zobaczysz podsumowanie zmian.",
+        }.Where(s => s != null));
+        Shell.ShowDialog(new FormDialogViewModel(Shell, $"Port {port.Name} · {Device.Host}", subtitle, "Dalej", PortEditor.Fields(cfg, caps, isMgmt), v =>
+        {
+            PortConfig after;
+            try { after = PortEditor.Parse(v, cfg, caps); }
+            catch (FormatException ex) { return ex.Message; }
+            if (PortEditor.Guard(cfg, after, mgmt, port.Name, v.GetValueOrDefault("ack") == "Tak", caps.Vlans) is { } err) return err;
+            var lines = PortDiff.Lines(port.Name, cfg, after);
+            if (lines.Count == 0) return "Brak zmian.";
+            _ = ShowPortSummaryAsync(driver, ctx, port, cfg, after, lines);
+            return FormDialogViewModel.KeepDialog;
+        }));
+    }
+
+    private async Task ShowPortSummaryAsync(IPortDriver driver, PortContext ctx, IfStat port, PortConfig before, PortConfig after, IReadOnlyList<string> lines)
+    {
+        IReadOnlyList<string> notes;
+        try { notes = await driver.PreviewNotesAsync(ctx, port.Name, before, after, CancellationToken.None); }
+        catch (Exception ex) when (IsDeviceError(ex)) { notes = Array.Empty<string>(); }
+        var text = string.Join("\n", lines.Select(l => "• " + l).Concat(notes.Select(n => "• " + n)));
+        Shell.ShowDialog(new FormDialogViewModel(Shell, $"Podsumowanie zmian · {port.Name}", text, "Zastosuj", Array.Empty<FormField>(), noFields =>
+        {
+            _ = ApplyPortAsync(driver, ctx, port, before, after, lines);
+            return null;
+        }));
+    }
+
+    private async Task ApplyPortAsync(IPortDriver driver, PortContext ctx, IfStat port, PortConfig before, PortConfig after, IReadOnlyList<string> lines)
+    {
+        var what = string.Join("; ", lines.Select(l => l[(port.Name.Length + 2)..]));
+        Busy = true;
+        Shell.ShowToast($"{Device.Host}: zmiana portu {port.Name}…");
+        try
+        {
+            var r = await driver.ApplyAsync(ctx, port.Name, before, after, CancellationToken.None);
+            var detail = string.Join(" ", new[] { r.Message + "." }.Concat(r.Notes));
+            Hub.Event(Device, "action", r.Saved ? StatusKind.Info : StatusKind.Warn, $"Port {port.Name}: {what}", $"{detail} · użytkownik Rackline: {Shell.User.Name}");
+            Shell.ShowToast(r.Saved ? $"{Device.Host}: port {port.Name} zmieniony" : $"{Device.Host}: port {port.Name} zmieniony, ale niezapisany na stałe — {r.Notes.LastOrDefault()}", !r.Saved);
+            await Hub.Poller.PollAsync(new[] { Device });
+        }
+        catch (Exception ex) when (IsDeviceError(ex))
+        {
+            Hub.Event(Device, "action", StatusKind.Down, $"Port {port.Name}: zmiana nieudana", $"{what} — {Describe(ex)} · użytkownik Rackline: {Shell.User.Name}");
+            Shell.ShowToast($"{Device.Host}: zmiana portu {port.Name} nieudana — {Describe(ex)}", true);
+        }
+        finally { Busy = false; Rebuild(); }
+    }
+
     public RelayCommand ExportCsvCommand => _csv ??= new RelayCommand(ExportCsv);
     public RelayCommand EventsCommand => _events ??= new RelayCommand(() => Shell.Navigate("events", Device.Host));
     private RelayCommand? _events;
@@ -1007,6 +1089,8 @@ public sealed class DeviceDetailViewModel : PageViewModel
     public IReadOnlyList<Uplink> Uplinks { get; private set; } = Array.Empty<Uplink>();
     public IReadOnlyList<PortCell> Legend { get; private set; } = Array.Empty<PortCell>();
     public IReadOnlyList<InterfaceRow> Interfaces { get; private set; } = Array.Empty<InterfaceRow>();
+    /// <summary>Shown above the interfaces table when ports could be edited but are not read (ping-only device).</summary>
+    public string? PortEditHint { get; private set; }
     /// <summary>Network ports and LLDP neighbours make sense for network gear and servers — not for UPS cards, hypervisor APIs or service checks.</summary>
     public bool IsNetworkDevice => Device.Access is not ("check" or "hv") && Device.Type is not (DeviceType.Ups or DeviceType.Service);
     public bool ShowInterfacesOnOverview => HasData && (Interfaces.Count > 0 || IsNetworkDevice && Device.Live == null);
@@ -1164,10 +1248,15 @@ public sealed class DeviceDetailViewModel : PageViewModel
         Uplinks = access == phys ? new List<Uplink>() : fast.Select(i => new Uplink { Name = PortLabel(i), Up = i.OperUp }).ToList();
         PortsTitle = $"Panel portów · {phys.Count} {Fmt.Pl(phys.Count, "port", "porty", "portów")}";
 
+        var portDriver = Shell.CanChange ? PortDrivers.For(d) : null;
+        PortEditHint = portDriver != null && (live?.Interfaces.Count ?? 0) == 0
+            ? "Zmiana konfiguracji portów wymaga odczytu portów przez SNMP (lub REST API w MikroTiku) — ustaw to w edycji urządzenia." : null;
         Interfaces = (live?.Interfaces ?? new List<IfStat>())
             .OrderByDescending(i => i.OperUp).ThenBy(i => i.Index)
             .Select(i => new InterfaceRow
             {
+                CanEdit = portDriver != null && i.IsPhysical,
+                EditCommand = portDriver != null && i.IsPhysical ? new RelayCommand(() => EditPort(i)) : null,
                 Port = i.Name, Description = i.Alias.Length > 0 ? i.Alias : (i.Name == live!.WanName ? "WAN" : ""),
                 Status = i.State switch { "up" => StatusKind.Ok, "err" => StatusKind.Down, "dis" => StatusKind.Muted, _ => StatusKind.Muted },
                 State = i.State switch { "up" => "Aktywny", "err" => "Błędy", "dis" => "Wyłączony", _ => "Brak linku" },

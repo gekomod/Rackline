@@ -139,7 +139,7 @@ public sealed class MikroTikPortDriver : IPortDriver
             foreach (var op in ops) await api.PostAsync(op.Command, op.Args, ct);
         }
         else await Task.Run(() => Ssh(ctx, ops.Select(MikroTikPortPlan.ToCli)), ct);
-        return new PortApplyResult(true, "Zmieniono", SplitNotes(ops, s.Vlans));
+        return new PortApplyResult(true, "Zmieniono", SplitNotes(ops, s.Vlans).Select(n => n.Replace("zostanie rozdzielony", "został rozdzielony")).ToList());
     }
 
     public async Task<IReadOnlyList<string>> PreviewNotesAsync(PortContext ctx, string ifName, PortConfig before, PortConfig after, CancellationToken ct)
