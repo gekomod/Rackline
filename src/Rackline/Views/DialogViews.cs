@@ -14,6 +14,17 @@ public partial class ConfirmDialog : UserControl
     }
 }
 
+public partial class TextDialog : UserControl
+{
+    public TextDialog() => InitializeComponent();
+}
+
+/// <summary>MikroTik firewall / NAT, DHCP and WireGuard tabs of the device page (3.13).</summary>
+public partial class MikroTikNetworkView : UserControl
+{
+    public MikroTikNetworkView() => InitializeComponent();
+}
+
 public partial class FormDialog : UserControl
 {
     private bool _focused;

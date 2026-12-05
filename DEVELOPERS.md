@@ -259,6 +259,28 @@ bez Synology, QNAP, UniFi, ESXi i RouterOS) — tylko konta z uprawnieniem „Ak
 - Kod: `Services/LinuxUpdates.cs` (parsery i przebieg na interfejsie `IShellRunner`), widok w `ViewModels/DevicePages.cs`,
   testy `tests/Rackline.Tests/LinuxUpdatesTests.cs`. zypper (SUSE) nie jest obsługiwany.
 
+## MikroTik: zapora, DHCP, WireGuard (3.13)
+
+Zakładki **Zapora**, **DHCP** i **WireGuard** routera MikroTik monitorowanego przez REST API albo SSH — tylko konta z uprawnieniem
+„Aktualizacje, zasilanie, porty i szablony”. Odczyt i zmiany idą tą samą drogą co monitoring: REST (`POST /rest/<menu>/<polecenie>`)
+albo polecenia CLI przez SSH (`print terse show-ids`, `set`, `add`, `remove`, `make-static`).
+
+- **Zapora** — tabele filtra i NAT z licznikami (bajty, pakiety), dopasowaniem (protokół, stan połączenia, adresy i listy, porty,
+  interfejsy i listy interfejsów) i komentarzem. Włącz / wyłącz / usuń (reguły dynamiczne tylko do odczytu).
+  **Nowa reguła filtra**: łańcuch input / forward / output, akcja accept / drop / reject, protokół, adresy, port, interfejs, na początku
+  (`place-before` pierwszej reguły) albo na końcu listy. **Przekierowanie portu**: `dst-nat` z interfejsu WAN na adres w LAN.
+  Zmiany w łańcuchu input, które mogą odciąć dostęp (wyłączenie / usunięcie `accept`, włączenie lub dodanie `drop` / `reject`),
+  wymagają potwierdzenia z ostrzeżeniem.
+- **DHCP** — dzierżawy (najpierw stałe), serwery; „Ustaw jako stałą” (`make-static`), stała dzierżawa z formularza (MAC w dowolnym zapisie,
+  odrzuca adres lub MAC, który ma już stałą dzierżawę), włącz / wyłącz / usuń.
+- **WireGuard** — interfejsy (port, adres, klucz publiczny do skopiowania) i klienci (adres w tunelu, skąd, ostatnie połączenie, ruch).
+  **Nowy klient**: klucze X25519 i klucz wspólny powstają w Rackline (BouncyCastle), proponowany jest pierwszy wolny adres w podsieci
+  interfejsu; po dodaniu okno z gotową konfiguracją (Kopiuj / Zapisz .conf). Klucz prywatny klienta nie jest nigdzie zapisywany.
+- Wartości są sprawdzane przed wysłaniem (adresy, zakresy portów, nazwy interfejsów, komentarze bez znaków sterujących).
+  Każda zmiana trafia do dziennika zdarzeń (`action`) z nazwą użytkownika Rackline; po zmianie lista jest odczytywana ponownie.
+- Kod: `Services/MikroTik/` (`RouterOsClient`, `Firewall`, `Dhcp`, `WireGuard`, `RosValidate`), widok `ViewModels/MikroTikNetwork.cs`
+  i `Views/MikroTikNetworkView.xaml`, testy `tests/Rackline.Tests/MikroTikNetworkTests.cs`.
+
 ## Budowanie
 
 Wymagany tylko **.NET 8 SDK** (WiX i biblioteki pobierają się z NuGet):

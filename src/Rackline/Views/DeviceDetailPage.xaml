@@ -1,7 +1,8 @@
 <UserControl x:Class="Rackline.Views.DeviceDetailPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:c="clr-namespace:Rackline.Controls">
+             xmlns:c="clr-namespace:Rackline.Controls"
+             xmlns:v="clr-namespace:Rackline.Views">
     <UserControl.Resources>
         <DataTemplate x:Key="PortTemplate">
             <Border Width="24" Height="22" CornerRadius="5" Margin="0,0,4,0" BorderThickness="1" ToolTip="{Binding Tip}"
@@ -365,6 +366,11 @@
                         </ItemsControl>
                     </StackPanel>
                 </Border>
+            </ScrollViewer>
+
+            <!-- MikroTik firewall / NAT, DHCP, WireGuard (3.13) -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,0,-14,0" Padding="0,0,14,0" Visibility="{Binding IsNet, Converter={StaticResource BoolVis}}">
+                <v:MikroTikNetworkView DataContext="{Binding Net}"/>
             </ScrollViewer>
 
             <!-- Updates tab (MikroTik RouterOS / Linux apt, dnf) -->

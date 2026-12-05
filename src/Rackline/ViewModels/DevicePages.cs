@@ -664,8 +664,16 @@ public sealed class DeviceDetailViewModel : PageViewModel
     public string Headline { get; private set; } = "";
     public Geometry TypeIcon => Res.Geo(DeviceDetailViewModel.IconKey(Device.Type));
     public IReadOnlyList<string> Tabs { get; private set; } = new[] { "Przegląd", "Interfejsy", "Sąsiedzi", "Zdarzenia" };
-    public string Tab { get => _tab; set { if (Set(ref _tab, value)) { OnPropertyChanged(nameof(IsOverview)); OnPropertyChanged(nameof(IsInterfaces)); OnPropertyChanged(nameof(IsEvents)); OnPropertyChanged(nameof(IsNeighbors)); OnPropertyChanged(nameof(IsHardware)); OnPropertyChanged(nameof(IsClients)); OnPropertyChanged(nameof(IsUpdates));
-                if (value == "Aktualizacje" && _upd == null && _lin == null && !UpdBusy) _ = CheckUpdatesAsync(true); } } }
+    public string Tab { get => _tab; set { if (Set(ref _tab, value)) { OnPropertyChanged(nameof(IsOverview)); OnPropertyChanged(nameof(IsInterfaces)); OnPropertyChanged(nameof(IsEvents)); OnPropertyChanged(nameof(IsNeighbors)); OnPropertyChanged(nameof(IsHardware)); OnPropertyChanged(nameof(IsClients)); OnPropertyChanged(nameof(IsUpdates)); OnPropertyChanged(nameof(IsNet));
+                if (value == "Aktualizacje" && _upd == null && _lin == null && !UpdBusy) _ = CheckUpdatesAsync(true);
+                if (IsNet) Net?.Show(value); } } }
+
+    // ── MikroTik: firewall / NAT, DHCP, WireGuard (3.13) ──
+    private MikroTikNetViewModel? _net;
+    public MikroTikNetViewModel? Net => _net ??= MikroTikNetViewModel.Supported(Device)
+        ? new MikroTikNetViewModel(Shell, Device, () => Hub.CredentialFor(Device) is { Username.Length: > 0 } c ? new Services.MikroTik.RouterOsClient(Device, c, OnCert, OnHostKey) : null)
+        : null;
+    public bool IsNet => MikroTikNetViewModel.TabNames.Contains(Tab);
     public bool IsHardware => Tab == HwTab;
     /// <summary>Name of the tab with components: hardware, UPS, disks of a NAS, virtualisation.</summary>
     public string HwTab => Device.Access == "hv" ? "Wirtualizacja" : Device.Type == DeviceType.Ups ? "UPS" : Device.Type == DeviceType.Storage ? "Dyski i RAID" : "Sprzęt";
@@ -1331,7 +1339,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
             if (live.PoeTotalW is { } total)
                 metrics.Add(new Metric { Label = "PoE", Sub = $"z {total:0} W", Value = $"{live.PoeUsedW:0} W", Spark = Spark(s => s.Poe, total) });
             else if (live.WanName != null)
-                metrics.Add(new Metric { Label = "WAN", Sub = live.WanName, Value = live.WanInBps is { } w ? Format.Bps(w) : "—", Spark = Spark(s => s.WanIn, Math.Max(1, history.Max(s => s.WanIn ?? 0) * 1.15)) });
+                metrics.Add(new Metric { Label = "WAN", Sub = live.WanName, Value = live.WanInBps is { } w ? Format.Bps(w) : "—", Spark = Spark(s => s.WanIn, Math.Max(1, history.Select(s => s.WanIn ?? 0).DefaultIfEmpty().Max() * 1.15)) });
             else
                 metrics.Add(new Metric { Label = "Uptime", Sub = "od restartu", Value = d.Uptime, Spark = Array.Empty<double>() });
         }
@@ -1443,6 +1451,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
         if (HasHardware) tabs.Add(HwTab);
         if (live?.Clients.Count > 0) tabs.Add("Klienci");
         if ((MikroTikUpdates.Supported(Device) || LinuxUpdates.Supported(Device)) && Shell.CanChange) tabs.Add("Aktualizacje");
+        if (MikroTikNetViewModel.Supported(Device) && Shell.CanChange) tabs.AddRange(MikroTikNetViewModel.TabNames);
         if (IsNetworkDevice || live?.Interfaces.Count > 0) tabs.Add("Interfejsy");
         if (IsNetworkDevice || live?.Neighbors.Count > 0) tabs.Add("Sąsiedzi");
         tabs.Add("Zdarzenia");

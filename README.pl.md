@@ -38,6 +38,7 @@
 - **Automatyczne kopie konfiguracji** — codzienny backup, wykrywanie zmian, porównanie wersji, przywracanie jednym kliknięciem.
 - **Konfiguracja portów** — stan, opis, VLAN-y (access/trunk), PoE i prędkość dla MikroTik, Allied Telesis i Cisco, z podsumowaniem zmian przed zastosowaniem.
 - **Aktualizacje Linux przez SSH** — lista pakietów apt / dnf / yum do aktualizacji z oznaczeniem poprawek bezpieczeństwa, aktualizacja wszystkich lub zaznaczonych, restart, gdy jest wymagany.
+- **Zapora, DHCP i WireGuard w MikroTiku** — reguły filtra i NAT z licznikami, przekierowanie portów, stałe dzierżawy DHCP, klienci WireGuard z kluczami i gotową konfiguracją.
 - **Topologia sieci** — wykrywana z LLDP/CDP w warstwie 2 i 3.
 - **Alerty i dyżury** — progi, okna serwisowe, Teams / e-mail / SMS.
 - **Wielu klientów** — osobne środowiska, role, sejf poświadczeń, logowanie przez Microsoft Entra ID.
