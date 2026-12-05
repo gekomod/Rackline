@@ -211,6 +211,15 @@ public static class Format
         _ => bps.ToString("0", Pl) + " b/s",
     };
 
+    /// <summary>Amount of data: "512 B", "3,4 KB", "12,5 MB", "1,25 GB".</summary>
+    public static string Bytes(long b) => b switch
+    {
+        >= 1L << 30 => (b / (double)(1L << 30)).ToString("0.##", Pl) + " GB",
+        >= 1L << 20 => (b / (double)(1L << 20)).ToString("0.#", Pl) + " MB",
+        >= 1L << 10 => (b / 1024.0).ToString("0.#", Pl) + " KB",
+        _ => b.ToString(Pl) + " B",
+    };
+
     /// <summary>Duration in minutes: "45 min", "2 h 05 min", "3 d 4 h".</summary>
     public static string Minutes(double min) => min switch
     {

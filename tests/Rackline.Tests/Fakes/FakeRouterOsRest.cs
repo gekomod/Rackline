@@ -55,7 +55,14 @@ public sealed class FakeRouterOsRest : IDisposable
         var menu = path[..path.LastIndexOf('/')];
         var list = Menus.TryGetValue(menu, out var l) ? l : Menus[menu] = new();
         if (path.EndsWith("/set")) { var item = list.First(i => i[".id"] == args[".id"]); foreach (var (k, v) in args) item[k] = v; }
-        else if (path.EndsWith("/add")) { args[".id"] = "*" + _next++; list.Add(args); }
+        else if (path.EndsWith("/add"))
+        {
+            args[".id"] = "*" + _next++;
+            var before = args.Remove("place-before", out var pb) ? list.FindIndex(i => i[".id"] == pb) : -1;
+            if (before >= 0) list.Insert(before, args); else list.Add(args);
+        }
+        else if (path.EndsWith("/remove")) list.RemoveAll(i => i[".id"] == args[".id"]);
+        else if (path.EndsWith("/make-static")) list.First(i => i[".id"] == args[".id"])["dynamic"] = "false";
         Write(c, "[]");
     }
 

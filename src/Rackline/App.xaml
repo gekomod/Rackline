@@ -29,6 +29,7 @@
             <DataTemplate DataType="{x:Type vm:BackupsViewModel}"><v:BackupsPage/></DataTemplate>
             <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><v:SettingsPage/></DataTemplate>
             <DataTemplate DataType="{x:Type vm:ConfirmDialogViewModel}"><v:ConfirmDialog/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:TextDialogViewModel}"><v:TextDialog/></DataTemplate>
             <DataTemplate DataType="{x:Type vm:FormDialogViewModel}"><v:FormDialog/></DataTemplate>
             <DataTemplate DataType="{x:Type vm:ScanDialogViewModel}"><v:ScanDialog/></DataTemplate>
             <DataTemplate DataType="{x:Type vm:DeviceDialogViewModel}"><v:DeviceDialog/></DataTemplate>
