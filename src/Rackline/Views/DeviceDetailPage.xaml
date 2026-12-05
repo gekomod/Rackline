@@ -367,75 +367,165 @@
                 </Border>
             </ScrollViewer>
 
-            <!-- Updates tab (MikroTik) -->
+            <!-- Updates tab (MikroTik RouterOS / Linux apt, dnf) -->
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,0,-14,0" Padding="0,0,14,0" Visibility="{Binding IsUpdates, Converter={StaticResource BoolVis}}">
                 <StackPanel>
-                    <Border Style="{StaticResource Card}" Padding="20,18">
-                        <StackPanel>
+                    <StackPanel Visibility="{Binding IsMikroTikUpd, Converter={StaticResource BoolVis}}">
+                        <Border Style="{StaticResource Card}" Padding="20,18">
+                            <StackPanel>
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                                        <Button Style="{StaticResource BtnBase}" Content="Sprawdź aktualizacje" Command="{Binding CheckUpdatesCommand}"/>
+                                        <Button Style="{StaticResource BtnPrimary}" Content="Aktualizuj RouterOS" Margin="8,0,0,0" Command="{Binding InstallUpdateCommand}"
+                                                Visibility="{Binding UpdAvailable, Converter={StaticResource BoolVis}}"/>
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding UpdHeadline}" FontSize="16" FontWeight="Bold"/>
+                                        <TextBlock Text="{Binding UpdChecked}" Style="{StaticResource Hint}" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <UniformGrid Columns="4" Margin="0,16,0,0">
+                                    <StackPanel><TextBlock Text="Zainstalowana" Style="{StaticResource Hint}"/><TextBlock Text="{Binding UpdInstalled}" FontSize="15" FontWeight="SemiBold" Margin="0,3,0,0"/></StackPanel>
+                                    <StackPanel><TextBlock Text="Najnowsza" Style="{StaticResource Hint}"/><TextBlock Text="{Binding UpdLatest}" FontSize="15" FontWeight="SemiBold" Margin="0,3,0,0"/></StackPanel>
+                                    <StackPanel><TextBlock Text="Status" Style="{StaticResource Hint}"/><TextBlock Text="{Binding UpdStatus}" TextWrapping="Wrap" Margin="0,3,8,0"/></StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="Kanał" Style="{StaticResource Hint}"/>
+                                        <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                            <ComboBox Style="{StaticResource Combo}" Width="120" ItemsSource="{Binding Channels}" SelectedItem="{Binding Channel}"/>
+                                            <Button Style="{StaticResource BtnLink}" Content="Zmień" Margin="8,0,0,0" VerticalAlignment="Center" Command="{Binding SetChannelCommand}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </UniformGrid>
+                                <TextBlock Text="{Binding UpdMessage}" Foreground="{DynamicResource PrimaryHover}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,14,0,0"
+                                           Visibility="{Binding UpdMessage, Converter={StaticResource NullVis}}"/>
+                                <Border Background="{DynamicResource DangerBg}" CornerRadius="10" Padding="12,10" Margin="0,14,0,0" Visibility="{Binding UpdError, Converter={StaticResource NullVis}}">
+                                    <TextBlock Text="{Binding UpdError}" Foreground="{DynamicResource RedText}" TextWrapping="Wrap"/>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,16,0,0" Visibility="{Binding HasUpd, Converter={StaticResource BoolVis}}">
                             <DockPanel>
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-                                    <Button Style="{StaticResource BtnBase}" Content="Sprawdź aktualizacje" Command="{Binding CheckUpdatesCommand}"/>
-                                    <Button Style="{StaticResource BtnPrimary}" Content="Aktualizuj RouterOS" Margin="8,0,0,0" Command="{Binding InstallUpdateCommand}"
-                                            Visibility="{Binding UpdAvailable, Converter={StaticResource BoolVis}}"/>
+                                    <Button Style="{StaticResource BtnBase}" Content="Aktualizuj firmware" Command="{Binding UpgradeFirmwareCommand}"
+                                            Visibility="{Binding FwAvailable, Converter={StaticResource BoolVis}}"/>
+                                    <Button Style="{StaticResource BtnBase}" Content="Uruchom ponownie" Margin="8,0,0,0" Command="{Binding RebootCommand}" Foreground="{DynamicResource RedText}"/>
                                 </StackPanel>
                                 <StackPanel>
-                                    <TextBlock Text="{Binding UpdHeadline}" FontSize="16" FontWeight="Bold"/>
-                                    <TextBlock Text="{Binding UpdChecked}" Style="{StaticResource Hint}" Margin="0,2,0,0"/>
+                                    <TextBlock Text="Firmware RouterBOARD" Style="{StaticResource CardTitle}"/>
+                                    <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap">
+                                        <Run Text="{Binding FwBoard, Mode=OneWay}"/> · bieżący <Run Text="{Binding FwCurrent, Mode=OneWay}" FontWeight="SemiBold"/> · dostępny <Run Text="{Binding FwUpgrade, Mode=OneWay}" FontWeight="SemiBold"/>
+                                    </TextBlock>
+                                    <TextBlock Text="Po aktualizacji RouterOS firmware płyty zwykle też wymaga aktualizacji i restartu." Style="{StaticResource Hint}" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </DockPanel>
-                            <UniformGrid Columns="4" Margin="0,16,0,0">
-                                <StackPanel><TextBlock Text="Zainstalowana" Style="{StaticResource Hint}"/><TextBlock Text="{Binding UpdInstalled}" FontSize="15" FontWeight="SemiBold" Margin="0,3,0,0"/></StackPanel>
-                                <StackPanel><TextBlock Text="Najnowsza" Style="{StaticResource Hint}"/><TextBlock Text="{Binding UpdLatest}" FontSize="15" FontWeight="SemiBold" Margin="0,3,0,0"/></StackPanel>
-                                <StackPanel><TextBlock Text="Status" Style="{StaticResource Hint}"/><TextBlock Text="{Binding UpdStatus}" TextWrapping="Wrap" Margin="0,3,8,0"/></StackPanel>
-                                <StackPanel>
-                                    <TextBlock Text="Kanał" Style="{StaticResource Hint}"/>
-                                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                                        <ComboBox Style="{StaticResource Combo}" Width="120" ItemsSource="{Binding Channels}" SelectedItem="{Binding Channel}"/>
-                                        <Button Style="{StaticResource BtnLink}" Content="Zmień" Margin="8,0,0,0" VerticalAlignment="Center" Command="{Binding SetChannelCommand}"/>
-                                    </StackPanel>
-                                </StackPanel>
-                            </UniformGrid>
-                            <TextBlock Text="{Binding UpdMessage}" Foreground="{DynamicResource PrimaryHover}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,14,0,0"
-                                       Visibility="{Binding UpdMessage, Converter={StaticResource NullVis}}"/>
-                            <Border Background="{DynamicResource DangerBg}" CornerRadius="10" Padding="12,10" Margin="0,14,0,0" Visibility="{Binding UpdError, Converter={StaticResource NullVis}}">
-                                <TextBlock Text="{Binding UpdError}" Foreground="{DynamicResource RedText}" TextWrapping="Wrap"/>
-                            </Border>
-                        </StackPanel>
-                    </Border>
+                        </Border>
 
-                    <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,16,0,0" Visibility="{Binding HasUpd, Converter={StaticResource BoolVis}}">
-                        <DockPanel>
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-                                <Button Style="{StaticResource BtnBase}" Content="Aktualizuj firmware" Command="{Binding UpgradeFirmwareCommand}"
-                                        Visibility="{Binding FwAvailable, Converter={StaticResource BoolVis}}"/>
-                                <Button Style="{StaticResource BtnBase}" Content="Uruchom ponownie" Margin="8,0,0,0" Command="{Binding RebootCommand}" Foreground="{DynamicResource RedText}"/>
-                            </StackPanel>
+                        <Border Style="{StaticResource Card}" Padding="20,16" Margin="0,16,0,0" Visibility="{Binding HasUpd, Converter={StaticResource BoolVis}}">
                             <StackPanel>
-                                <TextBlock Text="Firmware RouterBOARD" Style="{StaticResource CardTitle}"/>
-                                <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap">
-                                    <Run Text="{Binding FwBoard, Mode=OneWay}"/> · bieżący <Run Text="{Binding FwCurrent, Mode=OneWay}" FontWeight="SemiBold"/> · dostępny <Run Text="{Binding FwUpgrade, Mode=OneWay}" FontWeight="SemiBold"/>
-                                </TextBlock>
-                                <TextBlock Text="Po aktualizacji RouterOS firmware płyty zwykle też wymaga aktualizacji i restartu." Style="{StaticResource Hint}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                <TextBlock Text="Zainstalowane pakiety" Style="{StaticResource CardTitle}" Margin="0,0,0,6"/>
+                                <ItemsControl ItemsSource="{Binding Packages}">
+                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,4,16,4">
+                                                <TextBlock Text="{Binding Key}" Foreground="{DynamicResource Text3}"/>
+                                                <TextBlock Text="{Binding Value}" FontFamily="{StaticResource FontMono}" FontSize="12" HorizontalAlignment="Right"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                             </StackPanel>
-                        </DockPanel>
-                    </Border>
+                        </Border>
+                    </StackPanel>
 
-                    <Border Style="{StaticResource Card}" Padding="20,16" Margin="0,16,0,0" Visibility="{Binding HasUpd, Converter={StaticResource BoolVis}}">
-                        <StackPanel>
-                            <TextBlock Text="Zainstalowane pakiety" Style="{StaticResource CardTitle}" Margin="0,0,0,6"/>
-                            <ItemsControl ItemsSource="{Binding Packages}">
-                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid Margin="0,4,16,4">
-                                            <TextBlock Text="{Binding Key}" Foreground="{DynamicResource Text3}"/>
-                                            <TextBlock Text="{Binding Value}" FontFamily="{StaticResource FontMono}" FontSize="12" HorizontalAlignment="Right"/>
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
+                    <!-- Linux servers: apt / dnf / yum over SSH -->
+                    <StackPanel Visibility="{Binding IsLinuxUpd, Converter={StaticResource BoolVis}}">
+                        <Border Style="{StaticResource Card}" Padding="20,18">
+                            <StackPanel>
+                                <WrapPanel>
+                                    <StackPanel Margin="0,0,24,8">
+                                        <TextBlock Text="{Binding LinHeadline}" FontSize="16" FontWeight="Bold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding LinSubtitle}" Style="{StaticResource Hint}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Top" Margin="0,0,0,8">
+                                        <Button Style="{StaticResource BtnBase}" Content="Sprawdź aktualizacje" Command="{Binding CheckUpdatesCommand}"/>
+                                        <Button Style="{StaticResource BtnPrimary}" Content="Aktualizuj wszystko" Margin="8,0,0,0" Command="{Binding LinUpgradeAllCommand}"
+                                                Visibility="{Binding HasLinPackages, Converter={StaticResource BoolVis}}"/>
+                                    </StackPanel>
+                                </WrapPanel>
+                                <Border Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource WarnBorder}" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,14,0,0"
+                                        Visibility="{Binding LinReboot, Converter={StaticResource BoolVis}}">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource BtnBase}" Content="Uruchom ponownie" Command="{Binding LinRebootCommand}" Foreground="{DynamicResource RedText}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Serwer wymaga ponownego uruchomienia, aby zakończyć aktualizację (np. nowe jądro)." Foreground="{DynamicResource WarnTextStrong}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                    </DockPanel>
+                                </Border>
+                                <TextBlock Text="{Binding LinWarning}" Foreground="{DynamicResource WarnText}" TextWrapping="Wrap" Margin="0,12,0,0"
+                                           Visibility="{Binding LinWarning, Converter={StaticResource NullVis}}"/>
+                                <TextBlock Text="{Binding UpdMessage}" Foreground="{DynamicResource PrimaryHover}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,14,0,0"
+                                           Visibility="{Binding UpdMessage, Converter={StaticResource NullVis}}"/>
+                                <Border Background="{DynamicResource DangerBg}" CornerRadius="10" Padding="12,10" Margin="0,14,0,0" Visibility="{Binding UpdError, Converter={StaticResource NullVis}}">
+                                    <TextBlock Text="{Binding UpdError}" Foreground="{DynamicResource RedText}" TextWrapping="Wrap"/>
+                                </Border>
+                                <TextBlock Text="Login i hasło urządzenia służą też do sudo. Aktualizacja nie usuwa pakietów i zostawia obecne pliki konfiguracyjne."
+                                           Style="{StaticResource Hint}" Margin="0,12,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Margin="0,16,0,0" Visibility="{Binding HasLinPackages, Converter={StaticResource BoolVis}}">
+                            <StackPanel>
+                                <WrapPanel Margin="18,14,18,4">
+                                    <TextBlock Text="Pakiety do aktualizacji" Style="{StaticResource CardTitle}" VerticalAlignment="Center" Margin="0,0,24,8"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                        <Button Style="{StaticResource BtnLink}" Content="Zaznacz poprawki bezpieczeństwa" Command="{Binding LinSelectSecurityCommand}" VerticalAlignment="Center"/>
+                                        <Button Style="{StaticResource BtnBase}" Content="{Binding LinSelectedText}" Command="{Binding LinUpgradeSelectedCommand}" Margin="12,0,0,0"/>
+                                    </StackPanel>
+                                </WrapPanel>
+                                <Border Style="{StaticResource TableHeader}" Padding="18,10">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="32"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="112"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="1" Text="Pakiet" Style="{StaticResource TableHead}"/>
+                                        <TextBlock Grid.Column="2" Text="Zainstalowana" Style="{StaticResource TableHead}"/>
+                                        <TextBlock Grid.Column="3" Text="Dostępna" Style="{StaticResource TableHead}"/>
+                                        <TextBlock Grid.Column="4" Text="Rodzaj" Style="{StaticResource TableHead}"/>
+                                    </Grid>
+                                </Border>
+                                <ItemsControl ItemsSource="{Binding LinPackages}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="18,8">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="32"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="112"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <CheckBox Style="{StaticResource Check}" IsChecked="{Binding IsChecked}" VerticalAlignment="Center"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Name}"/>
+                                                    <TextBlock Grid.Column="2" Text="{Binding Current}" Style="{StaticResource Mono}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0" ToolTip="{Binding Current}"/>
+                                                    <TextBlock Grid.Column="3" Text="{Binding Available}" Style="{StaticResource Mono}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0" ToolTip="{Binding Available}"/>
+                                                    <Border Grid.Column="4" HorizontalAlignment="Left" CornerRadius="8" Padding="8,2" Background="{DynamicResource DangerBg}"
+                                                            Visibility="{Binding Security, Converter={StaticResource BoolVis}}">
+                                                        <TextBlock Text="bezpieczeństwo" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource RedText}"/>
+                                                    </Border>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Padding="20,16" Margin="0,16,0,0" Visibility="{Binding LinLog, Converter={StaticResource NullVis}}">
+                            <StackPanel>
+                                <TextBlock Text="Dziennik ostatniej aktualizacji" Style="{StaticResource CardTitle}" Margin="0,0,0,8"/>
+                                <Border Background="{DynamicResource SurfaceAlt}" CornerRadius="10" Padding="12,10">
+                                    <TextBlock Text="{Binding LinLog}" Style="{StaticResource Mono}" FontSize="11.5" TextWrapping="Wrap"/>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
                 </StackPanel>
             </ScrollViewer>
 

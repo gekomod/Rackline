@@ -37,6 +37,7 @@
 - **Tabbed SSH / Telnet console** — per-vendor command snippets, broadcast to many sessions, session recording.
 - **Automatic config backups** — daily running-config backups, change detection, line-by-line diff, one-click restore.
 - **Port configuration** — state, description, VLANs (access/trunk), PoE and speed for MikroTik, Allied Telesis and Cisco, with a change summary before applying.
+- **Linux updates over SSH** — list of pending apt / dnf / yum packages with security fixes marked, upgrade all or selected packages, reboot when required.
 - **Network topology** — discovered from LLDP/CDP at layer 2 and 3.
 - **Alerts and on-call** — thresholds, maintenance windows, Teams / e-mail / SMS.
 - **Multi-client** — separate client environments, roles, credential vault, Microsoft Entra ID sign-in.

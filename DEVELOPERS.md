@@ -9,11 +9,10 @@ oraz łączy się z nimi przez **SSH**.
 | Co | Gdzie |
 |---|---|
 | **Instalator (kreator)** | `artifacts\Rackline-Setup-<wersja>.exe` (np. 3.3.0) |
-| Instalator MSI (GPO / Intune, cicha instalacja) | `artifacts\installer\Rackline-<wersja>-x64.msi` |
+| Instalator MSI (GPO / Intune, cicha instalacja) | `artifacts\installer\Rackline-<wersja>-x64-pl-PL.msi` / `…-en-US.msi` |
 | Login | konto ustawione w kroku „Konto administratora” instalatora |
 | Login bez kreatora (MSI / dane przykładowe) | `a.kowalczyk@msp-serwis.pl` / `Rackline2026!` |
-| Dane | `%LOCALAPPDATA%\Rackline
-ackline.db` (SQLite) + `metrics\`, `configs\`, `sessions\`, `backups\` |
+| Dane | `%LOCALAPPDATA%\Rackline\rackline.db` (SQLite) + `metrics\`, `configs\`, `sessions\`, `backups\` |
 | Wersja | jedno źródło: `Directory.Build.props` (`RacklineVersion`) — podnoś przy każdym wydaniu |
 
 ## Praca w tle, powiadomienia i progi
@@ -129,6 +128,15 @@ Kreator wg projektu „Instalator aplikacji · 6 kroków” (natywny WPF, .NET F
 Dezinstalator (`Uninstall.exe`, ten sam wygląd) jest w „Aplikacje i funkcje”; pyta, czy usunąć też dane użytkownika.
 Cicho: `Uninstall.exe /uninstall /quiet` (dane zostają). Nie instaluj jednocześnie wersji MSI i Setup.exe.
 
+**Języki instalatora (3.12): polski i angielski.** Kreator wybiera język Windows (polski → PL, każdy inny → EN);
+przełącznik **PL | EN** jest na pasku tytułu do chwili rozpoczęcia instalacji, a `Rackline-Setup.exe /lang=en` wymusza język.
+Wybór trafia do rejestru (`HKLM\…\Uninstall\Rackline`, wartość `Language`) i do `provision.json` (`"Language"`) —
+dezinstalator i cicha aktualizacja (`/update`) używają tego samego języka, aplikacja odczyta go, gdy dostanie tłumaczenia.
+Teksty: `installer/setup/Strings.cs` (każdy klucz PL + EN, te same `{0}` — pilnuje test `SetupStringsTests`);
+licencja / informacje o wersji: `installer/License.txt` i `License.en.txt` → `python tools/make_license_rtf.py` tworzy
+`License.rtf` / `License.en.rtf` dla MSI. MSI buduje się w dwóch kulturach (`installer/pl-PL.wxl`, `en-US.wxl`; okna WixUI są
+tłumaczone przez WiX) — dwa pliki o tym samym UpgradeCode, wdrażaj jeden z nich.
+
 1. **Urządzenia → Dodaj urządzenie** — adres IP, **login i hasło** (zapisywane przy urządzeniu, szyfrowane DPAPI),
    opcjonalnie SNMP community, oraz **typ**: MikroTik — REST API, MikroTik — SNMP, Router — SNMP, Switch + SNMP,
    Switch (ping), Access point, Serwer Linux / Windows, Inne — tylko ping.
@@ -225,6 +233,31 @@ Przed zastosowaniem okno **Podsumowanie zmian** pokazuje każdą zmianę linia p
 - Każda zmiana trafia do dziennika zdarzeń (`action`) z nazwą użytkownika Rackline; po zastosowaniu urządzenie jest odpytywane ponownie.
 - Kod: `Services/Ports/` (`PortDrivers.For` wybiera sterownik), formularz `ViewModels/PortEditor.cs`, testy `tests/Rackline.Tests`.
   Dawna nazwa uprawnienia „Aktualizacje, zasilanie i szablony MikroTik” jest automatycznie zmieniana na nową.
+
+## Aktualizacje Linux (3.12)
+
+Zakładka **Aktualizacje** serwera z Linuksem (dostęp SSH, opis systemu z Ubuntu/Debian/RHEL/Rocky/Alma/CentOS/Fedora itp.;
+bez Synology, QNAP, UniFi, ESXi i RouterOS) — tylko konta z uprawnieniem „Aktualizacje, zasilanie, porty i szablony”.
+
+- **Sprawdzenie**: jedno polecenie rozpoznaje uid, menedżer pakietów (`apt-get`, `dnf`, `yum`) i system (`/etc/os-release`).
+  apt: `apt-get update -qq` (przez sudo; błąd sieci = ostrzeżenie), `apt list --upgradable`, `/var/run/reboot-required`.
+  dnf/yum: `check-update` (kod 100 = są aktualizacje), `rpm -qa`, `updateinfo list security`, `needs-restarting -r`.
+- **Aktualizacja** wszystkich albo zaznaczonych pakietów (przycisk „Zaznacz poprawki bezpieczeństwa”).
+  apt: `apt-get -y upgrade --with-new-pkgs` z `--force-confdef --force-confold` (zostają obecne pliki konfiguracyjne, nic nie jest usuwane),
+  zaznaczone: `install --only-upgrade`; dnf: `dnf -y upgrade`; yum: `yum -y update`. apt czeka do 5 min na blokadę dpkg
+  (`DPkg::Lock::Timeout=300`, np. gdy działa unattended-upgrades).
+- Aktualizacja działa **w tle na serwerze** (`trap '' HUP`, wynik w `/var/log/rackline-upgrade.log` i `.rc`); Rackline sprawdza ją
+  co 5 s do 30 min. Zerwane połączenie ani zamknięcie programu nie przerywa dpkg / rpm — w oknie pojawia się „wynik nieznany”
+  i wpis w dzienniku zdarzeń. W oknie ostatnie 40 linii dziennika.
+- Wszystkie polecenia działają z `LC_ALL=C` (parsery czytają angielski tekst niezależnie od języka serwera); polecenie przez sudo
+  dostaje `</dev/null`, więc hasło nie trafi do apt / dpkg, gdy sudo go nie pyta (NOPASSWD). Hasło ze znakiem nowej linii jest odrzucane.
+- **sudo**: konto inne niż root używa `sudo -S` z hasłem urządzenia podanym na stdin (hasło nie trafia do wiersza poleceń).
+  Złe hasło lub brak uprawnień sudo daje czytelny komunikat.
+- Urządzenia monitorowane przez API (Proxmox `hv`, test HTTP, Xiaomi) nie mają tej zakładki — ich dane logowania nie służą do SSH.
+- **Restart**: gdy system go wymaga, przycisk „Uruchom ponownie” planuje `shutdown -r +1`.
+- Każda aktualizacja i restart trafiają do dziennika zdarzeń (`action`) z nazwą użytkownika Rackline.
+- Kod: `Services/LinuxUpdates.cs` (parsery i przebieg na interfejsie `IShellRunner`), widok w `ViewModels/DevicePages.cs`,
+  testy `tests/Rackline.Tests/LinuxUpdatesTests.cs`. zypper (SUSE) nie jest obsługiwany.
 
 ## Budowanie
 

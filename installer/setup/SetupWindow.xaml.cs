@@ -82,14 +82,10 @@ namespace RacklineSetup
             _uninstall = uninstall;
             _update = update && !uninstall && Engine.ExistingInstallFolder != null;
             InitializeComponent();
-            Title = WindowTitle;
             DataContext = this;
             SourceInitialized += (_, __) => RoundCorners();
 
-            var names = uninstall
-                ? new[] { "Potwierdzenie", "Odinstalowanie", "Zakończenie" }
-                : new[] { "Witamy", "Licencja", "Lokalizacja i składniki", "Konto administratora", "Instalacja", "Zakończenie" };
-            Steps = new ObservableCollection<StepItem>(names.Select((n, i) => new StepItem { Number = (i + 1).ToString(), Label = n }));
+            Steps = new ObservableCollection<StepItem>(StepNames().Select((n, i) => new StepItem { Number = (i + 1).ToString(), Label = n }));
             _panels = uninstall
                 ? new FrameworkElement[] { PUninstall, PInstall, PDone }
                 : new FrameworkElement[] { PWelcome, PLicense, PLocation, PAccount, PInstall, PDone };
@@ -101,15 +97,7 @@ namespace RacklineSetup
             }
             else
             {
-                LicenseText.Text = Engine.ResourceText("License.txt").Replace("## ", "").Replace("# ", "");
-                BuildRequirements();
-                Components = new ObservableCollection<ComponentItem>
-                {
-                    new ComponentItem { Key = "app", Name = "Konsola Rackline", Desc = "Wymagane · monitoring SNMP, konsola SSH, kopie konfiguracji, topologia", Size = Engine.Size(Engine.PayloadBytes), IsOptional = false },
-                    new ComponentItem { Key = "start", Name = "Skrót w menu Start", Desc = "Dla wszystkich użytkowników tego komputera", Size = "" },
-                    new ComponentItem { Key = "desktop", Name = "Skrót na pulpicie", Desc = "Dla wszystkich użytkowników", Size = "" },
-                    new ComponentItem { Key = "autostart", Name = "Uruchamiaj przy logowaniu do Windows", Desc = "Monitoring i zaplanowane kopie działają tylko, gdy aplikacja jest uruchomiona", Size = "", IsChecked = false },
-                };
+                Components = BuildComponents(null);
                 if (_update)
                 {
                     Components.First(c => c.Key == "start").IsChecked = File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "Rackline.lnk"));
@@ -127,19 +115,77 @@ namespace RacklineSetup
                     };
                 }
             }
+            ApplyTexts();
             Show(0);
+        }
+
+        // ── Language ─────────────────────────────────────────────
+
+        public Strings S => Strings.Current;
+        public bool ShowLanguage => !_busy && !_finished;
+
+        private string[] StepNames() => (_uninstall
+            ? new[] { "step_confirm", "step_uninstall", "step_done" }
+            : new[] { "step_welcome", "step_license", "step_location", "step_account", "step_install", "step_done" }).Select(Strings.T).ToArray();
+
+        private ObservableCollection<ComponentItem> BuildComponents(ObservableCollection<ComponentItem> previous)
+        {
+            bool Was(string key, bool dflt) => previous?.FirstOrDefault(c => c.Key == key)?.IsChecked ?? dflt;
+            return new ObservableCollection<ComponentItem>
+            {
+                new ComponentItem { Key = "app", Name = Strings.T("comp_app"), Desc = Strings.T("comp_app_desc"), Size = Engine.Size(Engine.PayloadBytes), IsOptional = false },
+                new ComponentItem { Key = "start", Name = Strings.T("comp_start"), Desc = Strings.T("comp_start_desc"), Size = "", IsChecked = Was("start", true) },
+                new ComponentItem { Key = "desktop", Name = Strings.T("comp_desktop"), Desc = Strings.T("comp_desktop_desc"), Size = "", IsChecked = Was("desktop", true) },
+                new ComponentItem { Key = "autostart", Name = Strings.T("comp_autostart"), Desc = Strings.T("comp_autostart_desc"), Size = "", IsChecked = Was("autostart", false) },
+            };
+        }
+
+        /// <summary>Texts built in code (steps, components, requirements, licence, title); XAML texts follow <see cref="S"/> by themselves.</summary>
+        private void ApplyTexts()
+        {
+            Title = WindowTitle;
+            var names = StepNames();
+            for (int i = 0; i < Steps.Count; i++) Steps[i] = new StepItem { Number = Steps[i].Number, Label = names[i], State = Steps[i].State };
+            if (!_uninstall)
+            {
+                LicenseText.Text = Engine.LicenseText.Replace("## ", "").Replace("# ", "");
+                Requirements.Clear();
+                BuildRequirements();
+                Components = BuildComponents(Components);
+                Raise(nameof(Components));
+            }
+            var primary = (Brush)FindResource("PrimaryHover");
+            var muted = (Brush)FindResource("Muted");
+            foreach (var b in new[] { LangPl, LangEn })
+            {
+                var active = (string)b.Tag == S.Language;
+                b.Foreground = active ? primary : muted;
+                b.Background = active ? InfoBg : Brushes.Transparent;
+                b.FontWeight = active ? FontWeights.Bold : FontWeights.SemiBold;
+            }
+            foreach (var p in new[] { nameof(S), nameof(WindowTitle), nameof(RequiredText), nameof(DataInfo), nameof(ProgressTitle), nameof(ProgressLead), nameof(UninstallLead), nameof(UserDataText), nameof(ShowLanguage) })
+                Raise(p);
+            Validate(null, null);
+            RaiseAll();
+        }
+
+        private void Language_Click(object sender, RoutedEventArgs e)
+        {
+            if (_busy || _finished) return;
+            S.Language = (string)((FrameworkElement)sender).Tag;
+            ApplyTexts();
         }
 
         // ── Bindable state ───────────────────────────────────────
 
-        public string WindowTitle => _uninstall ? "Dezinstalator Rackline " + Engine.Version : "Instalator Rackline " + Engine.Version;
+        public string WindowTitle => Strings.Tf(_uninstall ? "title_uninstall" : "title_install", Engine.Version);
         public ObservableCollection<StepItem> Steps { get; }
         public ObservableCollection<ReqItem> Requirements { get; } = new ObservableCollection<ReqItem>();
-        public ObservableCollection<ComponentItem> Components { get; }
+        public ObservableCollection<ComponentItem> Components { get; private set; }
         public ObservableCollection<LogItem> Log { get; } = new ObservableCollection<LogItem>();
 
         public string Folder { get => _folder; set { _folder = value; Raise(); Raise(nameof(FreeText)); } }
-        public string RequiredText => "Wymagane: " + Engine.Size(Engine.PayloadBytes);
+        public string RequiredText => Strings.Tf("required", Engine.Size(Engine.PayloadBytes));
         public string FreeText
         {
             get
@@ -147,18 +193,18 @@ namespace RacklineSetup
                 var free = Engine.FreeBytes(Folder);
                 string drive;
                 try { drive = Path.GetPathRoot(Path.GetFullPath(Folder)).TrimEnd('\\'); } catch (Exception) { drive = "?"; }
-                return free < 0 ? "Nieprawidłowy folder" : $"Dostępne na {drive} {Engine.Size(free)}";
+                return free < 0 ? Strings.T("folder_invalid") : Strings.Tf("free_on", drive, Engine.Size(free));
             }
         }
 
         public bool NeedsAccount => !Engine.UserDataExists;
         public string DataInfo => Engine.UserDataExists
-            ? $"Wykryto istniejące dane w {Engine.UserDataFolder} — Twoje konto i dane zostaną zachowane."
-            : $"Dane: {Engine.UserDataFolder} · hasła urządzeń szyfrowane Windows DPAPI";
+            ? Strings.Tf("account_data_existing", Engine.UserDataFolder)
+            : Strings.Tf("account_data_new", Engine.UserDataFolder);
         public string AccountError { get; private set; } = "";
 
-        public string ProgressTitle => _uninstall ? "Odinstalowywanie…" : "Instalowanie…";
-        public string ProgressLead => _uninstall ? "To potrwa kilka sekund." : "To potrwa około minuty.";
+        public string ProgressTitle => Strings.T(_uninstall ? "progress_uninstall" : "progress_install");
+        public string ProgressLead => Strings.T(_uninstall ? "progress_uninstall_lead" : "progress_install_lead");
         public double Percent { get; private set; }
         public string PercentText => $"{Math.Round(Percent)}%";
         public string CurrentAction { get; private set; } = "";
@@ -173,8 +219,8 @@ namespace RacklineSetup
         public double DoneIconHeight => _failed ? 18 : 13;
         public bool ShowLaunchOptions => !_uninstall && !_failed;
 
-        public string UninstallLead => $"Rackline {Engine.ExistingVersion ?? Engine.Version} zostanie usunięty z folderu {_folder}.";
-        public string UserDataText => $"Baza, historia metryk, kopie konfiguracji i nagrania sesji z {Engine.UserDataFolder}. Bez zaznaczenia dane zostaną zachowane na wypadek ponownej instalacji.";
+        public string UninstallLead => Strings.Tf("uninstall_lead", Engine.ExistingVersion ?? Engine.Version, _folder);
+        public string UserDataText => Strings.Tf("uninstall_data_text", Engine.UserDataFolder);
 
         public bool ShowCancel => !_finished;
         public bool CanCancel => !_busy;
@@ -185,10 +231,10 @@ namespace RacklineSetup
             get
             {
                 var p = _panels[_index];
-                if (p == PDone) return "Zakończ";
-                if (p == PUninstall) return "Odinstaluj";
-                if (p == PAccount) return "Zainstaluj";
-                return "Dalej";
+                if (p == PDone) return Strings.T("btn_finish");
+                if (p == PUninstall) return Strings.T("btn_uninstall");
+                if (p == PAccount) return Strings.T("btn_install");
+                return Strings.T("btn_next");
             }
         }
 
@@ -210,7 +256,7 @@ namespace RacklineSetup
         {
             foreach (var p in new[] { nameof(CanBack), nameof(CanNext), nameof(NextText), nameof(ShowCancel), nameof(CanCancel), nameof(Percent), nameof(PercentText),
                          nameof(CurrentAction), nameof(CurrentFile), nameof(DoneTitle), nameof(DoneText), nameof(DoneRing), nameof(DoneSoft), nameof(DoneSolid),
-                         nameof(DoneIcon), nameof(DoneIconHeight), nameof(ShowLaunchOptions), nameof(AccountError), nameof(FreeText) })
+                         nameof(DoneIcon), nameof(DoneIconHeight), nameof(ShowLaunchOptions), nameof(AccountError), nameof(FreeText), nameof(ShowLanguage) })
                 Raise(p);
         }
 
@@ -241,22 +287,22 @@ namespace RacklineSetup
             try
             {
                 var full = Path.GetFullPath(Folder);
-                if (!Path.IsPathRooted(Folder) || full.Length < 4) return "Podaj pełną ścieżkę folderu.";
+                if (!Path.IsPathRooted(Folder) || full.Length < 4) return Strings.T("folder_full_path");
                 var free = Engine.FreeBytes(full);
-                if (free >= 0 && free < Engine.PayloadBytes) return "Za mało miejsca na dysku.";
+                if (free >= 0 && free < Engine.PayloadBytes) return Strings.T("folder_no_space");
                 return null;
             }
-            catch (Exception) { return "Nieprawidłowa ścieżka."; }
+            catch (Exception) { return Strings.T("folder_bad_path"); }
         }
 
         /// <summary>Validation message for the account form, or null when complete. Shown only once fields are filled in.</summary>
         private string AccountProblem(out bool show)
         {
             show = AdminName.Text.Length > 0 || AdminEmail.Text.Length > 0 || Pass1.Password.Length > 0;
-            if (AdminName.Text.Trim().Length < 3) return "Podaj imię i nazwisko.";
-            if (!AdminEmail.Text.Contains("@") || AdminEmail.Text.Trim().Contains(" ")) return "Podaj prawidłowy adres e-mail.";
-            if (Pass1.Password.Length < 8) return "Hasło musi mieć co najmniej 8 znaków.";
-            if (Pass1.Password != Pass2.Password) { show = Pass2.Password.Length > 0; return "Hasła nie są identyczne."; }
+            if (AdminName.Text.Trim().Length < 3) return Strings.T("err_name");
+            if (!AdminEmail.Text.Contains("@") || AdminEmail.Text.Trim().Contains(" ")) return Strings.T("err_email");
+            if (Pass1.Password.Length < 8) return Strings.T("err_pass_short");
+            if (Pass1.Password != Pass2.Password) { show = Pass2.Password.Length > 0; return Strings.T("err_pass_mismatch"); }
             return null;
         }
 
@@ -283,7 +329,7 @@ namespace RacklineSetup
         {
             if (_busy) return;
             if (_finished) { Finish(); return; }
-            var r = MessageBox.Show(this, _uninstall ? "Przerwać odinstalowanie?" : "Przerwać instalację Rackline?", WindowTitle, MessageBoxButton.YesNo, MessageBoxImage.Question);
+            var r = MessageBox.Show(this, Strings.T(_uninstall ? "confirm_cancel_uninstall" : "confirm_cancel_install"), WindowTitle, MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (r == MessageBoxResult.Yes) Close();
         }
 
@@ -295,7 +341,7 @@ namespace RacklineSetup
 
         private void Browse_Click(object sender, RoutedEventArgs e)
         {
-            using (var dlg = new System.Windows.Forms.FolderBrowserDialog { Description = "Wybierz folder instalacji Rackline", SelectedPath = Folder, ShowNewFolderButton = true })
+            using (var dlg = new System.Windows.Forms.FolderBrowserDialog { Description = Strings.T("browse_title"), SelectedPath = Folder, ShowNewFolderButton = true })
             {
                 if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
                 var chosen = dlg.SelectedPath;
@@ -313,14 +359,15 @@ namespace RacklineSetup
             ReqItem Bad(string label, string meta) => new ReqItem { Mark = "!", Bg = RedBg, Fg = Brushes.White, Label = label, Meta = meta, MetaColor = RedText };
             ReqItem Info(string mark, string label, string meta) => new ReqItem { Mark = mark, Bg = InfoBg, Fg = InfoFg, Label = label, Meta = meta, MetaColor = InfoFg };
 
-            Requirements.Add(Engine.IsSupportedWindows ? Ok("Windows 10 / 11, 64-bit", Engine.WindowsName) : Bad("Windows 10 / 11, 64-bit", Engine.WindowsName + " — nieobsługiwany"));
-            Requirements.Add(Engine.IsAdmin ? Ok("Uprawnienia administratora", "Tak") : Bad("Uprawnienia administratora", "Brak"));
+            Requirements.Add(Engine.IsSupportedWindows ? Ok("Windows 10 / 11, 64-bit", Engine.WindowsName) : Bad("Windows 10 / 11, 64-bit", Strings.Tf("req_windows_unsupported", Engine.WindowsName)));
+            Requirements.Add(Engine.IsAdmin ? Ok(Strings.T("req_admin"), Strings.T("yes")) : Bad(Strings.T("req_admin"), Strings.T("no_admin")));
             var free = Engine.FreeBytes(Folder);
             var need = Engine.PayloadBytes;
-            Requirements.Add(free < 0 || free >= need ? Ok("Wolne miejsce: " + Engine.Size(need), Engine.Size(free) + " dostępne") : Bad("Wolne miejsce: " + Engine.Size(need), "tylko " + Engine.Size(free)));
-            Requirements.Add(Ok("Środowisko .NET 8", "wbudowane w aplikację"));
+            var space = Strings.Tf("req_space", Engine.Size(need));
+            Requirements.Add(free < 0 || free >= need ? Ok(space, Strings.Tf("req_space_free", Engine.Size(free))) : Bad(space, Strings.Tf("req_space_only", Engine.Size(free))));
+            Requirements.Add(Ok(Strings.T("req_dotnet"), Strings.T("req_dotnet_meta")));
             if (Engine.ExistingVersion != null)
-                Requirements.Add(Info("↑", $"Zainstalowana wersja {Engine.ExistingVersion}", "zostanie zaktualizowana"));
+                Requirements.Add(Info("↑", Strings.Tf("req_existing", Engine.ExistingVersion), Strings.T("req_existing_meta")));
         }
 
         // ── Install / uninstall ──────────────────────────────────
@@ -358,19 +405,19 @@ namespace RacklineSetup
             Log.Clear();
             foreach (var s in Engine.PlanSteps(o)) Log.Add(new LogItem { Label = s });
             SetBusy(true);
-            SetProgress(0, "Przygotowanie", "");
+            SetProgress(0, Strings.T("preparing"), "");
             try
             {
                 await Task.Run(() => Engine.Install(o,
                     (i, state, meta) => Dispatcher.Invoke(() => { Log[i].State = state; if (meta.Length > 0) Log[i].Meta = meta; }),
                     (pct, action, file) => Dispatcher.BeginInvoke(new Action(() => SetProgress(pct, action, file))),
                     CancellationToken.None));
-                Done(false, "Rackline jest gotowy",
-                    $"Zainstalowano aplikację w {o.Folder}." + (o.AdminEmail != null ? $" Zaloguj się jako {o.AdminEmail}." : " Twoje dane i konto zostały zachowane."));
+                Done(false, Strings.T("done_ready"),
+                    Strings.Tf("done_installed", o.Folder) + (o.AdminEmail != null ? Strings.Tf("done_sign_in", o.AdminEmail) : Strings.T("done_kept")));
             }
             catch (Exception ex)
             {
-                Done(true, "Instalacja nie powiodła się", ex.Message);
+                Done(true, Strings.T("done_install_failed"), ex.Message);
             }
         }
 
@@ -381,7 +428,7 @@ namespace RacklineSetup
             var steps = Engine.UninstallSteps(removeData);
             foreach (var s in steps) Log.Add(new LogItem { Label = s });
             SetBusy(true);
-            SetProgress(0, "Przygotowanie", _folder);
+            SetProgress(0, Strings.T("preparing"), _folder);
             try
             {
                 await Task.Run(() => Engine.Uninstall(_folder, removeData, (i, state, meta) => Dispatcher.Invoke(() =>
@@ -390,11 +437,11 @@ namespace RacklineSetup
                     if (meta.Length > 0) Log[i].Meta = meta;
                     SetProgress((i + (state == 2 ? 1 : 0.5)) * 100.0 / steps.Count, steps[i], _folder);
                 })));
-                Done(false, "Rackline został odinstalowany", removeData ? "Usunięto program i Twoje dane." : $"Twoje dane pozostały w {Engine.UserDataFolder}.");
+                Done(false, Strings.T("done_uninstalled"), removeData ? Strings.T("done_removed_data") : Strings.Tf("done_data_left", Engine.UserDataFolder));
             }
             catch (Exception ex)
             {
-                Done(true, "Odinstalowanie nie powiodło się", ex.Message);
+                Done(true, Strings.T("done_uninstall_failed"), ex.Message);
             }
         }
 
@@ -415,7 +462,7 @@ namespace RacklineSetup
             if (!_uninstall && !_failed)
             {
                 if (ShowInfo.IsChecked == true)
-                    try { Process.Start("notepad.exe", $"\"{Path.Combine(Folder, "Informacje o wersji.txt")}\""); } catch (Exception) { }
+                    try { Process.Start("notepad.exe", $"\"{Path.Combine(Folder, Strings.T("notes_file"))}\""); } catch (Exception) { }
                 if (LaunchNow.IsChecked == true) Engine.LaunchUnelevated(Path.Combine(Folder, "Rackline.exe"));
             }
             if (_uninstall && !_failed && string.Equals(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), _folder, StringComparison.OrdinalIgnoreCase))

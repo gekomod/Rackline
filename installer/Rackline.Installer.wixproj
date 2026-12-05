@@ -6,7 +6,8 @@
   <PropertyGroup>
     <OutputName>Rackline-$(RacklineVersion)-x64</OutputName>
     <InstallerPlatform>x64</InstallerPlatform>
-    <Cultures>pl-PL</Cultures>
+    <!-- One MSI per language: artifacts\installer\pl-PL\ and artifacts\installer\en-US\ (build.ps1 renames them). -->
+    <Cultures>pl-PL;en-US</Cultures>
     <PublishDir Condition="'$(PublishDir)' == ''">$(MSBuildThisFileDirectory)..\artifacts\publish</PublishDir>
     <DefineConstants>Version=$(RacklineVersion);PublishDir=$(PublishDir);AssetsDir=$(MSBuildThisFileDirectory)..\src\Rackline\Assets</DefineConstants>
     <OutputPath>$(MSBuildThisFileDirectory)..\artifacts\installer\</OutputPath>

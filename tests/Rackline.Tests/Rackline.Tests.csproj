@@ -21,4 +21,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Rackline\Rackline.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Installer translations (the installer targets .NET Framework 4.8; this file has no WPF dependency). -->
+    <Compile Include="..\..\installer\setup\Strings.cs" Link="Setup\Strings.cs" />
+  </ItemGroup>
 </Project>

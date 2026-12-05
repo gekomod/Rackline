@@ -34,6 +34,7 @@
     <Resource Include="..\..\src\Rackline\Assets\Fonts\PlusJakartaSans-*.ttf" Link="Fonts\%(Filename)%(Extension)" />
     <Resource Include="..\..\src\Rackline\Assets\rackline.ico" Link="rackline.ico" />
     <EmbeddedResource Include="..\License.txt" LogicalName="License.txt" />
+    <EmbeddedResource Include="..\License.en.txt" LogicalName="License.en.txt" WithCulture="false" />
     <EmbeddedResource Include="..\THIRD-PARTY-NOTICES.txt" LogicalName="THIRD-PARTY-NOTICES.txt" />
   </ItemGroup>
 

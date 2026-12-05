@@ -8,7 +8,7 @@
   2. Builds the graphical installer (design "Instalator aplikacji · 6 kroków"):
        artifacts\Rackline-Setup-3.2.0.exe   ← for people (wizard, uninstaller in "Apps & features")
   3. Builds the WiX v5 MSI for unattended deployment (GPO / Intune):
-       artifacts\installer\Rackline-3.2.0-x64.msi
+       artifacts\installer\Rackline-<version>-x64-pl-PL.msi and ...-en-US.msi (MSI wizard language)
 
   Requirements: .NET 8 SDK. WiX and libraries are restored from NuGet; the setup targets
   .NET Framework 4.8 (built into Windows 10/11) via reference assemblies from NuGet.
@@ -62,5 +62,11 @@ Write-Host '==> Budowanie instalatora MSI (WiX, wdrożenia GPO/Intune)…' -Fore
 dotnet build (Join-Path $root 'installer\Rackline.Installer.wixproj') -c $Configuration -p:PublishDir="$publishDir" -nologo
 if ($LASTEXITCODE -ne 0) { throw 'Budowanie instalatora MSI nie powiodło się.' }
 
-$msi = Get-ChildItem (Join-Path $root 'artifacts\installer') -Recurse -Filter "Rackline-$version-x64.msi" | Select-Object -First 1
-Write-Host "Gotowe: $($msi.FullName) ($([math]::Round($msi.Length / 1MB, 1)) MB)" -ForegroundColor Green
+$msiDir = Join-Path $root 'artifacts\installer'
+foreach ($culture in 'pl-PL', 'en-US') {
+    $built = Get-ChildItem (Join-Path $msiDir $culture) -Filter "Rackline-$version-x64.msi" | Select-Object -First 1
+    if (-not $built) { throw "Brak MSI dla $culture." }
+    $msi = Join-Path $msiDir "Rackline-$version-x64-$culture.msi"
+    Copy-Item $built.FullName $msi -Force
+    Write-Host "Gotowe: $msi ($([math]::Round((Get-Item $msi).Length / 1MB, 1)) MB)" -ForegroundColor Green
+}
