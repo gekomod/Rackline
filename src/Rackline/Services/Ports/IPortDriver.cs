@@ -13,4 +13,7 @@ public interface IPortDriver
 {
     Task<(PortConfig Config, PortCapabilities Caps)> ReadAsync(PortContext ctx, string ifName, CancellationToken ct);
     Task<PortApplyResult> ApplyAsync(PortContext ctx, string ifName, PortConfig before, PortConfig after, CancellationToken ct);
+    /// <summary>Extra lines for the summary screen (what the change will do besides the plain diff).</summary>
+    Task<IReadOnlyList<string>> PreviewNotesAsync(PortContext ctx, string ifName, PortConfig before, PortConfig after, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
 }
