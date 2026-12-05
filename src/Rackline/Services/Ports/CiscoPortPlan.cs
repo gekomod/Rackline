@@ -67,17 +67,27 @@ public static class CiscoPortPlan
         d == CiscoDialect.Catalyst ? new[] { "write memory" } : new[] { "copy running-config startup-config" };
 
     /// <summary>Parses "show running-config interface X". Access VLAN defaults to 1; a trunk has no PVID.</summary>
-    public static PortConfig ParseInterface(string text)
+    public static PortConfig ParseInterface(string text, CiscoDialect d = CiscoDialect.Catalyst)
     {
         var lines = text.Replace("\r", "").Split('\n').Select(l => l.Trim()).ToList();
         string? Arg(string prefix) => lines.FirstOrDefault(l => l.StartsWith(prefix + " ", StringComparison.Ordinal))?[(prefix.Length + 1)..].Trim();
         var trunk = lines.Contains("switchport mode trunk");
         var access = int.TryParse(Arg("switchport access vlan"), out var av) ? av : 1;
         var native = int.TryParse(Arg("switchport trunk native vlan"), out var nv) ? nv : 1;
-        IReadOnlyList<int> allowed = Array.Empty<int>();
-        var al = Arg("switchport trunk allowed vlan");
-        if (al != null && !al.StartsWith("none"))
-            try { allowed = VlanList.Parse(al.Replace("add ", "")); } catch (FormatException) { }
+        // IOS: no "allowed vlan" line = every VLAN; long lists continue on "allowed vlan add …" lines. SMB: no line = none.
+        var allowedSet = new SortedSet<int>(d == CiscoDialect.Catalyst ? Enumerable.Range(1, 4094) : Enumerable.Empty<int>());
+        const string Allowed = "switchport trunk allowed vlan ";
+        foreach (var l in lines.Where(l => l.StartsWith(Allowed, StringComparison.Ordinal)).Select(l => l[Allowed.Length..].Trim()))
+        {
+            static IEnumerable<int> P(string s) { try { return VlanList.Parse(s); } catch (FormatException) { return Array.Empty<int>(); } }
+            if (l.StartsWith("add ")) allowedSet.UnionWith(P(l[4..]));
+            else if (l.StartsWith("remove ")) allowedSet.ExceptWith(P(l[7..]));
+            else if (l.StartsWith("except ")) { allowedSet = new SortedSet<int>(Enumerable.Range(1, 4094)); allowedSet.ExceptWith(P(l[7..])); }
+            else if (l == "none") allowedSet.Clear();
+            else if (l == "all") allowedSet = new SortedSet<int>(Enumerable.Range(1, 4094));
+            else allowedSet = new SortedSet<int>(P(l));
+        }
+        IReadOnlyList<int> allowed = allowedSet.ToList();
         return new PortConfig(!lines.Contains("shutdown"), Arg("description") ?? "", trunk ? null : access,
             trunk ? allowed : Array.Empty<int>(), trunk ? PortMode.Trunk : PortMode.Access, trunk ? native : null, null, null);
     }

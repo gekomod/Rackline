@@ -20,7 +20,7 @@ public class PortEditorTests
     private static readonly PortCapabilities AlliedCaps = new(true, true, true, false, false, false, false, new[] { 1, 10 }, null);
     private static readonly PortCapabilities MtCaps = new(true, true, true, true, false, true, true, new[] { 1, 10, 20 }, null);
     private static readonly PortCapabilities CiscoCaps = new(true, true, true, true, true, true, false, new[] { 1, 10, 20 }, null);
-    private static readonly (string, string)? Mgmt = ("ether1", "port WAN / uplink");
+    private static readonly IReadOnlyList<(string, string)> Mgmt = new[] { ("ether1", "port WAN / uplink") };
 
     [Fact] public void Guard_blocks_disabling_mgmt_port() => Assert.NotNull(PortEditor.Guard(Cfg(), Cfg() with { Enabled = false }, Mgmt, "ether1", acknowledged: false));
     [Fact] public void Guard_allows_with_ack() => Assert.Null(PortEditor.Guard(Cfg(), Cfg() with { Enabled = false }, Mgmt, "ether1", acknowledged: true));
@@ -31,6 +31,14 @@ public class PortEditorTests
     [Fact] public void Guard_rejects_unknown_vlan() => Assert.Equal("VLAN 99 nie istnieje na urządzeniu.", PortEditor.Guard(Cfg(), Cfg() with { Pvid = 99 }, null, "ether5", false, vlans: new[] { 1, 10 }));
     [Fact] public void Guard_rejects_unknown_tagged() => Assert.Equal("VLAN 30 nie istnieje na urządzeniu.", PortEditor.Guard(Cfg(), Cfg() with { Tagged = new[] { 10, 30 } }, null, "ether5", false, vlans: new[] { 1, 10 }));
 
+    [Fact] public void Guard_any_listed_port_is_protected() => Assert.NotNull(PortEditor.Guard(Cfg(), Cfg() with { Enabled = false }, new[] { ("ether1", "WAN"), ("ether3", "Rackline") }, "ether3", false));
+    // Review: existing ranges (e.g. trunk 1-4094) must not block unrelated edits; only newly added VLANs are checked.
+    [Fact] public void Guard_checks_only_added_vlans() => Assert.Null(PortEditor.Guard(Cfg() with { Tagged = new[] { 2, 3, 10 } }, Cfg() with { Tagged = new[] { 2, 3, 10 }, Description = "x" }, null, "ether5", false, vlans: new[] { 1, 10 }));
+    private static Dictionary<string, string> Form(string descr) => new() { ["enabled"] = "Włączony", ["descr"] = descr, ["pvid"] = "1" };
+    [Fact] public void Parse_rejects_newline_in_description() => Assert.Throws<FormatException>(() => PortEditor.Parse(Form("a\nshutdown"), Cfg(), MtCaps));
+    [Fact] public void Parse_rejects_overlong_description() => Assert.Throws<FormatException>(() => PortEditor.Parse(Form(new string('a', 241)), Cfg(), MtCaps));
+    [Fact] public void Parse_rejects_question_mark_for_cisco() => Assert.Throws<FormatException>(() => PortEditor.Parse(Form("AP?"), Cfg(), CiscoCaps));
+    [Fact] public void Parse_allows_question_mark_elsewhere() => Assert.Equal("AP?", PortEditor.Parse(Form("AP?"), Cfg(), MtCaps).Description);
     [Fact] public void Fields_hide_unsupported() => Assert.DoesNotContain(PortEditor.Fields(Cfg(), AlliedCaps, false), f => f.Key is "tagged" or "poe" or "speed" or "mode" or "ack" or "native");
     [Fact] public void Fields_ack_for_mgmt() => Assert.Contains(PortEditor.Fields(Cfg(), AlliedCaps, true), f => f.Key == "ack" && f.Value == "Nie");
     [Fact] public void Fields_current_values() 

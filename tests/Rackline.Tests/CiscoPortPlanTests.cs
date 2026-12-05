@@ -102,3 +102,29 @@ public class CiscoPortPlanTests
         Assert.Contains("hasło enable", ex.Message);
     }
 }
+
+public class CiscoTrunkParseTests
+{
+    // Review: IOS splits long lists into "allowed vlan X" + "allowed vlan add Y" lines.
+    [Fact]
+    public void Continuation_lines_are_joined()
+        => Assert.Equal(new[] { 10, 20, 30, 31, 32 }, CiscoPortPlan.ParseInterface(string.Join(NL, "interface Gi1/0/1", " switchport trunk allowed vlan 10,20", " switchport trunk allowed vlan add 30-32", " switchport mode trunk", "end")).Tagged);
+
+    // Review: a Catalyst trunk with no "allowed vlan" line carries every VLAN, it is not empty.
+    [Fact]
+    public void Catalyst_trunk_without_list_allows_all()
+        => Assert.Equal(4094, CiscoPortPlan.ParseInterface(string.Join(NL, "interface Gi1/0/1", " switchport mode trunk", "end")).Tagged.Count);
+
+    [Fact]
+    public void Small_business_trunk_without_list_is_empty()
+        => Assert.Empty(CiscoPortPlan.ParseInterface(string.Join(NL, "interface gi5", " switchport mode trunk", "end"), CiscoDialect.SmallBusiness).Tagged);
+
+    [Fact]
+    public void Unchanged_all_list_sends_no_allowed_line()
+    {
+        var before = CiscoPortPlan.ParseInterface(string.Join(NL, "interface Gi1/0/1", " switchport mode trunk", "end"));
+        Assert.DoesNotContain(CiscoPortPlan.Build(CiscoDialect.Catalyst, "Gi1/0/1", before, before with { Description = "x" }), l => l.Contains("allowed"));
+    }
+
+    private const string NL = "\n";
+}

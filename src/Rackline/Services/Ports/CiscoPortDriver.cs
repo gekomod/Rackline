@@ -68,7 +68,7 @@ public sealed class CiscoPortDriver : IPortDriver
         if (SwitchCli.IsError(run)) throw new InvalidOperationException($"Switch nie zna interfejsu „{cli}”.");
         var poe = CiscoPortPlan.ParsePoe(SwitchCli.Run(shell, new[] { "show power inline " + cli }, _ => false, 1000));
         var vlans = CiscoPortPlan.ParseVlans(SwitchCli.Run(shell, new[] { "show vlan brief" }, _ => false, 1200));
-        var cfg = CiscoPortPlan.ParseInterface(run) with { PoeOn = poe };
+        var cfg = CiscoPortPlan.ParseInterface(run, d) with { PoeOn = poe };
         return (cfg, new PortCapabilities(true, true, true, true, true, poe != null, false, vlans, null));
     }), ct);
 

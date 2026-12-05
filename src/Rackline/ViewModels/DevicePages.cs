@@ -779,14 +779,15 @@ public sealed class DeviceDetailViewModel : PageViewModel
         PortConfig cfg; PortCapabilities caps;
         Busy = true;
         try { (cfg, caps) = await driver.ReadAsync(ctx, port.Name, CancellationToken.None); Store.Save(); }
-        catch (Exception ex) when (IsDeviceError(ex)) { Shell.ShowToast($"{Device.Host}: nie udało się odczytać portu {port.Name} — {Describe(ex)}", true); return; }
+        catch (Exception ex) when (IsDeviceError(ex)) { Shell.ShowToast($"{Device.Host}: nie udało się odczytać portu {port.Name} — {Describe(ex)}", true); return; } catch (Exception ex) { Shell.ShowToast($"{Device.Host}: nie udało się odczytać portu {port.Name} — nieoczekiwany błąd: {ex.Message}", true); return; }
         finally { Busy = false; }
 
         var mgmt = Device.Live is { } live ? ManagementPort.Find(Device, live, ManagementPort.LocalMacs(live)) : null;
-        var isMgmt = mgmt?.IfName == port.Name;
+        var mine = mgmt?.FirstOrDefault(x => x.IfName == port.Name);
+        var isMgmt = mine is { IfName: { Length: > 0 } };
         var subtitle = string.Join(" ", new[]
         {
-            isMgmt ? $"To port zarządzania ({mgmt!.Value.Reason})." : mgmt == null ? "Nie udało się ustalić portu, przez który Rackline łączy się z urządzeniem — zachowaj ostrożność." : null,
+            isMgmt ? $"To port zarządzania ({mine!.Value.Reason})." : mgmt == null ? "Nie udało się ustalić portu, przez który Rackline łączy się z urządzeniem — zachowaj ostrożność." : null,
             caps.VlanNote is { } note ? $"VLAN: {note}." : null,
             "Przed wysłaniem zobaczysz podsumowanie zmian.",
         }.Where(s => s != null));
@@ -808,6 +809,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
         IReadOnlyList<string> notes;
         try { notes = await driver.PreviewNotesAsync(ctx, port.Name, before, after, CancellationToken.None); }
         catch (Exception ex) when (IsDeviceError(ex)) { notes = Array.Empty<string>(); }
+        catch (Exception ex) { Shell.ShowToast($"{Device.Host}: nie udało się przygotować podsumowania — {ex.Message}", true); return; }
         var text = string.Join("\n", lines.Select(l => "• " + l).Concat(notes.Select(n => "• " + n)));
         Shell.ShowDialog(new FormDialogViewModel(Shell, $"Podsumowanie zmian · {port.Name}", text, "Zastosuj", Array.Empty<FormField>(), noFields =>
         {
@@ -827,14 +829,18 @@ public sealed class DeviceDetailViewModel : PageViewModel
             var detail = string.Join(" ", new[] { r.Message + "." }.Concat(r.Notes));
             Hub.Event(Device, "action", r.Saved ? StatusKind.Info : StatusKind.Warn, $"Port {port.Name}: {what}", $"{detail} · użytkownik Rackline: {Shell.User.Name}");
             Shell.ShowToast(r.Saved ? $"{Device.Host}: port {port.Name} zmieniony" : $"{Device.Host}: port {port.Name} zmieniony, ale niezapisany na stałe — {r.Notes.LastOrDefault()}", !r.Saved);
-            await Hub.Poller.PollAsync(new[] { Device });
         }
-        catch (Exception ex) when (IsDeviceError(ex))
+        catch (Exception ex)
         {
-            Hub.Event(Device, "action", StatusKind.Down, $"Port {port.Name}: zmiana nieudana", $"{what} — {Describe(ex)} · użytkownik Rackline: {Shell.User.Name}");
-            Shell.ShowToast($"{Device.Host}: zmiana portu {port.Name} nieudana — {Describe(ex)}", true);
+            // Any failure (also unexpected ones) is logged: the device may already be partly changed.
+            var why = IsDeviceError(ex) ? Describe(ex) : $"nieoczekiwany błąd: {ex.Message}";
+            Hub.Event(Device, "action", StatusKind.Down, $"Port {port.Name}: zmiana nieudana", $"{what} — {why} · użytkownik Rackline: {Shell.User.Name}");
+            Shell.ShowToast($"{Device.Host}: zmiana portu {port.Name} nieudana — {why}", true);
         }
-        finally { Busy = false; Rebuild(); }
+        finally { Busy = false; }
+        // Refresh outside the change's try: a failed poll must not be reported as a failed change.
+        try { await Hub.Poller.PollAsync(new[] { Device }); } catch (Exception) { }
+        Rebuild();
     }
 
     public RelayCommand ExportCsvCommand => _csv ??= new RelayCommand(ExportCsv);

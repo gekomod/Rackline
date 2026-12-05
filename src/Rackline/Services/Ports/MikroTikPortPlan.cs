@@ -31,7 +31,13 @@ public static class MikroTikPortPlan
     public static IReadOnlyList<RosOp> Build(string port, string ethId, string? bridgePortId, PortConfig before, PortConfig after,
         IReadOnlyList<BridgeVlan> vlans, bool legacySpeedNames = false)
     {
-        var ops = new List<RosOp>();
+        // Order: new bridge VLAN entries first, then entries that shrink, then the PVID, then ethernet settings — so a VLAN that
+        // other ports keep is never missing between two requests, and the port joins its new VLAN before it starts using it.
+        var ethOps = new List<RosOp>();
+        var adds = new List<RosOp>();
+        var sets = new List<RosOp>();
+        RosOp? pvidOp = null;
+        IReadOnlyList<RosOp> Result() => adds.Concat(sets).Concat(pvidOp != null ? new[] { pvidOp } : Array.Empty<RosOp>()).Concat(ethOps).ToList();
 
         var eth = new Dictionary<string, string>();
         if (before.Enabled != after.Enabled) eth["disabled"] = after.Enabled ? "no" : "yes";
@@ -46,16 +52,16 @@ public static class MikroTikPortPlan
                 eth["speed"] = (legacySpeedNames ? LegacySpeeds : Speeds).TryGetValue(after.Speed, out var s) ? s : after.Speed;
             }
         }
-        if (eth.Count > 0) ops.Add(new RosOp("interface/ethernet/set", new Dictionary<string, string>(eth) { [".id"] = ethId }));
+        if (eth.Count > 0) ethOps.Add(new RosOp("interface/ethernet/set", new Dictionary<string, string>(eth) { [".id"] = ethId }));
 
-        if (bridgePortId == null) return ops;
+        if (bridgePortId == null) return Result();
         if (before.Pvid != after.Pvid && after.Pvid is int pvid)
-            ops.Add(new RosOp("interface/bridge/port/set", new Dictionary<string, string> { [".id"] = bridgePortId, ["pvid"] = pvid.ToString() }));
+            pvidOp = (new RosOp("interface/bridge/port/set", new Dictionary<string, string> { [".id"] = bridgePortId, ["pvid"] = pvid.ToString() }));
 
         // Only VLANs whose role for this port changes are touched; everything else in an entry stays as it is.
         var candidates = new[] { before.Pvid, after.Pvid }.OfType<int>().Concat(before.Tagged).Concat(after.Tagged).Distinct();
         var changed = candidates.Where(v => RoleIn(before, v) != RoleIn(after, v)).ToHashSet();
-        if (changed.Count == 0) return ops;
+        if (changed.Count == 0) return Result();
 
         var statics = vlans.Where(v => !v.Dynamic).ToList();
         var bridge = statics.FirstOrDefault(v => v.Tagged.Contains(port) || v.Untagged.Contains(port))?.Bridge ?? statics.FirstOrDefault()?.Bridge ?? "bridge";
@@ -81,19 +87,19 @@ public static class MikroTikPortPlan
                     ["tagged"] = string.Join(",", tagged),
                     ["untagged"] = string.Join(",", untagged),
                 };
-                if (gi == 0) { args[".id"] = e.Id; ops.Add(new RosOp("interface/bridge/vlan/set", args)); }
-                else { args["bridge"] = e.Bridge; ops.Add(new RosOp("interface/bridge/vlan/add", args)); }
+                if (gi == 0) { args[".id"] = e.Id; sets.Add(new RosOp("interface/bridge/vlan/set", args)); }
+                else { args["bridge"] = e.Bridge; adds.Add(new RosOp("interface/bridge/vlan/add", args)); }
             }
         }
 
         // A VLAN the port must join but no static entry lists: a membership entry for this port alone.
         foreach (var v in changed.Where(v => RoleIn(after, v) != Role.None && !statics.Any(e => e.VlanIds.Contains(v))).OrderBy(v => v))
-            ops.Add(new RosOp("interface/bridge/vlan/add", new Dictionary<string, string>
+            adds.Add(new RosOp("interface/bridge/vlan/add", new Dictionary<string, string>
             {
                 ["bridge"] = bridge, ["vlan-ids"] = v.ToString(),
                 ["tagged"] = RoleIn(after, v) == Role.Tagged ? port : "", ["untagged"] = RoleIn(after, v) == Role.Untagged ? port : "",
             }));
-        return ops;
+        return Result();
     }
 
     private static readonly Regex Plain = new(@"^[A-Za-z0-9._,:/*+\-]+$");
@@ -105,7 +111,7 @@ public static class MikroTikPortPlan
         var sb = new StringBuilder("/" + string.Join(" ", parts));
         if (op.Args.TryGetValue(".id", out var id)) sb.Append(' ').Append(id);
         foreach (var (k, v) in op.Args.Where(a => a.Key != ".id"))
-            sb.Append(' ').Append(k).Append('=').Append(Plain.IsMatch(v) ? v : "\"" + v.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"");
+            sb.Append(' ').Append(k).Append('=').Append(Plain.IsMatch(v) ? v : "\"" + v.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("$", "\\$") + "\"");
         return sb.ToString();
     }
 }

@@ -46,6 +46,14 @@ public static class PortEditor
     public static PortConfig Parse(IReadOnlyDictionary<string, string> v, PortConfig before, PortCapabilities caps)
     {
         string? Get(string k) => v.TryGetValue(k, out var s) ? s : null;
+        // The description goes into device CLIs: one line, no control characters, within the IOS limit.
+        if (Get("descr") is { } d)
+        {
+            if (d.Any(char.IsControl)) throw new FormatException("Opis nie może zawierać nowej linii ani znaków sterujących.");
+            if (d.Length > 240) throw new FormatException("Opis może mieć najwyżej 240 znaków.");
+            // Cisco (the only driver with access/trunk mode): "?" opens context help in the CLI and would be dropped.
+            if (caps.Mode && d.Contains('?')) throw new FormatException("Opis portu Cisco nie może zawierać znaku „?”.");
+        }
         var mode = caps.Mode ? (Get("mode") == "Trunk" ? PortMode.Trunk : PortMode.Access) : before.Mode;
         var cfg = before with
         {
@@ -64,15 +72,17 @@ public static class PortEditor
     }
 
     /// <returns>Error text for the form, or null when the change may go ahead.</returns>
-    public static string? Guard(PortConfig before, PortConfig after, (string IfName, string Reason)? mgmt, string port, bool acknowledged, IReadOnlyList<int>? vlans = null)
+    public static string? Guard(PortConfig before, PortConfig after, IReadOnlyList<(string IfName, string Reason)>? mgmt, string port, bool acknowledged, IReadOnlyList<int>? vlans = null)
     {
         if (vlans is { Count: > 0 })
         {
-            var used = new[] { after.Pvid, after.NativeVlan }.OfType<int>().Concat(after.Tagged);
+            // Only VLANs this edit adds: existing ranges (e.g. a trunk allowing 1-4094) must not block unrelated changes.
+            var had = new[] { before.Pvid, before.NativeVlan }.OfType<int>().Concat(before.Tagged).ToHashSet();
+            var used = new[] { after.Pvid, after.NativeVlan }.OfType<int>().Concat(after.Tagged).Where(x => !had.Contains(x));
             var missing = used.Where(x => !vlans.Contains(x)).OrderBy(x => x).ToList();
             if (missing.Count > 0) return $"VLAN {missing[0]} nie istnieje na urządzeniu.";
         }
-        if (mgmt is { } m && m.IfName == port && !acknowledged)
+        if (mgmt?.FirstOrDefault(x => x.IfName == port) is { IfName: { Length: > 0 } } m && !acknowledged)
         {
             var risky = before.Enabled && !after.Enabled
                 || before.Pvid != after.Pvid || before.NativeVlan != after.NativeVlan || before.Mode != after.Mode

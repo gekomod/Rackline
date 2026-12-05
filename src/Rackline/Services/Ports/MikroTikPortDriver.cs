@@ -22,7 +22,10 @@ public sealed class MikroTikPortDriver : IPortDriver
         if (ctx.Device.Access == "rest")
         {
             using var api = MikroTikRest.For(ctx.Device, ctx.Cred, (stored, _) => stored == null, ctx.OnCert, 15000);
-            return (await api.ListAsync(menu, ct)).Select(ToDict).ToList();
+            // Strict: an HTTP error must not look like an empty menu, or a change would be planned on missing data.
+            var e = await api.GetAsync(menu, ct);
+            return (e.ValueKind == JsonValueKind.Array ? e.EnumerateArray().ToList() : e.ValueKind == JsonValueKind.Object ? new List<JsonElement> { e } : new())
+                .Select(ToDict).ToList();
         }
         return ParseTerse(await Task.Run(() => Ssh(ctx, new[] { $"/{menu.Replace('/', ' ')} print terse show-ids without-paging" }), ct));
     }
@@ -30,21 +33,31 @@ public sealed class MikroTikPortDriver : IPortDriver
     private static Dictionary<string, string> ToDict(JsonElement e) =>
         e.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString());
 
-    private static string Ssh(PortContext ctx, IEnumerable<string> commands)
+    private static InvalidOperationException Partial(int done, int total, Exception ex) =>
+        new($"Zastosowano {done} z {total} poleceń, potem błąd — urządzenie mogło zostać częściowo zmienione, sprawdź port na routerze. {ex.Message}", ex);
+
+    private static string Ssh(PortContext ctx, IEnumerable<string> commands, bool apply = false)
     {
         using var client = SshConnector.Create(ctx.Device.Ip, ctx.Device.SshPort, ctx.Device, ctx.Cred, (stored, _) => stored == null, ctx.OnHostKey);
         client.Connect();
         try
         {
             var all = new System.Text.StringBuilder();
-            foreach (var command in commands)
+            var list = commands.ToList();
+            var done = 0;
+            foreach (var command in list)
             {
+                try
+                {
                 using var cmd = client.CreateCommand(command);
                 cmd.CommandTimeout = TimeSpan.FromSeconds(30);
                 var output = cmd.Execute() + cmd.Error;
                 if (output.Contains("failure:") || output.Contains("bad command") || output.Contains("syntax error") || output.Contains("expected end of command") || output.Contains("input does not match"))
                     throw new InvalidOperationException($"RouterOS odrzucił „{command}”: {output.Trim()}");
                 all.Append(output);
+                }
+                catch (Exception ex) when (apply && done > 0 && ex is not OperationCanceledException) { throw Partial(done, list.Count, ex); }
+                done++;
             }
             return all.ToString();
         }
@@ -136,9 +149,13 @@ public sealed class MikroTikPortDriver : IPortDriver
         if (ctx.Device.Access == "rest")
         {
             using var api = MikroTikRest.For(ctx.Device, ctx.Cred, (stored, _) => stored == null, ctx.OnCert, 15000);
-            foreach (var op in ops) await api.PostAsync(op.Command, op.Args, ct);
+            for (var i = 0; i < ops.Count; i++)
+            {
+                try { await api.PostAsync(ops[i].Command, ops[i].Args, ct); }
+                catch (Exception ex) when (i > 0 && ex is not OperationCanceledException) { throw Partial(i, ops.Count, ex); }
+            }
         }
-        else await Task.Run(() => Ssh(ctx, ops.Select(MikroTikPortPlan.ToCli)), ct);
+        else await Task.Run(() => Ssh(ctx, ops.Select(MikroTikPortPlan.ToCli), apply: true), ct);
         return new PortApplyResult(true, "Zmieniono", SplitNotes(ops, s.Vlans).Select(n => n.Replace("zostanie rozdzielony", "został rozdzielony")).ToList());
     }
 

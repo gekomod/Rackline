@@ -9,15 +9,25 @@ namespace Rackline.Services;
 public static class ManagementPort
 {
     /// <param name="localMacs">MACs of this PC's network cards and of its default gateway (any case, ':' separated).</param>
-    public static (string IfName, string Reason)? Find(Device d, DeviceLive live, IReadOnlyCollection<string> localMacs)
+    /// <returns>
+    /// Every port whose change may cut Rackline off: the WAN/uplink and each port where the device sees this PC's MAC.
+    /// When that path is unknown (no FDB hit), every up physical port counts, so risky changes always need an acknowledgement.
+    /// </returns>
+    public static IReadOnlyList<(string IfName, string Reason)> Find(Device d, DeviceLive live, IReadOnlyCollection<string> localMacs)
     {
+        var result = new List<(string IfName, string Reason)>();
+        void Add(string name, string reason) { if (!result.Any(r => r.IfName == name)) result.Add((name, reason)); }
         if (live.WanName is { Length: > 0 } wan && live.Interfaces.Any(i => i.Name == wan))
-            return (wan, "port WAN / uplink");
+            Add(wan, "port WAN / uplink");
         var macs = localMacs.Select(m => m.ToLowerInvariant()).ToHashSet();
+        var found = false;
         foreach (var f in live.Fdb.Where(f => macs.Contains(f.Mac.ToLowerInvariant())))
             if (live.Interfaces.FirstOrDefault(i => i.Index == f.IfIndex) is { IsPhysical: true } port)
-                return (port.Name, "przez ten port łączy się Rackline");
-        return null;
+            { Add(port.Name, "przez ten port łączy się Rackline"); found = true; }
+        if (!found)
+            foreach (var i in live.Interfaces.Where(i => i.IsPhysical && i.OperUp))
+                Add(i.Name, "nie ustalono, którym portem łączy się Rackline — może to być ten");
+        return result;
     }
 
     /// <summary>MACs of this PC's up network cards plus the MAC the device's ARP table has for this PC's default gateway.</summary>

@@ -59,6 +59,24 @@ public class SwitchCliTests
 
     [Fact] public void Cli_ok_not_error() => Assert.False(SwitchCli.IsError("awplus#write\nBuilding configuration...\n[OK]"));
 
+    // Review: Catalyst "Command rejected" (no %) and Small Business % messages must stop the change before saving.
+    [Theory, InlineData("sw(config-if)#switchport mode trunk\nCommand rejected: An interface whose trunk encapsulation is \"Auto\" can not be configured to \"trunk\" mode.\nsw(config-if)#"),
+     InlineData("% Unrecognized command"), InlineData("% Wrong number of parameters or invalid range, size or characters entered"), InlineData("% bad parameter value")]
+    public void Cli_more_error_formats_detected(string s) => Assert.True(SwitchCli.IsError(s));
+
+    [Theory, InlineData("% Access VLAN does not exist. Creating vlan 30"), InlineData("%LINK-3-UPDOWN: Interface GigabitEthernet1/0/5, changed state to down")]
+    public void Cli_informational_percent_lines_not_error(string s) => Assert.False(SwitchCli.IsError(s));
+
+    // Review: a slow switch — the reply for "b" arrives two reads late; it must still be attributed to "b" and stop the run.
+    [Fact]
+    public void Run_waits_for_prompt_before_next_line()
+    {
+        var shell = new LateShell(failOn: "b", lateReads: 2);
+        var ex = Assert.Throws<InvalidOperationException>(() => SwitchCli.Run(shell, new[] { "a", "b", "c" }, SwitchCli.IsError, 10));
+        Assert.Contains("„b”", ex.Message);
+        Assert.DoesNotContain("c", shell.Sent);
+    }
+
     [Fact]
     public void Run_stops_at_first_error()
     {
@@ -77,6 +95,19 @@ internal sealed class FakeShell : ICliShell
     public FakeShell(string? failOn = null) => _failOn = failOn;
     public void WriteLine(string s) { Sent.Add(s); _pending = s == _failOn ? s + "\n% Invalid input detected at '^' marker.\nsw#" : s + "\nsw#"; }
     public string Read(int ms) { var p = _pending; _pending = ""; return p; }
+}
+
+/// <summary>Like <see cref="FakeShell"/>, but each reply only shows up after <c>lateReads</c> empty reads (a slow link).</summary>
+internal sealed class LateShell : ICliShell
+{
+    private readonly string? _failOn;
+    private readonly int _late;
+    private string _pending = "sw#";
+    private int _wait;
+    public List<string> Sent { get; } = new();
+    public LateShell(string? failOn, int lateReads) { _failOn = failOn; _late = lateReads; }
+    public void WriteLine(string s) { Sent.Add(s); _wait = _late; _pending = s == _failOn ? s + "\n% Invalid input detected at '^' marker.\nsw#" : s + "\nsw#"; }
+    public string Read(int ms) { if (_wait-- > 0) return ""; var p = _pending; _pending = ""; return p; }
 }
 
 internal sealed class ScriptedShell : ICliShell

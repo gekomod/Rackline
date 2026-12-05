@@ -30,6 +30,7 @@ public class MikroTikPortPlanTests
         Assert.Contains(ops, o => o.Command == "interface/bridge/vlan/set" && o.Args[".id"] == "*1" && o.Args["vlan-ids"] == "10" && o.Args["tagged"] == "ether1,ether5");
         Assert.Contains(ops, o => o.Command == "interface/bridge/vlan/add" && o.Args["vlan-ids"] == "20" && o.Args["tagged"] == "ether1" && o.Args["bridge"] == "bridge");
         Assert.Equal(2, ops.Count);
+        Assert.Equal("interface/bridge/vlan/add", ops[0].Command); // review: no moment where VLAN 20 has no entry
     }
 
     [Fact]
@@ -94,6 +95,15 @@ public class RouterOsTerseTests
         Assert.Equal("true", rows[2]["dynamic"]);
         Assert.Equal("ether5", rows[2]["untagged"]);
     }
+}
+
+public class RosCliEscapeTests
+{
+    // Review: RouterOS expands $var / $[...] inside double quotes — a description must stay literal text.
+    [Fact]
+    public void Dollar_in_value_is_escaped()
+        => Assert.Equal("/interface ethernet set *E5 comment=\"x\\$[/user add name=a]\"",
+            MikroTikPortPlan.ToCli(new RosOp("interface/ethernet/set", new Dictionary<string, string> { [".id"] = "*E5", ["comment"] = "x$[/user add name=a]" })));
 }
 
 public class SplitNotesTests
