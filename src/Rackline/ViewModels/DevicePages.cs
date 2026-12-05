@@ -1062,11 +1062,12 @@ public sealed class DeviceDetailViewModel : PageViewModel
     });
     // ── Linux updates (apt / dnf / yum over SSH) ──
     private LinuxUpdateInfo? _lin;
+    private bool _linFailed;
     private string? _linLog;
     public bool IsLinuxUpd => LinuxUpdates.Supported(Device);
     public bool IsMikroTikUpd => !IsLinuxUpd;
     public bool HasLin => _lin != null;
-    public string LinHeadline => _lin == null ? "Sprawdzanie aktualizacji…" : LinuxUpdates.Headline(_lin);
+    public string LinHeadline => _lin != null ? LinuxUpdates.Headline(_lin) : _linFailed ? "Nie udało się sprawdzić aktualizacji" : "Sprawdzanie aktualizacji…";
     public string LinSubtitle => _lin == null ? "" : string.Join(" · ", new[] { _lin.Os, _lin.Manager switch { PackageManager.Apt => "apt", PackageManager.Dnf => "dnf", _ => "yum" },
         _lin.Root ? "root" : "sudo", $"sprawdzono {_lin.Checked:HH:mm:ss}" }.Where(x => x.Length > 0));
     public bool LinReboot => _lin?.RebootRequired == true;
@@ -1109,7 +1110,8 @@ public sealed class DeviceDetailViewModel : PageViewModel
     private async Task CheckLinuxAsync()
     {
         LinuxUpdateInfo? info = null;
-        if (await RunLinux("Sprawdzanie aktualizacji…", (r, pw) => info = LinuxUpdates.Check(r, pw))) { _lin = info; UpdMessage = null; }
+        if (await RunLinux("Sprawdzanie aktualizacji…", (r, pw) => info = LinuxUpdates.Check(r, pw))) { _lin = info; _linFailed = false; UpdMessage = null; }
+        else _linFailed = _lin == null;
         RaiseLin();
     }
 
@@ -1124,7 +1126,16 @@ public sealed class DeviceDetailViewModel : PageViewModel
             {
                 LinuxUpgradeResult? res = null;
                 var ok = await RunLinux($"Aktualizowanie pakietów ({count})…", (r, pw) => res = LinuxUpdates.Upgrade(r, pw, lin.Manager, lin.Root, packages));
-                if (!ok || res == null) return;
+                if (!ok || res == null)
+                {
+                    // The upgrade runs detached on the server, so a dropped connection does not stop it — only its result is unknown.
+                    if (UpdError != null && !UpdError.Contains("sudo", StringComparison.Ordinal))
+                    {
+                        UpdError += " Aktualizacja mogła zostać uruchomiona i nadal trwać na serwerze — sprawdź ponownie za kilka minut.";
+                        Hub.Event(Device, "action", StatusKind.Warn, $"Aktualizacja pakietów ({count}) — wynik nieznany", $"{UpdError} · użytkownik Rackline: {Shell.User.Name}");
+                    }
+                    return;
+                }
                 LinLog = res.Log;
                 var names = packages == null ? "wszystkie" : string.Join(", ", packages.Take(10)) + (packages.Count > 10 ? $" i {packages.Count - 10} innych" : "");
                 Hub.Event(Device, "action", res.Ok ? StatusKind.Info : StatusKind.Down, res.Ok ? $"Aktualizacja pakietów ({count})" : $"Aktualizacja pakietów nieudana (kod {res.Exit})",

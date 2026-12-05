@@ -244,9 +244,16 @@ bez Synology, QNAP, UniFi, ESXi i RouterOS) — tylko konta z uprawnieniem „Ak
   dnf/yum: `check-update` (kod 100 = są aktualizacje), `rpm -qa`, `updateinfo list security`, `needs-restarting -r`.
 - **Aktualizacja** wszystkich albo zaznaczonych pakietów (przycisk „Zaznacz poprawki bezpieczeństwa”).
   apt: `apt-get -y upgrade --with-new-pkgs` z `--force-confdef --force-confold` (zostają obecne pliki konfiguracyjne, nic nie jest usuwane),
-  zaznaczone: `install --only-upgrade`; dnf: `dnf -y upgrade`; yum: `yum -y update`. Limit 30 min, w oknie ostatnie 40 linii dziennika.
+  zaznaczone: `install --only-upgrade`; dnf: `dnf -y upgrade`; yum: `yum -y update`. apt czeka do 5 min na blokadę dpkg
+  (`DPkg::Lock::Timeout=300`, np. gdy działa unattended-upgrades).
+- Aktualizacja działa **w tle na serwerze** (`trap '' HUP`, wynik w `/var/log/rackline-upgrade.log` i `.rc`); Rackline sprawdza ją
+  co 5 s do 30 min. Zerwane połączenie ani zamknięcie programu nie przerywa dpkg / rpm — w oknie pojawia się „wynik nieznany”
+  i wpis w dzienniku zdarzeń. W oknie ostatnie 40 linii dziennika.
+- Wszystkie polecenia działają z `LC_ALL=C` (parsery czytają angielski tekst niezależnie od języka serwera); polecenie przez sudo
+  dostaje `</dev/null`, więc hasło nie trafi do apt / dpkg, gdy sudo go nie pyta (NOPASSWD). Hasło ze znakiem nowej linii jest odrzucane.
 - **sudo**: konto inne niż root używa `sudo -S` z hasłem urządzenia podanym na stdin (hasło nie trafia do wiersza poleceń).
   Złe hasło lub brak uprawnień sudo daje czytelny komunikat.
+- Urządzenia monitorowane przez API (Proxmox `hv`, test HTTP, Xiaomi) nie mają tej zakładki — ich dane logowania nie służą do SSH.
 - **Restart**: gdy system go wymaga, przycisk „Uruchom ponownie” planuje `shutdown -r +1`.
 - Każda aktualizacja i restart trafiają do dziennika zdarzeń (`action`) z nazwą użytkownika Rackline.
 - Kod: `Services/LinuxUpdates.cs` (parsery i przebieg na interfejsie `IShellRunner`), widok w `ViewModels/DevicePages.cs`,

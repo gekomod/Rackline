@@ -9,10 +9,14 @@ internal sealed class FakeRunner : IShellRunner
 {
     private readonly List<(Regex When, int Exit, string Output)> _rules = new();
     public List<(string Command, string? Stdin)> Calls { get; } = new();
+    private readonly List<(Regex When, Queue<string> Outputs)> _seq = new();
     public FakeRunner On(string regex, string output, int exit = 0) { _rules.Add((new Regex(regex), exit, output)); return this; }
+    /// <summary>Successive outputs for repeated calls (the last one repeats).</summary>
+    public FakeRunner OnSeq(string regex, params string[] outputs) { _seq.Add((new Regex(regex), new Queue<string>(outputs))); return this; }
     public (int Exit, string Output) Run(string command, string? stdin, int timeoutSeconds)
     {
         Calls.Add((command, stdin));
+        foreach (var q in _seq) if (q.When.IsMatch(command)) return (0, q.Outputs.Count > 1 ? q.Outputs.Dequeue() : q.Outputs.Peek());
         foreach (var r in _rules) if (r.When.IsMatch(command)) return (r.Exit, r.Output);
         return (127, "command not found");
     }
@@ -75,11 +79,19 @@ public class LinuxUpdatesParseTests
 
     [Fact] public void No_package_manager_is_null() => Assert.Null(LinuxUpdates.Detect("/usr/bin/zypper\n"));
 
-    [Fact] public void Root_runs_without_sudo() => Assert.Equal("apt-get update", LinuxUpdates.Elevate("apt-get update", root: true));
+    [Fact] public void Root_runs_without_sudo_in_c_locale_without_stdin()
+        => Assert.Equal("export LC_ALL=C LANG=C; { apt-get update; } </dev/null", LinuxUpdates.Elevate("apt-get update", root: true));
 
     [Fact]
-    public void Non_root_uses_sudo_reading_password_from_stdin()
-        => Assert.Equal("sudo -S -p '' sh -c 'echo '\\''x'\\'''", LinuxUpdates.Elevate("echo 'x'", root: false));
+    public void Non_root_uses_sudo_reading_password_from_stdin_and_command_gets_no_stdin()
+        => Assert.Equal("LC_ALL=C sudo -S -p '' sh -c 'export LC_ALL=C LANG=C; { echo '\\''x'\\''; } </dev/null'", LinuxUpdates.Elevate("echo 'x'", root: false));
+
+    [Fact]
+    public void Apt_waits_for_dpkg_lock()
+    {
+        Assert.Contains("DPkg::Lock::Timeout=300", LinuxUpdates.UpgradeCommand(PackageManager.Apt, null));
+        Assert.Contains("DPkg::Lock::Timeout=300", LinuxUpdates.UpgradeCommand(PackageManager.Apt, new[] { "vim" }));
+    }
 
     [Fact]
     public void Apt_upgrade_all_is_non_interactive_and_never_removes()
@@ -109,6 +121,10 @@ public class LinuxUpdatesParseTests
     public void Supported_devices(string descr, string access, bool expected)
         => Assert.Equal(expected, LinuxUpdates.Supported(new Device { SysDescr = descr, Access = access, Type = DeviceType.Server }));
 
+    [Theory, InlineData("hv", false), InlineData("check", false), InlineData("ssh", true)]
+    public void Proxmox_over_api_is_not_supported(string access, bool expected)
+        => Assert.Equal(expected, LinuxUpdates.Supported(new Device { Model = "Proxmox VE", SysDescr = "Linux 6.8", Access = access, Type = DeviceType.Server }));
+
     [Fact] public void Demo_device_not_supported() => Assert.False(LinuxUpdates.Supported(new Device { SysDescr = "Ubuntu 22.04", Access = "ssh", IsDemo = true }));
 }
 
@@ -130,9 +146,28 @@ public class LinuxUpdatesFlowTests
         Assert.Single(info.Packages);
         Assert.True(info.RebootRequired);
         var refresh = r.Calls.Single(c => c.Command.Contains("apt-get update"));
-        Assert.StartsWith("sudo -S", refresh.Command);
+        Assert.StartsWith("LC_ALL=C sudo -S", refresh.Command);
         Assert.Equal("tajne\n", refresh.Stdin);
         Assert.Null(r.Calls.Single(c => c.Command.Contains("apt list")).Stdin); // the password goes only to sudo
+    }
+
+    [Fact]
+    public void Every_check_command_runs_in_c_locale()
+    {
+        var r = new FakeRunner()
+            .On("__RL__uid", Probe("1000", "/usr/bin/apt-get")).On("apt-get update", "")
+            .On("apt list", "Listing...\n").On("reboot-required", "no\n");
+        LinuxUpdates.Check(r, "tajne");
+        Assert.All(r.Calls, c => Assert.Contains("LC_ALL=C", c.Command));
+        Assert.Contains("DPkg::Lock::Timeout=300", r.Calls.Single(c => c.Command.Contains("apt-get update")).Command);
+    }
+
+    [Fact]
+    public void Password_with_newline_is_rejected()
+    {
+        var r = new FakeRunner().On("__RL__uid", Probe("1000", "/usr/bin/apt-get")).On("apt-get update", "");
+        Assert.Contains("hasło", Assert.Throws<InvalidOperationException>(() => LinuxUpdates.Check(r, "ab\ncd")).Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(r.Calls, c => c.Stdin != null);
     }
 
     [Fact]
@@ -188,17 +223,47 @@ public class LinuxUpdatesFlowTests
         Assert.Contains("Failed to download metadata", Assert.Throws<InvalidOperationException>(() => LinuxUpdates.Check(r, null)).Message);
     }
 
+    private static readonly Action<TimeSpan> NoSleep = _ => { };
+    private static string Poll(string rc, string log) => rc + "__RL__log\n" + log;
+
     [Fact]
-    public void Upgrade_reports_exit_code_log_tail_and_reboot()
+    public void Upgrade_runs_detached_on_the_server_and_is_polled_until_done()
     {
         var log = string.Join("\n", Enumerable.Range(1, 100).Select(i => $"line {i}"));
-        var r = new FakeRunner().On("upgrade", log, 0).On("reboot-required", "yes\n");
-        var res = LinuxUpdates.Upgrade(r, "tajne", PackageManager.Apt, root: false, packages: null);
+        var r = new FakeRunner().On("upgrade --with-new-pkgs", "started\n")
+            .OnSeq("cat /var/log/rackline-upgrade.rc", Poll("", "line 1\n"), Poll("0\n", log))
+            .On("reboot-required", "yes\n");
+        var res = LinuxUpdates.Upgrade(r, "tajne", PackageManager.Apt, root: false, packages: null, NoSleep);
+        var start = r.Calls[0];
+        Assert.Equal("tajne\n", start.Stdin);
+        Assert.Contains("trap '' HUP", start.Command.Replace("'\\''", "'"));   // survives the SSH session closing
+        Assert.Contains("/var/log/rackline-upgrade.log", start.Command);
+        Assert.Contains("&", start.Command);
+        Assert.Equal(2, r.Calls.Count(c => c.Command.Contains("cat /var/log/rackline-upgrade.rc")));
         Assert.True(res.Ok);
         Assert.Contains("line 100", res.Log);
         Assert.DoesNotContain("line 1\n", res.Log);
         Assert.True(res.RebootRequired);
-        Assert.Equal("tajne\n", r.Calls[0].Stdin);
+    }
+
+    [Fact]
+    public void Upgrade_still_running_after_max_wait_is_reported()
+    {
+        var r = new FakeRunner().On("upgrade --with", "started\n").On("cat /var/log/rackline-upgrade.rc", Poll("", "Unpacking linux-image ...\n")).On("reboot-required", "no\n");
+        var res = LinuxUpdates.Upgrade(r, null, PackageManager.Apt, root: true, packages: null, NoSleep, TimeSpan.FromSeconds(20));
+        Assert.False(res.Ok);
+        Assert.Contains("nadal trwa", res.Log);
+        Assert.Contains("Unpacking", res.Log);
+    }
+
+    [Fact]
+    public void Upgrade_start_refused_by_sudo()
+    {
+        var r = new FakeRunner().On("upgrade --with", "Sorry, try again.\nsudo: 3 incorrect password attempts", 1);
+        var res = LinuxUpdates.Upgrade(r, "zle", PackageManager.Apt, root: false, packages: null, NoSleep);
+        Assert.False(res.Ok);
+        Assert.Contains("sudo", res.Log);
+        Assert.DoesNotContain(r.Calls, c => c.Command.Contains("cat /var/log/rackline-upgrade.rc"));
     }
 
     [Fact]
@@ -206,7 +271,7 @@ public class LinuxUpdatesFlowTests
     {
         var r = new FakeRunner().On("shutdown", "Shutdown scheduled for Sat 2026-12-05 23:30:00 CET");
         Assert.Null(LinuxUpdates.Reboot(r, "tajne", root: false));
-        Assert.StartsWith("sudo -S", r.Calls[0].Command);
+        Assert.StartsWith("LC_ALL=C sudo -S", r.Calls[0].Command);
         Assert.Contains("shutdown -r +1", r.Calls[0].Command);
     }
 
@@ -225,9 +290,10 @@ public class LinuxUpdatesFlowTests
     [Fact]
     public void Upgrade_failure_is_not_ok()
     {
-        var r = new FakeRunner().On("upgrade", "E: Could not get lock /var/lib/dpkg/lock-frontend", 100).On("reboot-required", "no\n");
-        var res = LinuxUpdates.Upgrade(r, null, PackageManager.Apt, root: true, packages: null);
+        var r = new FakeRunner().On("upgrade --with", "started\n").On("cat /var/log/rackline-upgrade.rc", Poll("100\n", "E: Could not get lock /var/lib/dpkg/lock-frontend\n")).On("reboot-required", "no\n");
+        var res = LinuxUpdates.Upgrade(r, null, PackageManager.Apt, root: true, packages: null, NoSleep);
         Assert.False(res.Ok);
+        Assert.Equal(100, res.Exit);
         Assert.Contains("Could not get lock", res.Log);
     }
 }

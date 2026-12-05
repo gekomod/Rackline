@@ -44,7 +44,8 @@ public static class LinuxUpdates
 
     public static bool Supported(Device d)
     {
-        if (d.IsDemo) return false;
+        // Monitored through an API (Proxmox, HTTP check, Xiaomi): the stored credential is not an SSH login.
+        if (d.IsDemo || d.Access is "hv" or "check" or "xiaomi") return false;
         var s = $"{d.SysDescr} {d.System} {d.Model}".ToLowerInvariant();
         return !NotManaged.Any(s.Contains) && LinuxWords.Any(s.Contains);
     }
@@ -56,9 +57,20 @@ public static class LinuxUpdates
         return Has("apt-get") ? PackageManager.Apt : Has("dnf") ? PackageManager.Dnf : Has("yum") ? PackageManager.Yum : null;
     }
 
-    /// <summary>Root runs the command as is; anyone else through <c>sudo -S</c>, which reads the password from stdin.</summary>
-    public static string Elevate(string command, bool root) =>
-        root ? command : "sudo -S -p '' sh -c '" + command.Replace("'", "'\\''") + "'";
+    /// <summary>English output whatever the server's locale: the parsers and <see cref="SudoError"/> read English text.</summary>
+    private const string CLocale = "export LC_ALL=C LANG=C; ";
+
+    private static string Plain(string command) => CLocale + command;
+
+    /// <summary>
+    /// Root runs the command directly; anyone else through <c>sudo -S</c>, which reads the password from stdin.
+    /// The command itself gets no stdin, so the password never reaches apt / dpkg when sudo does not ask for it (NOPASSWD, cached).
+    /// </summary>
+    public static string Elevate(string command, bool root)
+    {
+        var inner = CLocale + "{ " + command + "; } </dev/null";
+        return root ? inner : "LC_ALL=C sudo -S -p '' sh -c '" + inner.Replace("'", "'\\''") + "'";
+    }
 
     private static readonly Regex SafeName = new(@"^[A-Za-z0-9][A-Za-z0-9.+_:~@-]*$");
 
@@ -75,7 +87,8 @@ public static class LinuxUpdates
         return m switch
         {
             // --with-new-pkgs installs new dependencies (e.g. a new kernel) but never removes anything; old config files are kept.
-            PackageManager.Apt => "DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "
+            // DPkg::Lock::Timeout: wait up to 5 min for unattended-upgrades instead of failing at once.
+            PackageManager.Apt => "DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "
                                   + (packages == null ? "upgrade --with-new-pkgs" : "install --only-upgrade" + list),
             PackageManager.Dnf => "dnf -y upgrade" + list,
             _ => "yum -y update" + list,
@@ -141,11 +154,18 @@ public static class LinuxUpdates
 
     // ── Check / upgrade ────────────────────────────────────────
 
-    private static string Password(string? pw) => (pw ?? "") + "\n";
+    /// <summary>sudo reads one line; a password with a line break would leak its rest into the command.</summary>
+    private static string Password(string? pw) =>
+        pw != null && (pw.Contains('\n') || pw.Contains('\r'))
+            ? throw new InvalidOperationException("Hasło urządzenia zawiera znak nowej linii — sudo nie może go użyć. Zmień hasło albo zaloguj się jako root.")
+            : (pw ?? "") + "\n";
+
+    private const string UpgradeLog = "/var/log/rackline-upgrade.log", UpgradeRc = "/var/log/rackline-upgrade.rc";
+    private static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(5);
 
     public static LinuxUpdateInfo Check(IShellRunner r, string? password)
     {
-        var probe = r.Run($"echo {Marker}uid; id -u; echo {Marker}pm; command -v apt-get dnf yum 2>/dev/null; echo {Marker}os; (. /etc/os-release 2>/dev/null && echo \"$PRETTY_NAME\")", null, 20).Output;
+        var probe = r.Run(Plain($"echo {Marker}uid; id -u; echo {Marker}pm; command -v apt-get dnf yum 2>/dev/null; echo {Marker}os; (. /etc/os-release 2>/dev/null && echo \"$PRETTY_NAME\")"), null, 20).Output;
         var sec = Sections(probe);
         var root = sec.GetValueOrDefault("uid")?.Trim() == "0";
         var os = sec.GetValueOrDefault("os")?.Trim() ?? "";
@@ -156,40 +176,59 @@ public static class LinuxUpdates
         if (pm == PackageManager.Apt)
         {
             string? warning = null;
-            var refresh = r.Run(Elevate("apt-get update -qq", root), stdin, 300);
+            var refresh = r.Run(Elevate("apt-get update -qq -o DPkg::Lock::Timeout=300", root), stdin, 400);
             if (refresh.Exit != 0)
             {
                 if (SudoError(refresh.Output) is { } e) throw new InvalidOperationException(e);
                 warning = "Nie udało się odświeżyć list pakietów (lista z pamięci podręcznej): " + Tail(refresh.Output, 3);
             }
-            var list = ParseApt(r.Run("apt list --upgradable 2>/dev/null", null, 60).Output);
-            var reboot = r.Run("test -f /var/run/reboot-required && echo yes || echo no", null, 10).Output.Trim();
-            return new LinuxUpdateInfo { Manager = pm, Os = os, Root = root, Packages = list, RebootRequired = reboot == "yes" ? true : reboot == "no" ? false : null, Warning = warning };
+            var list = ParseApt(r.Run(Plain("apt list --upgradable 2>/dev/null"), null, 60).Output);
+            return new LinuxUpdateInfo { Manager = pm, Os = os, Root = root, Packages = list, RebootRequired = AptReboot(r), Warning = warning };
         }
 
         var tool = pm == PackageManager.Dnf ? "dnf" : "yum";
-        var check = r.Run($"{tool} -q check-update", null, 300);
+        var check = r.Run(Plain($"{tool} -q check-update"), null, 300);
         if (check.Exit is not (0 or 100)) throw new InvalidOperationException($"{tool} check-update nie powiódł się: {Tail(check.Output, 4)}");
-        var rpm = r.Run("rpm -qa --qf '%{NAME}.%{ARCH} %{EPOCH}:%{VERSION}-%{RELEASE}\\n'", null, 60).Output;
-        var security = r.Run(pm == PackageManager.Dnf ? "dnf -q updateinfo list --updates security 2>/dev/null" : "yum -q updateinfo list security 2>/dev/null", null, 120).Output;
+        var rpm = r.Run(Plain("rpm -qa --qf '%{NAME}.%{ARCH} %{EPOCH}:%{VERSION}-%{RELEASE}\\n'"), null, 60).Output;
+        var security = r.Run(Plain(pm == PackageManager.Dnf ? "dnf -q updateinfo list --updates security 2>/dev/null" : "yum -q updateinfo list security 2>/dev/null"), null, 120).Output;
         var packages = check.Exit == 100 ? ParseDnf(check.Output, rpm, security) : Array.Empty<PackageUpdate>();
         return new LinuxUpdateInfo { Manager = pm, Os = os, Root = root, Packages = packages, RebootRequired = DnfReboot(r) };
     }
 
+    /// <summary>
+    /// Starts the upgrade detached on the server (output in <c>/var/log/rackline-upgrade.log</c>, exit code in <c>.rc</c>) and polls it,
+    /// so a dropped connection or closing Rackline never interrupts dpkg / rpm halfway.
+    /// </summary>
     /// <param name="packages">null = upgrade everything.</param>
-    public static LinuxUpgradeResult Upgrade(IShellRunner r, string? password, PackageManager m, bool root, IReadOnlyList<string>? packages)
+    /// <param name="maxWait">How long to poll (default 30 min); after that the upgrade keeps running on the server.</param>
+    public static LinuxUpgradeResult Upgrade(IShellRunner r, string? password, PackageManager m, bool root, IReadOnlyList<string>? packages,
+        Action<TimeSpan>? sleep = null, TimeSpan? maxWait = null)
     {
-        var (exit, output) = r.Run(Elevate(UpgradeCommand(m, packages), root), root ? null : Password(password), 1800);
-        if (exit != 0 && SudoError(output) is { } e) return new LinuxUpgradeResult(false, exit, e, null);
-        bool? reboot;
-        if (m == PackageManager.Apt)
+        var start = $"rm -f {UpgradeRc}; ( trap '' HUP; {UpgradeCommand(m, packages)}; echo $? > {UpgradeRc} ) </dev/null > {UpgradeLog} 2>&1 & echo started";
+        var (exit, output) = r.Run(Elevate(start, root), root ? null : Password(password), 60);
+        if (exit != 0 || !output.Contains("started", StringComparison.Ordinal))
+            return new LinuxUpgradeResult(false, exit == 0 ? -1 : exit, SudoError(output) ?? $"Nie udało się uruchomić aktualizacji: {Tail(output, 4)}", null);
+
+        sleep ??= Thread.Sleep;
+        var polls = (int)Math.Ceiling((maxWait ?? TimeSpan.FromMinutes(30)) / PollEvery);
+        int? rc = null;
+        var log = "";
+        for (var i = 0; i < polls && rc == null; i++)
         {
-            var t = r.Run("test -f /var/run/reboot-required && echo yes || echo no", null, 10).Output.Trim();
-            reboot = t == "yes" ? true : t == "no" ? false : null;
+            sleep(PollEvery);
+            var poll = r.Run(Plain($"cat {UpgradeRc} 2>/dev/null; echo {Marker}log; tail -n 40 {UpgradeLog} 2>/dev/null"), null, 30).Output.Replace("\r", "");
+            var cut = poll.IndexOf(Marker + "log\n", StringComparison.Ordinal);
+            var head = cut < 0 ? poll : poll[..cut];
+            log = cut < 0 ? "" : poll[(cut + Marker.Length + 4)..];
+            if (int.TryParse(head.Trim(), out var v)) rc = v;
         }
-        else reboot = DnfReboot(r);
-        return new LinuxUpgradeResult(exit == 0, exit, Tail(output, 40), reboot);
+        if (rc == null)
+            return new LinuxUpgradeResult(false, -1, $"Aktualizacja nadal trwa na serwerze (dziennik: {UpgradeLog}) — sprawdź ponownie za kilka minut.\n{Tail(log, 40)}", null);
+        return new LinuxUpgradeResult(rc == 0, rc.Value, Tail(log, 40), m == PackageManager.Apt ? AptReboot(r) : DnfReboot(r));
     }
+
+    private static bool? AptReboot(IShellRunner r) =>
+        r.Run(Plain("test -f /var/run/reboot-required && echo yes || echo no"), null, 10).Output.Trim() switch { "yes" => true, "no" => false, _ => null };
 
     /// <summary>Restart in one minute (<c>shutdown -r +1</c>): the command returns cleanly before the SSH session drops.</summary>
     /// <returns>Error message, or null when the restart is scheduled.</returns>
@@ -211,7 +250,7 @@ public static class LinuxUpdates
 
     /// <summary>"needs-restarting -r" (dnf-utils / yum-utils): exit 1 = reboot needed, 0 = not, anything else = unknown.</summary>
     private static bool? DnfReboot(IShellRunner r) =>
-        r.Run("needs-restarting -r >/dev/null 2>&1; echo $?", null, 30).Output.Trim() switch { "1" => true, "0" => false, _ => null };
+        r.Run(Plain("needs-restarting -r >/dev/null 2>&1; echo $?"), null, 30).Output.Trim() switch { "1" => true, "0" => false, _ => null };
 
     private static Dictionary<string, string> Sections(string text)
     {
