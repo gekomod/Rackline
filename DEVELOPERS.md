@@ -199,7 +199,7 @@ interfejs WAN bez linku, nieudana kopia, wykryta zmiana konfiguracji.
 - **Limity są miękkie**: blokują dodawanie urządzeń (formularz, skan, „Dodaj rozpoznane”, import CSV) i kont oraz dłuższe przechowywanie kopii;
   nic nie jest usuwane, monitoring działa dalej. Raporty i Szablony MikroTik w planie Customer przenoszą do zakładki Licencja.
 - Po wygaśnięciu klucz działa jeszcze **14 dni** (czerwony status + baner u góry), potem Rackline wraca do Customer.
-- **Wydawanie kluczy**: `tools/LicenseGen` (patrz `tools/LicenseGen/README.md`). Klucz prywatny leży w
+- **Wydawanie kluczy**: generator `tools/LicenseGen` jest tylko lokalnie (poza repo, w `.gitignore`). Klucz prywatny leży w
   `%APPDATA%\Rackline-LicenseGen\signing-key.pem` — **zrób jego kopię**, nigdy nie dodawaj do repo (`*.pem`, `*.lic` są w `.gitignore`).
   Utrata klucza = nowa para kluczy, nowy klucz publiczny w `Licensing.cs` i ponowne wydanie wszystkich licencji.
 
@@ -261,6 +261,6 @@ src/Rackline/
   Themes/       kolory, typografia i style z projektu
 installer/setup/  kreator Rackline-Setup.exe + Uninstall.exe (WPF, .NET Framework 4.8)
 installer/      projekt WiX v5 (MSI)
-tools/          generator ikony, License.rtf i LicenseGen (wydawanie kluczy licencji)
+tools/          generator ikony i License.rtf (LicenseGen — tylko lokalnie, poza repo)
 build.ps1       publikacja + instalator
 ```
