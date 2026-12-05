@@ -6,14 +6,13 @@
            Manufacturer="MSP Serwis"
            Version="$(var.Version)"
            UpgradeCode="2AC3BC5A-C4DF-4334-A38D-81B3F08BB96B"
-           Language="1045"
-           Codepage="1250"
+           Language="!(loc.LanguageId)"
            Scope="perMachine"
            InstallerVersion="500">
 
-    <SummaryInformation Description="Rackline — konsola MSP do monitoringu serwerów, switchy i routerów" Manufacturer="MSP Serwis" />
+    <SummaryInformation Description="!(loc.PackageDescription)" Manufacturer="MSP Serwis" />
 
-    <MajorUpgrade DowngradeErrorMessage="Zainstalowana jest już nowsza wersja Rackline. Instalacja zostanie przerwana." />
+    <MajorUpgrade DowngradeErrorMessage="!(loc.Downgrade)" />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <!-- Add/Remove Programs -->
@@ -23,8 +22,8 @@
 
     <!-- Wizard: welcome → licence/notices → install folder → install → finish (with "launch" checkbox) -->
     <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
-    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
-    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Uruchom Rackline" />
+    <WixVariable Id="WixUILicenseRtf" Value="!(loc.LicenseRtf)" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="!(loc.LaunchApp)" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
     <Property Id="WixShellExecTarget" Value="[#RacklineExe]" />
     <CustomAction Id="LaunchApplication" DllEntry="WixShellExec" Impersonate="yes" BinaryRef="Wix4UtilCA_X64" />
@@ -44,12 +43,12 @@
         <File Id="RacklineExe" Source="$(PublishDir)\Rackline.exe" KeyPath="yes" />
       </Component>
       <Component Id="StartMenuShortcutComponent" Directory="ProgramMenuFolder">
-        <Shortcut Id="StartMenuShortcut" Name="Rackline" Description="Konsola MSP do monitoringu sieci"
+        <Shortcut Id="StartMenuShortcut" Name="Rackline" Description="!(loc.ShortcutDescription)"
                   Target="[INSTALLFOLDER]Rackline.exe" WorkingDirectory="INSTALLFOLDER" />
         <RegistryValue Root="HKCU" Key="Software\MSP Serwis\Rackline" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="DesktopShortcutComponent" Directory="DesktopFolder">
-        <Shortcut Id="DesktopShortcut" Name="Rackline" Description="Konsola MSP do monitoringu sieci"
+        <Shortcut Id="DesktopShortcut" Name="Rackline" Description="!(loc.ShortcutDescription)"
                   Target="[INSTALLFOLDER]Rackline.exe" WorkingDirectory="INSTALLFOLDER" />
         <RegistryValue Root="HKCU" Key="Software\MSP Serwis\Rackline" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
       </Component>

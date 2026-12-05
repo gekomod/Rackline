@@ -1,0 +1,27 @@
+# Rackline
+
+Rackline is an MSP console for monitoring servers, switches and routers across many clients.
+
+## How it works
+
+The app runs entirely locally, with no external database and no server. This computer is the probe: it polls devices directly over SNMP (v2c / v3), ICMP, WMI, Redfish and REST, and connects to them over SSH (console, configuration backups, port configuration). Monitoring runs while the app is running.
+
+## Local data
+
+Data is stored in the %LOCALAPPDATA%\Rackline folder: the database, metric history (metrics), configuration versions (configs) and SSH session recordings (sessions). Passwords and communities in the credential vault are encrypted with Windows DPAPI (current Windows user only).
+
+Data is not removed when the program is uninstalled, unless you check “Also remove my data”. To remove it by hand, delete the %LOCALAPPDATA%\Rackline folder.
+
+## First sign-in
+
+Sign in with the administrator account created in the installer. You can change the password in Settings → General → Change password.
+
+## License
+
+Rackline's code is released under the MIT license. The Customer plan works without a key; the Pro and Master plans need a license key (Settings → License).
+
+## Third-party components
+
+The app includes the Plus Jakarta Sans fonts (© 2020 The Plus Jakarta Sans Project Authors) and JetBrains Mono (© 2020 The JetBrains Mono Project Authors) under the SIL Open Font License 1.1, the SSH.NET library (MIT license) and SharpSnmpLib (MIT license). The full license texts are in THIRD-PARTY-NOTICES.txt in the installation folder.
+
+The software is provided “as is”, without warranty of any kind.

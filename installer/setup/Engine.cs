@@ -106,8 +106,21 @@ namespace RacklineSetup
         }
 
         public static string Size(long bytes) => bytes >= 1L << 30
-            ? $"{bytes / (double)(1L << 30):0.#} GB".Replace('.', ',')
+            ? (bytes / (double)(1L << 30)).ToString("0.#", Strings.Current.Culture) + " GB"
             : $"{Math.Max(1, bytes / (1 << 20))} MB";
+
+        /// <summary>Installer language saved at install time (read by the uninstaller and, later, by the app).</summary>
+        public static string SavedLanguage
+        {
+            get
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(UninstallKey))
+                    return k?.GetValue("Language") as string;
+            }
+        }
+
+        /// <summary>Release notes / licence text in the installer's language.</summary>
+        public static string LicenseText => ResourceText(Strings.Current.IsPolish ? "License.txt" : "License.en.txt");
 
         public static Stream Payload(string name) =>
             Assembly.GetExecutingAssembly().GetManifestResourceStream(name) ?? throw new InvalidOperationException("Brak zasobu " + name);
@@ -132,10 +145,10 @@ namespace RacklineSetup
         /// <summary>Install steps in display order (labels used by the progress list).</summary>
         public static List<string> PlanSteps(Options o)
         {
-            var steps = new List<string> { "Zamykanie działającej aplikacji", "Kopiowanie aplikacji", "Rejestracja w „Aplikacje i funkcje”" };
-            if (o.StartMenu || o.Desktop) steps.Add(o.StartMenu && o.Desktop ? "Skróty w menu Start i na pulpicie" : o.StartMenu ? "Skrót w menu Start" : "Skrót na pulpicie");
-            steps.Add(o.Autostart ? "Uruchamianie przy logowaniu" : "Wyłączenie autostartu");
-            if (o.AdminEmail != null) steps.Add("Konto administratora i dane startowe");
+            var steps = new List<string> { Strings.T("st_close_app"), Strings.T("st_copy"), Strings.T("st_register") };
+            if (o.StartMenu || o.Desktop) steps.Add(Strings.T(o.StartMenu && o.Desktop ? "st_shortcuts_both" : o.StartMenu ? "st_shortcut_start" : "st_shortcut_desktop"));
+            steps.Add(Strings.T(o.Autostart ? "st_autostart_on" : "st_autostart_off"));
+            if (o.AdminEmail != null) steps.Add(Strings.T("st_account"));
             return steps;
         }
 
@@ -157,7 +170,7 @@ namespace RacklineSetup
             {
                 try { p.CloseMainWindow(); if (!p.WaitForExit(8000)) { p.Kill(); p.WaitForExit(5000); } } catch (Exception) { }
             }
-            step(i++, 2, running.Count > 0 ? "zamknięto" : "nie była uruchomiona");
+            step(i++, 2, Strings.T(running.Count > 0 ? "m_closed" : "m_not_running"));
 
             // 2. Files
             step(i, 1, "");
@@ -165,7 +178,8 @@ namespace RacklineSetup
             CopyResource("payload.Rackline.exe", exe, (done, total) => progress(5 + 75.0 * done / total, steps[1], exe), ct);
             CopyResource("payload.Uninstall.exe", Path.Combine(folder, "Uninstall.exe"), null, ct);
             File.WriteAllText(Path.Combine(folder, "THIRD-PARTY-NOTICES.txt"), ResourceText("THIRD-PARTY-NOTICES.txt"), Encoding.UTF8);
-            File.WriteAllText(Path.Combine(folder, "Informacje o wersji.txt"), ResourceText("License.txt"), Encoding.UTF8);
+            foreach (var old in NotesFiles) TryDelete(Path.Combine(folder, old));
+            File.WriteAllText(Path.Combine(folder, Strings.T("notes_file")), LicenseText, Encoding.UTF8);
             step(i++, 2, Size(new FileInfo(exe).Length));
 
             // 3. Apps & features
@@ -184,8 +198,9 @@ namespace RacklineSetup
                 k.SetValue("EstimatedSize", (int)(DirSize(folder) / 1024), RegistryValueKind.DWord);
                 k.SetValue("NoModify", 1, RegistryValueKind.DWord);
                 k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+                k.SetValue("Language", Strings.Current.Language);
             }
-            step(i++, 2, "zarejestrowano");
+            step(i++, 2, Strings.T("m_registered"));
 
             // 4. Shortcuts
             var startLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "Rackline.lnk");
@@ -196,7 +211,7 @@ namespace RacklineSetup
                 progress(88, steps[i], "");
                 if (o.StartMenu) CreateShortcut(startLnk, exe, folder); else TryDelete(startLnk);
                 if (o.Desktop) CreateShortcut(deskLnk, exe, folder); else TryDelete(deskLnk);
-                step(i++, 2, "utworzono");
+                step(i++, 2, Strings.T("m_created"));
             }
             else { TryDelete(startLnk); TryDelete(deskLnk); }
 
@@ -208,7 +223,7 @@ namespace RacklineSetup
                 if (o.Autostart) run.SetValue("Rackline", $"\"{exe}\" --tray");
                 else run.DeleteValue("Rackline", false);
             }
-            step(i++, 2, o.Autostart ? "włączono" : "wyłączono");
+            step(i++, 2, Strings.T(o.Autostart ? "m_on" : "m_off"));
             // Firewall: Syslog (UDP 514) and SNMP traps (UDP 162) sent by devices to Rackline.
             Firewall(exe, true);
 
@@ -218,11 +233,11 @@ namespace RacklineSetup
                 step(i, 1, "");
                 progress(96, steps[i], ProvisionFile);
                 WriteProvision(o);
-                step(i++, 2, "zapisano");
+                step(i++, 2, Strings.T("m_saved"));
             }
-            progress(100, "Gotowe", "");
+            progress(100, Strings.T("ready"), "");
 #else
-            throw new InvalidOperationException("Ten plik jest dezinstalatorem — do instalacji użyj Rackline-Setup.exe.");
+            throw new InvalidOperationException(Strings.T("only_uninstaller"));
 #endif
         }
 
@@ -261,7 +276,7 @@ namespace RacklineSetup
             s.TargetPath = target;
             s.WorkingDirectory = workDir;
             s.IconLocation = target + ",0";
-            s.Description = "Rackline — konsola MSP do monitoringu sieci";
+            s.Description = Strings.T("shortcut_desc");
             s.Save();
         }
 
@@ -279,7 +294,8 @@ namespace RacklineSetup
                        $"  \"AdminEmail\": {J(o.AdminEmail)},\n" +
                        $"  \"PasswordSalt\": {J(Convert.ToBase64String(salt))},\n" +
                        $"  \"PasswordHash\": {J(Convert.ToBase64String(hash))},\n" +
-                       $"  \"KeepSampleData\": {(o.KeepSampleData ? "true" : "false")}\n" +
+                       $"  \"KeepSampleData\": {(o.KeepSampleData ? "true" : "false")},\n" +
+                       $"  \"Language\": {J(Strings.Current.Language)}\n" +
                        "}\n";
             Directory.CreateDirectory(Path.GetDirectoryName(ProvisionFile));
             File.WriteAllText(ProvisionFile, json, new UTF8Encoding(false));
@@ -310,10 +326,13 @@ namespace RacklineSetup
 
         // ── Uninstall ─────────────────────────────────────────────
 
+        /// <summary>Release-notes file names written by any language of the installer.</summary>
+        private static readonly string[] NotesFiles = { "Informacje o wersji.txt", "Release notes.txt" };
+
         public static List<string> UninstallSteps(bool removeData) => new List<string>
         {
-            "Zamykanie działającej aplikacji", "Usuwanie skrótów i autostartu", "Usuwanie plików programu", "Wyrejestrowanie z „Aplikacje i funkcje”",
-        }.Concat(removeData ? new[] { "Usuwanie danych użytkownika" } : new string[0]).ToList();
+            Strings.T("su_close_app"), Strings.T("su_shortcuts"), Strings.T("su_files"), Strings.T("su_unregister"),
+        }.Concat(removeData ? new[] { Strings.T("su_user_data") } : new string[0]).ToList();
 
         public static void Uninstall(string folder, bool removeData, Action<int, int, string> step)
         {
@@ -333,10 +352,10 @@ namespace RacklineSetup
             step(i++, 2, "");
 
             step(i, 1, "");
-            foreach (var f in new[] { exe, Path.Combine(folder, "THIRD-PARTY-NOTICES.txt"), Path.Combine(folder, "Informacje o wersji.txt") })
+            foreach (var f in new[] { exe, Path.Combine(folder, "THIRD-PARTY-NOTICES.txt") }.Concat(NotesFiles.Select(n => Path.Combine(folder, n))))
                 for (int attempt = 0; attempt < 10 && File.Exists(f); attempt++)
                     try { File.Delete(f); } catch (IOException) { Thread.Sleep(300); } catch (UnauthorizedAccessException) { Thread.Sleep(300); }
-            step(i++, 2, File.Exists(exe) ? "część plików w użyciu" : "");
+            step(i++, 2, File.Exists(exe) ? Strings.T("m_files_in_use") : "");
 
             step(i, 1, "");
             Registry.LocalMachine.DeleteSubKeyTree(UninstallKey, false);

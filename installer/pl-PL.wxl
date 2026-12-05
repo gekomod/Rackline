@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization Culture="pl-PL" Codepage="1250" Language="1045" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="LanguageId" Value="1045" />
+  <String Id="PackageDescription" Value="Rackline — konsola MSP do monitoringu serwerów, switchy i routerów" />
+  <String Id="Downgrade" Value="Zainstalowana jest już nowsza wersja Rackline. Instalacja zostanie przerwana." />
+  <String Id="LaunchApp" Value="Uruchom Rackline" />
+  <String Id="ShortcutDescription" Value="Konsola MSP do monitoringu sieci" />
+  <String Id="LicenseRtf" Value="License.rtf" />
+</WixLocalization>

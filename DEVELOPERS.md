@@ -9,11 +9,10 @@ oraz łączy się z nimi przez **SSH**.
 | Co | Gdzie |
 |---|---|
 | **Instalator (kreator)** | `artifacts\Rackline-Setup-<wersja>.exe` (np. 3.3.0) |
-| Instalator MSI (GPO / Intune, cicha instalacja) | `artifacts\installer\Rackline-<wersja>-x64.msi` |
+| Instalator MSI (GPO / Intune, cicha instalacja) | `artifacts\installer\Rackline-<wersja>-x64-pl-PL.msi` / `…-en-US.msi` |
 | Login | konto ustawione w kroku „Konto administratora” instalatora |
 | Login bez kreatora (MSI / dane przykładowe) | `a.kowalczyk@msp-serwis.pl` / `Rackline2026!` |
-| Dane | `%LOCALAPPDATA%\Rackline
-ackline.db` (SQLite) + `metrics\`, `configs\`, `sessions\`, `backups\` |
+| Dane | `%LOCALAPPDATA%\Rackline\rackline.db` (SQLite) + `metrics\`, `configs\`, `sessions\`, `backups\` |
 | Wersja | jedno źródło: `Directory.Build.props` (`RacklineVersion`) — podnoś przy każdym wydaniu |
 
 ## Praca w tle, powiadomienia i progi
@@ -128,6 +127,15 @@ Kreator wg projektu „Instalator aplikacji · 6 kroków” (natywny WPF, .NET F
 
 Dezinstalator (`Uninstall.exe`, ten sam wygląd) jest w „Aplikacje i funkcje”; pyta, czy usunąć też dane użytkownika.
 Cicho: `Uninstall.exe /uninstall /quiet` (dane zostają). Nie instaluj jednocześnie wersji MSI i Setup.exe.
+
+**Języki instalatora (3.12): polski i angielski.** Kreator wybiera język Windows (polski → PL, każdy inny → EN);
+przełącznik **PL | EN** jest na pasku tytułu do chwili rozpoczęcia instalacji, a `Rackline-Setup.exe /lang=en` wymusza język.
+Wybór trafia do rejestru (`HKLM\…\Uninstall\Rackline`, wartość `Language`) i do `provision.json` (`"Language"`) —
+dezinstalator i cicha aktualizacja (`/update`) używają tego samego języka, aplikacja odczyta go, gdy dostanie tłumaczenia.
+Teksty: `installer/setup/Strings.cs` (każdy klucz PL + EN, te same `{0}` — pilnuje test `SetupStringsTests`);
+licencja / informacje o wersji: `installer/License.txt` i `License.en.txt` → `python tools/make_license_rtf.py` tworzy
+`License.rtf` / `License.en.rtf` dla MSI. MSI buduje się w dwóch kulturach (`installer/pl-PL.wxl`, `en-US.wxl`; okna WixUI są
+tłumaczone przez WiX) — dwa pliki o tym samym UpgradeCode, wdrażaj jeden z nich.
 
 1. **Urządzenia → Dodaj urządzenie** — adres IP, **login i hasło** (zapisywane przy urządzeniu, szyfrowane DPAPI),
    opcjonalnie SNMP community, oraz **typ**: MikroTik — REST API, MikroTik — SNMP, Router — SNMP, Switch + SNMP,

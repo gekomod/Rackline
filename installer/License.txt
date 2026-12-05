@@ -1,22 +1,24 @@
-# Rackline 3.2.0
+# Rackline
 
 Rackline to konsola MSP do monitoringu serwerów, switchy i routerów u wielu klientów.
 
 ## Jak działa
 
-Aplikacja działa w całości lokalnie, bez zewnętrznej bazy danych i bez serwera. Ten komputer jest sondą: odpytuje urządzenia bezpośrednio przez SNMP (v2c / v3) i ICMP, łączy się z nimi przez SSH (konsola, kopie konfiguracji). Monitoring działa, gdy aplikacja jest uruchomiona.
+Aplikacja działa w całości lokalnie, bez zewnętrznej bazy danych i bez serwera. Ten komputer jest sondą: odpytuje urządzenia bezpośrednio przez SNMP (v2c / v3), ICMP, WMI, Redfish i REST, łączy się z nimi przez SSH (konsola, kopie konfiguracji, konfiguracja portów). Monitoring działa, gdy aplikacja jest uruchomiona.
 
 ## Dane lokalne
 
-Dane są zapisywane w folderze %LOCALAPPDATA%\Rackline: baza (rackline-db.json), historia metryk (metrics), wersje konfiguracji (configs) i nagrania sesji SSH (sessions). Hasła i community z sejfu poświadczeń są szyfrowane Windows DPAPI (tylko bieżący użytkownik Windows).
+Dane są zapisywane w folderze %LOCALAPPDATA%\Rackline: baza, historia metryk (metrics), wersje konfiguracji (configs) i nagrania sesji SSH (sessions). Hasła i community z sejfu poświadczeń są szyfrowane Windows DPAPI (tylko bieżący użytkownik Windows).
 
-Dane nie są usuwane przy odinstalowaniu programu. Aby je usunąć, skasuj folder %LOCALAPPDATA%\Rackline.
+Dane nie są usuwane przy odinstalowaniu programu, chyba że zaznaczysz „Usuń także moje dane”. Aby usunąć je ręcznie, skasuj folder %LOCALAPPDATA%\Rackline.
 
 ## Pierwsze logowanie
 
-Konto administratora: a.kowalczyk@msp-serwis.pl
-Hasło początkowe: Rackline2026!
-Zmień hasło po pierwszym logowaniu (Ustawienia → Ogólne → Zmień hasło).
+Zaloguj się kontem administratora utworzonym w instalatorze. Hasło zmienisz w Ustawienia → Ogólne → Zmień hasło.
+
+## Licencja
+
+Kod Rackline jest udostępniony na licencji MIT. Plan Customer działa bez klucza; plany Pro i Master wymagają klucza licencji (Ustawienia → Licencja).
 
 ## Komponenty zewnętrzne
 

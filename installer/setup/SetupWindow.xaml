@@ -9,6 +9,27 @@
         <WindowChrome CaptionHeight="36" ResizeBorderThickness="0" GlassFrameThickness="0,0,0,1" CornerRadius="0" UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
     <Window.Resources>
+        <Style x:Key="LangBtn" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Pill" CornerRadius="6" Padding="8,3" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="#f2f4f7"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <!-- Sidebar step -->
         <DataTemplate x:Key="StepTemplate">
             <Border x:Name="Row" CornerRadius="9" Padding="8,7" Margin="0,0,0,4" Background="Transparent">
@@ -88,7 +109,14 @@
                     </Border>
                     <TextBlock Text="{Binding WindowTitle}" FontSize="12" Foreground="{StaticResource Text2}" Margin="8,0,0,0" VerticalAlignment="Center"/>
                 </StackPanel>
-                <Button Style="{StaticResource WinClose}" HorizontalAlignment="Right" WindowChrome.IsHitTestVisibleInChrome="True" Click="Cancel_Click" IsEnabled="{Binding CanCancel}" ToolTip="Zamknij"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="{Binding S[language]}"
+                                Visibility="{Binding ShowLanguage, Converter={StaticResource BoolVis}}">
+                        <Button x:Name="LangPl" Style="{StaticResource LangBtn}" Content="PL" Tag="pl" Click="Language_Click" WindowChrome.IsHitTestVisibleInChrome="True"/>
+                        <Button x:Name="LangEn" Style="{StaticResource LangBtn}" Content="EN" Tag="en" Click="Language_Click" WindowChrome.IsHitTestVisibleInChrome="True" Margin="2,0,0,0"/>
+                    </StackPanel>
+                    <Button Style="{StaticResource WinClose}" WindowChrome.IsHitTestVisibleInChrome="True" Click="Cancel_Click" IsEnabled="{Binding CanCancel}" ToolTip="{Binding S[close]}"/>
+                </StackPanel>
             </Grid>
         </Border>
 
@@ -108,7 +136,7 @@
                         </Border>
                         <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
                             <TextBlock Text="Rackline" FontSize="15" FontWeight="Bold" Foreground="#1e1b4b"/>
-                            <TextBlock Text="Konsola MSP" FontSize="11" Foreground="{StaticResource PrimaryHover}"/>
+                            <TextBlock Text="{Binding S[tagline]}" FontSize="11" Foreground="{StaticResource PrimaryHover}"/>
                         </StackPanel>
                     </StackPanel>
                     <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource StepTemplate}" Margin="0,24,0,0" Focusable="False"/>
@@ -126,12 +154,12 @@
                     <!-- 1 · Welcome -->
                     <DockPanel x:Name="PWelcome">
                         <StackPanel DockPanel.Dock="Top">
-                            <TextBlock Text="Witaj w instalatorze Rackline" Style="{StaticResource H}"/>
-                            <TextBlock Style="{StaticResource Lead}" Text="Kreator zainstaluje konsolę do zarządzania serwerami, switchami i routerami. Przed kontynuacją zamknij inne aplikacje."/>
+                            <TextBlock Text="{Binding S[welcome_title]}" Style="{StaticResource H}"/>
+                            <TextBlock Style="{StaticResource Lead}" Text="{Binding S[welcome_lead]}"/>
                         </StackPanel>
                         <Border Style="{StaticResource Box}" Padding="6" Margin="0,16,0,0" VerticalAlignment="Top">
                             <StackPanel>
-                                <TextBlock Text="Wymagania systemowe" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Muted}" Margin="10,8,10,4"/>
+                                <TextBlock Text="{Binding S[req_header]}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Muted}" Margin="10,8,10,4"/>
                                 <ItemsControl ItemsSource="{Binding Requirements}" Focusable="False">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
@@ -157,12 +185,12 @@
                     <!-- 2 · License -->
                     <DockPanel x:Name="PLicense" Visibility="Collapsed">
                         <StackPanel DockPanel.Dock="Top">
-                            <TextBlock Text="Umowa licencyjna" Style="{StaticResource H}"/>
-                            <TextBlock Style="{StaticResource Lead}" Text="Przeczytaj warunki przed instalacją."/>
+                            <TextBlock Text="{Binding S[license_title]}" Style="{StaticResource H}"/>
+                            <TextBlock Style="{StaticResource Lead}" Text="{Binding S[license_lead]}"/>
                         </StackPanel>
                         <StackPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
-                            <RadioButton x:Name="Accept" Style="{StaticResource Radio}" Content="Akceptuję warunki umowy licencyjnej" GroupName="lic" Checked="Validate" Unchecked="Validate"/>
-                            <RadioButton Style="{StaticResource Radio}" Content="Nie akceptuję" GroupName="lic" IsChecked="True" Margin="0,10,0,0" Foreground="{StaticResource Text3}"/>
+                            <RadioButton x:Name="Accept" Style="{StaticResource Radio}" Content="{Binding S[license_accept]}" GroupName="lic" Checked="Validate" Unchecked="Validate"/>
+                            <RadioButton Style="{StaticResource Radio}" Content="{Binding S[license_decline]}" GroupName="lic" IsChecked="True" Margin="0,10,0,0" Foreground="{StaticResource Text3}"/>
                         </StackPanel>
                         <Border Style="{StaticResource Box}" Background="{StaticResource SurfaceAlt}" Margin="0,14,0,0">
                             <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="18,14">
@@ -174,16 +202,16 @@
                     <!-- 3 · Location & components -->
                     <DockPanel x:Name="PLocation" Visibility="Collapsed">
                         <StackPanel DockPanel.Dock="Top">
-                            <TextBlock Text="Lokalizacja i składniki" Style="{StaticResource H}"/>
-                            <TextBlock Style="{StaticResource Lead}" Text="Wybierz folder i składniki do zainstalowania."/>
-                            <TextBlock Text="Folder docelowy" Style="{StaticResource Label}" Margin="0,14,0,6"/>
+                            <TextBlock Text="{Binding S[location_title]}" Style="{StaticResource H}"/>
+                            <TextBlock Style="{StaticResource Lead}" Text="{Binding S[location_lead]}"/>
+                            <TextBlock Text="{Binding S[location_folder]}" Style="{StaticResource Label}" Margin="0,14,0,6"/>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBox Style="{StaticResource Input}" FontFamily="{StaticResource FontMono}" FontSize="12" Text="{Binding Folder, UpdateSourceTrigger=PropertyChanged}" TextChanged="Validate"/>
-                                <Button Grid.Column="1" Style="{StaticResource Btn}" Height="38" Padding="14,0" Content="Przeglądaj…" Margin="8,0,0,0" Click="Browse_Click"/>
+                                <Button Grid.Column="1" Style="{StaticResource Btn}" Height="38" Padding="14,0" Content="{Binding S[browse]}" Margin="8,0,0,0" Click="Browse_Click"/>
                             </Grid>
                         </StackPanel>
                         <Grid DockPanel.Dock="Bottom" Margin="0,8,0,0">
@@ -215,8 +243,8 @@
 
                     <!-- 4 · Admin account -->
                     <StackPanel x:Name="PAccount" Visibility="Collapsed">
-                        <TextBlock Text="Konto administratora" Style="{StaticResource H}"/>
-                        <TextBlock Style="{StaticResource Lead}" Text="Rackline działa samodzielnie — bez serwera i zewnętrznej bazy."/>
+                        <TextBlock Text="{Binding S[account_title]}" Style="{StaticResource H}"/>
+                        <TextBlock Style="{StaticResource Lead}" Text="{Binding S[account_lead]}"/>
                         <Border CornerRadius="12" Background="#ecfdf3" Padding="14,12" Margin="0,14,0,0">
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -227,7 +255,7 @@
                                     <Path Data="{StaticResource IcCheck}" Stroke="White" StrokeThickness="2.6" Stretch="Uniform" Width="11" Height="8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                                 </Border>
                                 <StackPanel Grid.Column="1" Margin="12,0,0,0">
-                                    <TextBlock Text="Tryb samodzielny · baza lokalna" FontWeight="SemiBold" Foreground="#05603a"/>
+                                    <TextBlock Text="{Binding S[account_mode]}" FontWeight="SemiBold" Foreground="#05603a"/>
                                     <TextBlock Text="{Binding DataInfo}" FontSize="12" Foreground="#027a48" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Grid>
@@ -241,11 +269,11 @@
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
-                                    <TextBlock Text="Imię i nazwisko" Style="{StaticResource Label}"/>
+                                    <TextBlock Text="{Binding S[account_name]}" Style="{StaticResource Label}"/>
                                     <TextBox x:Name="AdminName" Style="{StaticResource Input}" TextChanged="Validate"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Text="E-mail (login)" Style="{StaticResource Label}"/>
+                                    <TextBlock Text="{Binding S[account_email]}" Style="{StaticResource Label}"/>
                                     <TextBox x:Name="AdminEmail" Style="{StaticResource Input}" TextChanged="Validate"/>
                                 </StackPanel>
                             </Grid>
@@ -256,16 +284,16 @@
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
-                                    <TextBlock Text="Hasło (min. 8 znaków)" Style="{StaticResource Label}"/>
+                                    <TextBlock Text="{Binding S[account_pass]}" Style="{StaticResource Label}"/>
                                     <PasswordBox x:Name="Pass1" Style="{StaticResource Password}" PasswordChanged="Validate"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Text="Powtórz hasło" Style="{StaticResource Label}"/>
+                                    <TextBlock Text="{Binding S[account_pass2]}" Style="{StaticResource Label}"/>
                                     <PasswordBox x:Name="Pass2" Style="{StaticResource Password}" PasswordChanged="Validate"/>
                                 </StackPanel>
                             </Grid>
                             <CheckBox x:Name="SampleData" Style="{StaticResource Check}" IsChecked="True" Margin="0,14,0,0"
-                                      Content="Dodaj dane przykładowe (urządzenia, alerty i mapa z projektu)"/>
+                                      Content="{Binding S[account_sample]}"/>
                             <TextBlock Text="{Binding AccountError}" Foreground="#b42318" FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
                     </StackPanel>
@@ -307,25 +335,25 @@
                         <TextBlock Text="{Binding DoneTitle}" Style="{StaticResource H}" HorizontalAlignment="Center" Margin="0,18,0,0"/>
                         <TextBlock Text="{Binding DoneText}" Style="{StaticResource Lead}" TextAlignment="Center" MaxWidth="380"/>
                         <StackPanel HorizontalAlignment="Center" Margin="0,18,0,0" Visibility="{Binding ShowLaunchOptions, Converter={StaticResource BoolVis}}">
-                            <CheckBox x:Name="LaunchNow" Style="{StaticResource Check}" IsChecked="True" Content="Uruchom Rackline teraz"/>
-                            <CheckBox x:Name="ShowInfo" Style="{StaticResource Check}" Content="Pokaż informacje o wersji" Margin="0,10,0,0"/>
+                            <CheckBox x:Name="LaunchNow" Style="{StaticResource Check}" IsChecked="True" Content="{Binding S[done_launch]}"/>
+                            <CheckBox x:Name="ShowInfo" Style="{StaticResource Check}" Content="{Binding S[done_notes]}" Margin="0,10,0,0"/>
                         </StackPanel>
                     </StackPanel>
 
                     <!-- Uninstall · confirm -->
                     <StackPanel x:Name="PUninstall" Visibility="Collapsed">
-                        <TextBlock Text="Odinstalowanie Rackline" Style="{StaticResource H}"/>
+                        <TextBlock Text="{Binding S[uninstall_title]}" Style="{StaticResource H}"/>
                         <TextBlock Style="{StaticResource Lead}" Text="{Binding UninstallLead}"/>
                         <Border Style="{StaticResource Box}" Padding="16,14" Margin="0,16,0,0">
                             <StackPanel>
-                                <TextBlock Text="Zostaną usunięte" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
-                                <TextBlock Text="• program, skróty i wpis w „Aplikacje i funkcje”" Foreground="{StaticResource Text2}"/>
-                                <TextBlock Text="• autostart przy logowaniu (jeśli był włączony)" Foreground="{StaticResource Text2}" Margin="0,4,0,0"/>
+                                <TextBlock Text="{Binding S[uninstall_removed]}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
+                                <TextBlock Text="{Binding S[uninstall_item_program]}" Foreground="{StaticResource Text2}"/>
+                                <TextBlock Text="{Binding S[uninstall_item_autostart]}" Foreground="{StaticResource Text2}" Margin="0,4,0,0"/>
                             </StackPanel>
                         </Border>
                         <CheckBox x:Name="RemoveData" Style="{StaticResource Check}" Margin="0,16,0,0">
                             <StackPanel>
-                                <TextBlock Text="Usuń także moje dane" FontWeight="SemiBold" Foreground="{StaticResource Text}"/>
+                                <TextBlock Text="{Binding S[uninstall_remove_data]}" FontWeight="SemiBold" Foreground="{StaticResource Text}"/>
                                 <TextBlock Text="{Binding UserDataText}" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" MaxWidth="420"/>
                             </StackPanel>
                         </CheckBox>
@@ -335,10 +363,10 @@
                 <!-- Footer -->
                 <Border Grid.Row="1" Background="{StaticResource SurfaceAlt}" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="24,0">
                     <Grid>
-                        <Button Style="{StaticResource BtnGhost}" Content="Anuluj" HorizontalAlignment="Left" Click="Cancel_Click"
+                        <Button Style="{StaticResource BtnGhost}" Content="{Binding S[btn_cancel]}" HorizontalAlignment="Left" Click="Cancel_Click"
                                 Visibility="{Binding ShowCancel, Converter={StaticResource BoolVis}}" IsEnabled="{Binding CanCancel}"/>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <Button Style="{StaticResource Btn}" Content="Wstecz" Click="Back_Click" IsEnabled="{Binding CanBack}" Effect="{StaticResource SoftShadow}"/>
+                            <Button Style="{StaticResource Btn}" Content="{Binding S[btn_back]}" Click="Back_Click" IsEnabled="{Binding CanBack}" Effect="{StaticResource SoftShadow}"/>
                             <Button x:Name="NextButton" Style="{StaticResource BtnPrimary}" Content="{Binding NextText}" Margin="8,0,0,0" Click="Next_Click" IsEnabled="{Binding CanNext}" IsDefault="True"/>
                         </StackPanel>
                     </Grid>
