@@ -62,6 +62,12 @@ public sealed class RouterOsClient : IRouterOs
     private static InvalidOperationException Partial(int done, int total, Exception ex) =>
         new($"Wykonano {done} z {total} poleceń, potem błąd — router mógł zostać częściowo zmieniony, odśwież listę. {ex.Message}", ex);
 
+    private static readonly System.Text.RegularExpressions.Regex Secret =
+        new(@"\b(preshared-key|private-key|password|secret)=(""(?:[^""\\]|\\.)*""|\S+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>Hides key and password values in a command echoed in an error (it lands in messages and the event log).</summary>
+    public static string Redact(string text) => Secret.Replace(text, "$1=***");
+
     private string Ssh(IEnumerable<string> commands, bool apply)
     {
         using var client = SshConnector.Create(_device.Ip, _device.SshPort, _device, _cred, (stored, _) => stored == null, _onHostKey);
@@ -79,7 +85,7 @@ public sealed class RouterOsClient : IRouterOs
                     var output = cmd.Execute() + cmd.Error;
                     if (output.Contains("failure:") || output.Contains("bad command") || output.Contains("syntax error") || output.Contains("expected end of command")
                         || output.Contains("input does not match") || output.Contains("no such item"))
-                        throw new InvalidOperationException($"RouterOS odrzucił „{list[i]}”: {output.Trim()}");
+                        throw new InvalidOperationException(Redact($"RouterOS odrzucił „{list[i]}”: {output.Trim()}"));
                     all.Append(output);
                 }
                 catch (Exception ex) when (apply && i > 0 && ex is not OperationCanceledException) { throw Partial(i, list.Count, ex); }

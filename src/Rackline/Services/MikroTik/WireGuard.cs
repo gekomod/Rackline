@@ -11,6 +11,9 @@ public sealed record WgInterface(string Id, string Name, int? ListenPort, string
 public sealed record WgPeer(string Id, string Interface, string Name, string PublicKey, string AllowedAddress, string Endpoint, string LastHandshake,
     long Rx, long Tx, bool Disabled);
 
+/// <summary>One /ip address entry of the router.</summary>
+public sealed record RouterAddress(string Interface, string Address, bool Dynamic, bool Disabled);
+
 /// <summary>RouterOS 7 WireGuard: interfaces, peers, adding a client with keys generated in Rackline and a ready client configuration.</summary>
 public static class WireGuard
 {
@@ -83,6 +86,39 @@ public static class WireGuard
             ("preshared-key", presharedKey ?? ""), ("persistent-keepalive", keepaliveSeconds > 0 ? keepaliveSeconds + "s" : ""), ("comment", RosValidate.Comment(comment))));
     }
 
+    /// <summary>Subnet of a CIDR ("192.168.88.1/24" → "192.168.88.0/24"), or null when it is not IPv4 with a mask.</summary>
+    public static string? Network(string cidr)
+    {
+        var parts = cidr.Trim().Split('/');
+        if (parts.Length != 2 || !RosValidate.IsIPv4(parts[0]) || !int.TryParse(parts[1], out var len) || len is < 0 or > 32) return null;
+        var mask = len == 0 ? 0u : uint.MaxValue << (32 - len);
+        return ToIp(ToUInt(IPAddress.Parse(parts[0])) & mask) + "/" + len;
+    }
+
+    private static bool Contains(string network, string ip)
+    {
+        var parts = network.Split('/');
+        var len = int.Parse(parts[1]);
+        var mask = len == 0 ? 0u : uint.MaxValue << (32 - len);
+        return (ToUInt(IPAddress.Parse(ip)) & mask) == ToUInt(IPAddress.Parse(parts[0]));
+    }
+
+    /// <summary>Networks behind the router for a split tunnel: static, enabled, not on the WAN, not point-to-point,
+    /// and never the network of the endpoint itself (routing the endpoint into the tunnel would break the tunnel).</summary>
+    public static IReadOnlyList<string> RouterNetworks(IEnumerable<RouterAddress> addresses, string? wanInterface, string endpoint)
+    {
+        var host = endpoint.Trim();
+        var result = new List<string>();
+        foreach (var a in addresses)
+        {
+            if (a.Dynamic || a.Disabled || (!string.IsNullOrEmpty(wanInterface) && a.Interface == wanInterface)) continue;
+            if (Network(a.Address) is not { } net || net.EndsWith("/32")) continue;
+            if (RosValidate.IsIPv4(host) && Contains(net, host)) continue;
+            if (!result.Contains(net)) result.Add(net);
+        }
+        return result;
+    }
+
     public static RosOp SetDisabled(string id, bool disabled) => Firewall.SetDisabled(Peers, id, disabled);
     public static RosOp Remove(string id) => Firewall.Remove(Peers, id);
 
@@ -90,6 +126,11 @@ public static class WireGuard
     public static string ClientConfig(string clientPrivateKey, string clientAddress, string dns, string serverPublicKey, string endpointHost, int endpointPort,
         string allowedIps, string? presharedKey, int keepaliveSeconds)
     {
+        var trimmed = endpointHost.Trim();
+        if (trimmed.Length == 0) throw new ArgumentException("Podaj adres, pod którym router jest osiągalny z internetu.");
+        if (trimmed.Count(c => c == ':') == 1 || trimmed.Contains(' ') || (trimmed.StartsWith('[') && !trimmed.EndsWith(']')))
+            throw new ArgumentException($"Podaj sam adres lub nazwę hosta, bez portu — port bierze się z interfejsu WireGuard: „{trimmed}”.");
+        endpointHost = trimmed;
         var sb = new StringBuilder();
         sb.Append("[Interface]\n").Append($"PrivateKey = {clientPrivateKey}\n").Append($"Address = {clientAddress}\n");
         if (dns.Trim().Length > 0) sb.Append($"DNS = {dns.Trim()}\n");

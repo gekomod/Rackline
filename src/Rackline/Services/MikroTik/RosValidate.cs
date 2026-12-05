@@ -1,14 +1,11 @@
 using System.Net;
 using System.Net.Sockets;
-using System.Text.RegularExpressions;
 
 namespace Rackline.Services.MikroTik;
 
 /// <summary>Checks values typed into RouterOS forms before anything is sent to the router.</summary>
 internal static class RosValidate
 {
-    private static readonly Regex IfName = new(@"^[A-Za-z0-9][A-Za-z0-9._\-]*$");
-
     public static bool IsIPv4(string s) => IPAddress.TryParse(s, out var a) && a.AddressFamily == AddressFamily.InterNetwork && s.Count(c => c == '.') == 3;
 
     /// <summary>"" (any), "1.2.3.4", "10.0.0.0/8" or "10.0.0.1-10.0.0.20".</summary>
@@ -40,7 +37,8 @@ internal static class RosValidate
     public static string Interface(string s)
     {
         s = s.Trim();
-        if (s.Length > 0 && !IfName.IsMatch(s)) throw new ArgumentException($"Nieprawidłowa nazwa interfejsu: „{s}”.");
+        // RouterOS allows almost any name ("ether1 - WAN"); only quotes, backslashes and control characters would break the CLI quoting.
+        if (s.Length > 64 || s.Any(c => char.IsControl(c) || c is '"' or '\\')) throw new ArgumentException($"Nieprawidłowa nazwa interfejsu: „{s}”.");
         return s;
     }
 

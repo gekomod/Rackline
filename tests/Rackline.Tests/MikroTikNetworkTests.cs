@@ -71,7 +71,7 @@ public class FirewallTests
     [InlineData("input", "drop", "tcp", "", "", "70000", "port")]
     [InlineData("prerouting", "drop", "", "", "", "", "łańcuch")]
     [InlineData("input", "fasttrack", "", "", "", "", "akcj")]
-    [InlineData("input", "drop", "tcp", "", "", "22", "interfejs", "eth 1")]
+    [InlineData("input", "drop", "tcp", "", "", "22", "interfejs", "eth\"1")]
     public void Invalid_filter_spec_is_rejected(string chain, string action, string proto, string src, string dst, string port, string expect, string inIf = "")
     {
         var ex = Assert.Throws<ArgumentException>(() => Firewall.AddFilter(new FilterSpec(chain, action, proto, src, dst, port, inIf, "", false), null));
@@ -94,7 +94,44 @@ public class FirewallTests
 
     [Theory, InlineData("icmp", "80", "192.168.88.10", "protok"), InlineData("tcp", "", "192.168.88.10", "port"), InlineData("tcp", "80", "192.168.88.0/24", "adres")]
     public void Invalid_port_forward_is_rejected(string proto, string port, string to, string expect)
-        => Assert.Contains(expect, Assert.Throws<ArgumentException>(() => Firewall.AddPortForward(new ForwardSpec(proto, port, "", to, "", ""))).Message, StringComparison.OrdinalIgnoreCase);
+        => Assert.Contains(expect, Assert.Throws<ArgumentException>(() => Firewall.AddPortForward(new ForwardSpec(proto, port, "ether1", to, "", ""))).Message, StringComparison.OrdinalIgnoreCase);
+
+    [Fact]
+    public void Port_forward_without_wan_interface_is_rejected()   // would hijack LAN traffic to that port, router management included
+        => Assert.Contains("WAN", Assert.Throws<ArgumentException>(() => Firewall.AddPortForward(new ForwardSpec("tcp", "443", "", "192.168.88.10", "", ""))).Message);
+
+    [Fact]
+    public void Interface_names_with_spaces_are_kept_whole_and_quoted()
+    {
+        var op = Firewall.AddPortForward(new ForwardSpec("tcp", "8080", "ether1 - WAN", "192.168.88.10", "", ""));
+        Assert.Contains("in-interface=\"ether1 - WAN\"", MikroTikPortPlan.ToCli(op));
+    }
+
+    [Theory, InlineData("443", true), InlineData("400-500", true), InlineData("8291", true), InlineData("8080", false), InlineData("2222", true)]
+    public void Forward_of_a_router_service_port_warns(string port, bool warns)
+        => Assert.Equal(warns, Firewall.ForwardWarning(new ForwardSpec("tcp", port, "ether1", "192.168.88.10", "", ""), routerPorts: new[] { 2222 }) != null);
+
+    [Fact]
+    public void Disabling_masquerade_warns_about_internet()
+    {
+        var masq = Firewall.Parse(D((".id", "*1"), ("chain", "srcnat"), ("action", "masquerade"), ("out-interface", "ether1")));
+        var dnat = Firewall.Parse(D((".id", "*2"), ("chain", "dstnat"), ("action", "dst-nat"), ("to-addresses", "192.168.88.10")));
+        Assert.Contains("internet", Firewall.NatWarning(masq, disable: true));
+        Assert.Null(Firewall.NatWarning(masq, disable: false));
+        Assert.Null(Firewall.NatWarning(dnat, disable: true));
+    }
+
+    [Fact]
+    public void At_top_uses_first_static_rule()
+    {
+        var rules = Firewall.ParseAll(new[]
+        {
+            D((".id", "*8"), ("chain", "forward"), ("action", "passthrough"), ("dynamic", "true")),
+            D((".id", "*1"), ("chain", "input"), ("action", "accept")),
+        });
+        Assert.Equal("*1", Firewall.FirstStaticId(rules));
+        Assert.Null(Firewall.FirstStaticId(Array.Empty<FirewallRule>()));
+    }
 
     [Fact]
     public void Comment_with_control_characters_is_rejected()
@@ -112,6 +149,19 @@ public class FirewallTests
         Assert.Null(Firewall.LockoutWarning(fwd, disable: false));
         Assert.NotNull(Firewall.LockoutWarning(new FilterSpec("input", "reject", "", "", "", "", "", "", false)));
         Assert.Null(Firewall.LockoutWarning(new FilterSpec("forward", "drop", "", "", "", "", "", "", false)));
+    }
+
+    [Fact]
+    public void Lockout_warnings_for_jump_and_custom_chains()
+    {
+        var jump = Firewall.Parse(D((".id", "*3"), ("chain", "input"), ("action", "jump"), ("jump-target", "mgmt")));
+        var customAccept = Firewall.Parse(D((".id", "*4"), ("chain", "mgmt"), ("action", "accept")));
+        var customDrop = Firewall.Parse(D((".id", "*5"), ("chain", "mgmt"), ("action", "drop")));
+        Assert.NotNull(Firewall.LockoutWarning(jump, disable: true));
+        Assert.NotNull(Firewall.LockoutWarning(customAccept, disable: true));
+        Assert.NotNull(Firewall.LockoutWarning(customDrop, disable: false));
+        Assert.Null(Firewall.LockoutWarning(customDrop, disable: true));
+        Assert.Null(Firewall.LockoutWarning(Firewall.Parse(D((".id", "*6"), ("chain", "output"), ("action", "drop"))), disable: false));
     }
 }
 
@@ -201,6 +251,26 @@ public class WireGuardTests
     }
 
     [Fact]
+    public void Router_networks_for_split_tunnel_skip_wan_dynamic_and_endpoint()
+    {
+        var addrs = new[]
+        {
+            new RouterAddress("bridge", "192.168.88.1/24", false, false),
+            new RouterAddress("wg1", "10.10.0.1/24", false, false),
+            new RouterAddress("ether1", "203.0.113.5/24", true, false),     // DHCP client on WAN (dynamic)
+            new RouterAddress("pppoe-out1", "198.51.100.7/32", true, false),
+            new RouterAddress("vlan20", "192.168.20.1/24", false, true),     // disabled
+            new RouterAddress("ether5", "172.16.0.1/24", false, false),
+        };
+        Assert.Equal(new[] { "192.168.88.0/24", "10.10.0.0/24" }, WireGuard.RouterNetworks(addrs, wanInterface: "ether5", endpoint: "vpn.firma.pl"));
+        Assert.DoesNotContain("192.168.88.0/24", WireGuard.RouterNetworks(addrs, null, endpoint: "192.168.88.1"));
+    }
+
+    [Fact]
+    public void Endpoint_with_port_is_rejected()
+        => Assert.Throws<ArgumentException>(() => WireGuard.ClientConfig("P=", "10.10.0.2/32", "", "S=", "vpn.firma.pl:51820", 13231, "0.0.0.0/0", null, 25));
+
+    [Fact]
     public void Client_config_text()
     {
         var cfg = WireGuard.ClientConfig("PRIV=", "10.10.0.2/32", "192.168.88.1", "SRVPUB=", "vpn.firma.pl", 13231, "0.0.0.0/0", "PSK=", 25);
@@ -246,6 +316,15 @@ public class RouterOsNetworkTerseTests
 
 public class RouterOsClientTests
 {
+    [Fact]
+    public void Secrets_are_redacted_from_router_errors()
+    {
+        var msg = RouterOsClient.Redact("RouterOS odrzucił „/interface wireguard peers add interface=wg1 public-key=\"AbC+/=\" preshared-key=\"Sekret+/123=\" private-key=Xyz=\"");
+        Assert.DoesNotContain("Sekret", msg);
+        Assert.DoesNotContain("Xyz", msg);
+        Assert.Contains("public-key=\"AbC+/=\"", msg);
+    }
+
     [Fact]
     public async Task Rest_lists_and_runs_ops_including_remove_and_place_before()
     {

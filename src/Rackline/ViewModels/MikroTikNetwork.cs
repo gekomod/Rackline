@@ -85,7 +85,7 @@ public sealed class MikroTikNetViewModel : ObservableObject
     public bool NoWg => _loaded.Contains(WireGuardTab) && WgInterfaces.Count == 0;
     public bool HasPeers => Peers.Count > 0;
     public string PeersTitle => $"Klienci · {Peers.Count}";
-    private List<(string Interface, string Address)> _addresses = new();
+    private List<RouterAddress> _addresses = new();
     public RelayCommand AddPeerCommand { get; }
 
     // ── Loading ──
@@ -130,7 +130,8 @@ public sealed class MikroTikNetViewModel : ObservableObject
                 var ifaces = (await r.ListAsync(WireGuard.Interfaces, default)).Select(WireGuard.ParseInterface).ToList();
                 var peers = (await r.ListAsync(WireGuard.Peers, default)).Select(WireGuard.ParsePeer).ToList();
                 _addresses = (await r.ListAsync(WireGuard.Addresses, default))
-                    .Select(a => (a.TryGetValue("interface", out var i) ? i : "", a.TryGetValue("address", out var ad) ? ad : "")).ToList();
+                    .Select(a => new RouterAddress(a.TryGetValue("interface", out var i) ? i : "", a.TryGetValue("address", out var ad) ? ad : "",
+                        a.TryGetValue("dynamic", out var dy) && dy is "true" or "yes", a.TryGetValue("disabled", out var di) && di is "true" or "yes")).ToList();
                 WgInterfaces.Clear();
                 foreach (var i in ifaces)
                     WgInterfaces.Add(new WgInterfaceRow(i, string.Join(", ", _addresses.Where(a => a.Interface == i.Name).Select(a => a.Address)),
@@ -144,6 +145,8 @@ public sealed class MikroTikNetViewModel : ObservableObject
             if (tab == WireGuardTab) OnPropertyChanged(nameof(NoWg));
         });
         CommandManager.InvalidateRequerySuggested();
+        // The user may have switched to another tab while this one was loading; Show skipped it because we were busy.
+        if (Section != tab && !_loaded.Contains(Section) && !Busy && Error == null) await LoadAsync(Section);
     }
 
     private static long IpKey(string ip) => System.Net.IPAddress.TryParse(ip, out var a) && a.GetAddressBytes() is { Length: 4 } b ? (long)b[0] << 24 | (long)b[1] << 16 | (long)b[2] << 8 | b[3] : long.MaxValue;
@@ -186,7 +189,7 @@ public sealed class MikroTikNetViewModel : ObservableObject
     {
         var disable = !r.Disabled;
         var table = menu == Firewall.Nat ? "NAT" : "filtra";
-        var warning = menu == Firewall.Filter ? Firewall.LockoutWarning(r, disable) : null;
+        var warning = menu == Firewall.Filter ? Firewall.LockoutWarning(r, disable) : Firewall.NatWarning(r, disable);
         _shell.Confirm($"{(disable ? "Wyłączyć" : "Włączyć")} regułę {table}?", Describe(r) + (warning != null ? "\n\n" + warning : ""),
             disable ? "Wyłącz" : "Włącz", warning != null,
             () => _ = Apply("Zapisywanie…", new[] { Firewall.SetDisabled(menu, r.Id, disable) }, $"{(disable ? "Wyłączono" : "Włączono")} regułę {table}: {Describe(r)}", FirewallTab));
@@ -195,12 +198,15 @@ public sealed class MikroTikNetViewModel : ObservableObject
     private void RemoveRule(string menu, FirewallRule r)
     {
         var table = menu == Firewall.Nat ? "NAT" : "filtra";
-        var warning = menu == Firewall.Filter ? Firewall.LockoutWarning(r, disable: true) : null;
+        var warning = menu == Firewall.Filter ? Firewall.LockoutWarning(r, disable: true) : Firewall.NatWarning(r, disable: true);
         _shell.Confirm($"Usunąć regułę {table}?", Describe(r) + "\n\nUsuniętej reguły nie da się przywrócić z Rackline (zostaje w kopii konfiguracji)." + (warning != null ? "\n\n" + warning : ""),
             "Usuń", true, () => _ = Apply("Usuwanie…", new[] { Firewall.Remove(menu, r.Id) }, $"Usunięto regułę {table}: {Describe(r)}", FirewallTab));
     }
 
     private static string First(string choice) => choice.Split(' ')[0] is var w && w is "dowolny" or "dowolna" ? "" : w;
+
+    /// <summary>Interface names may contain spaces ("ether1 - WAN"), so the whole choice is the name.</summary>
+    private static string Iface(string choice) => choice.Trim() == "dowolny" ? "" : choice.Trim();
 
     private IReadOnlyList<string> InterfaceOptions(string first) => new[] { first }.Concat(_interfaces).ToList();
 
@@ -220,9 +226,9 @@ public sealed class MikroTikNetViewModel : ObservableObject
         };
         _shell.ShowDialog(new FormDialogViewModel(_shell, "Nowa reguła filtra", $"{_device.Host} · /ip firewall filter — reguły działają od góry do dołu.", "Dodaj", fields, v =>
         {
-            var spec = new FilterSpec(First(v["chain"]), First(v["action"]), First(v["protocol"]), v["src"], v["dst"], v["port"], First(v["in"]), v["comment"], v["pos"].StartsWith("Na początku"));
+            var spec = new FilterSpec(First(v["chain"]), First(v["action"]), First(v["protocol"]), v["src"], v["dst"], v["port"], Iface(v["in"]), v["comment"], v["pos"].StartsWith("Na początku"));
             RosOp op;
-            try { op = Firewall.AddFilter(spec, FilterRows.FirstOrDefault()?.Rule.Id); }
+            try { op = Firewall.AddFilter(spec, Firewall.FirstStaticId(FilterRows.Select(r => r.Rule))); }
             catch (ArgumentException ex) { return ex.Message; }
             var text = $"Dodano regułę filtra: {spec.Chain} → {spec.Action}{(spec.Comment.Length > 0 ? " „" + spec.Comment.Trim() + "”" : "")}";
             if (Firewall.LockoutWarning(spec) is { } warning)
@@ -251,11 +257,17 @@ public sealed class MikroTikNetViewModel : ObservableObject
         };
         _shell.ShowDialog(new FormDialogViewModel(_shell, "Przekierowanie portu", $"{_device.Host} · /ip firewall nat, dst-nat. Sprawdź też, czy filtr (forward) przepuszcza ten ruch.", "Dodaj", fields, v =>
         {
-            var spec = new ForwardSpec(v["protocol"], v["port"], First(v["in"]), v["to"], v["toport"], v["comment"]);
+            var spec = new ForwardSpec(v["protocol"], v["port"], Iface(v["in"]), v["to"], v["toport"], v["comment"]);
             RosOp op;
             try { op = Firewall.AddPortForward(spec); }
             catch (ArgumentException ex) { return ex.Message; }
-            _ = Apply("Zapisywanie…", new[] { op }, $"Dodano przekierowanie {spec.Protocol} {spec.DstPort.Trim()} → {spec.ToAddress.Trim()}{(spec.ToPort.Trim().Length > 0 ? ":" + spec.ToPort.Trim() : "")}", FirewallTab);
+            var text = $"Dodano przekierowanie {spec.Protocol} {spec.DstPort.Trim()} → {spec.ToAddress.Trim()}{(spec.ToPort.Trim().Length > 0 ? ":" + spec.ToPort.Trim() : "")}";
+            if (Firewall.ForwardWarning(spec, new[] { _device.RestPort, _device.SshPort }) is { } warning)
+            {
+                _shell.Confirm("Przekierować port używany przez router?", warning, "Przekieruj mimo to", true, () => _ = Apply("Zapisywanie…", new[] { op }, text, FirewallTab));
+                return FormDialogViewModel.KeepDialog;
+            }
+            _ = Apply("Zapisywanie…", new[] { op }, text, FirewallTab);
             return null;
         }));
     }
@@ -305,17 +317,30 @@ public sealed class MikroTikNetViewModel : ObservableObject
     private void AddPeer()
     {
         var first = WgInterfaces[0].Interface;
-        string? Suggest(string iface) => _addresses.Where(a => a.Interface == iface).Select(a => WireGuard.NextAddress(a.Address, Peers.Where(p => p.Peer.Interface == iface).Select(p => p.Peer.AllowedAddress)))
-            .FirstOrDefault(a => a != null);
-        string RouterIp(string iface) => _addresses.FirstOrDefault(a => a.Interface == iface).Address?.Split('/')[0] ?? "";
+        string Suggest(string iface) => _addresses.Where(a => a.Interface == iface && !a.Disabled)
+            .Select(a => WireGuard.NextAddress(a.Address, Peers.Where(p => p.Peer.Interface == iface).Select(p => p.Peer.AllowedAddress)))
+            .FirstOrDefault(a => a != null) ?? "";
+        string RouterIp(string iface) => _addresses.FirstOrDefault(a => a.Interface == iface && !a.Disabled)?.Address.Split('/')[0] ?? "";
+        var ifaceField = new FormField { Key = "iface", Label = "Interfejs WireGuard", Options = WgInterfaces.Select(i => i.Interface.Name).ToList(), Value = first.Name };
+        var addressField = new FormField { Key = "address", Label = "Adres klienta w tunelu", Value = Suggest(first.Name), Placeholder = "np. 10.10.0.2/32" };
+        var dnsField = new FormField { Key = "dns", Label = "DNS dla klienta", Value = RouterIp(first.Name), Placeholder = "opcjonalnie" };
+        var shown = first.Name;
+        // Another interface means another subnet: replace the suggestions, but keep what the user typed in place of them.
+        ifaceField.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(FormField.Value) || ifaceField.Value == shown) return;
+            if (addressField.Value == Suggest(shown)) addressField.Value = Suggest(ifaceField.Value);
+            if (dnsField.Value == RouterIp(shown)) dnsField.Value = RouterIp(ifaceField.Value);
+            shown = ifaceField.Value;
+        };
         var fields = new[]
         {
-            new FormField { Key = "iface", Label = "Interfejs WireGuard", Options = WgInterfaces.Select(i => i.Interface.Name).ToList() },
+            ifaceField,
             new FormField { Key = "name", Label = "Nazwa klienta", Placeholder = "np. laptop Jana" },
-            new FormField { Key = "address", Label = "Adres klienta w tunelu", Value = Suggest(first.Name) ?? "", Placeholder = "np. 10.10.0.2/32" },
+            addressField,
             new FormField { Key = "endpoint", Label = "Publiczny adres routera (dla klienta)", Value = _device.Ip, Placeholder = "IP lub nazwa, np. vpn.firma.pl" },
             new FormField { Key = "allowed", Label = "Ruch klienta przez VPN", Options = new[] { "tylko sieci routera", "cały ruch (0.0.0.0/0)" } },
-            new FormField { Key = "dns", Label = "DNS dla klienta", Value = RouterIp(first.Name), Placeholder = "opcjonalnie" },
+            dnsField,
         };
         _shell.ShowDialog(new FormDialogViewModel(_shell, "Nowy klient WireGuard",
             $"{_device.Host} · klucze klienta powstają w Rackline; klucz prywatny nie jest nigdzie zapisywany — pokażemy go raz w konfiguracji.", "Dodaj klienta", fields, v =>
@@ -331,9 +356,11 @@ public sealed class MikroTikNetViewModel : ObservableObject
             try { op = WireGuard.AddPeer(iface.Name, pub, v["address"], v["name"], psk, 25); }
             catch (ArgumentException ex) { return ex.Message; }
             var clientAddress = op.Args["allowed-address"].Split(',')[0];
-            var nets = string.Join(", ", _addresses.Select(a => a.Address).Where(a => a.Contains('/')).Select(Network).Distinct());
+            var nets = string.Join(", ", WireGuard.RouterNetworks(_addresses, _device.Live?.WanName, endpoint));
             var allowed = v["allowed"].StartsWith("cały") ? "0.0.0.0/0" : nets.Length > 0 ? nets : clientAddress;
-            var config = WireGuard.ClientConfig(priv, clientAddress, v["dns"], iface.PublicKey, endpoint, port, allowed, psk, 25);
+            string config;
+            try { config = WireGuard.ClientConfig(priv, clientAddress, v["dns"], iface.PublicKey, endpoint, port, allowed, psk, 25); }
+            catch (ArgumentException ex) { return ex.Message; }
             var name = v["name"].Trim();
             _ = AddPeerAsync(op, $"Dodano klienta WireGuard {(name.Length > 0 ? "„" + name + "” " : "")}({clientAddress}) na {iface.Name}", config, name);
             return null;
@@ -349,15 +376,6 @@ public sealed class MikroTikNetViewModel : ObservableObject
             "Zaimportuj ją w aplikacji WireGuard (Windows, Android, iOS, macOS) albo zapisz jako plik .conf. Klucz prywatny nie jest zapisywany w Rackline — po zamknięciu tego okna nie da się go odtworzyć.",
             config, file + ".conf"));
         await LoadAsync(WireGuardTab);
-    }
-
-    /// <summary>"192.168.88.1/24" → "192.168.88.0/24".</summary>
-    private static string Network(string cidr)
-    {
-        var p = cidr.Split('/');
-        if (p.Length != 2 || !int.TryParse(p[1], out var len) || !System.Net.IPAddress.TryParse(p[0], out var ip) || ip.GetAddressBytes() is not { Length: 4 } b) return cidr;
-        var v = (uint)(b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]) & (len == 0 ? 0 : uint.MaxValue << (32 - len));
-        return $"{v >> 24}.{(v >> 16) & 255}.{(v >> 8) & 255}.{v & 255}/{len}";
     }
 }
 
@@ -464,8 +482,10 @@ public sealed class TextDialogViewModel
         {
             var dlg = new Microsoft.Win32.SaveFileDialog { Title = title, FileName = fileName, Filter = "Konfiguracja WireGuard (*.conf)|*.conf|Tekst (*.txt)|*.txt" };
             if (dlg.ShowDialog() != true) return;
-            File.WriteAllText(dlg.FileName, text.Replace("\n", "\r\n"));
-            shell.ShowToast($"Zapisano {Path.GetFileName(dlg.FileName)}");
+            // The dialog stays open on failure: the private key exists only here.
+            try { File.WriteAllText(dlg.FileName, text.Replace("\n", "\r\n")); shell.ShowToast($"Zapisano {Path.GetFileName(dlg.FileName)}"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            { shell.ShowToast($"Nie udało się zapisać pliku: {ex.Message}", true); }
         });
         CloseCommand = shell.CloseDialogCommand;
     }

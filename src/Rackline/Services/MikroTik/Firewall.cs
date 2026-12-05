@@ -96,6 +96,8 @@ public static class Firewall
         if (ports.Length == 0) throw new ArgumentException("Podaj port zewnętrzny, np. 8080.");
         var proto = ProtocolFor(s.Protocol, ports);
         if (proto.Length == 0) throw new ArgumentException("Przekierowanie portu wymaga protokołu tcp albo udp.");
+        if (s.InInterface.Trim().Length == 0 || s.InInterface.Trim() == "dowolny")
+            throw new ArgumentException("Wybierz interfejs WAN — bez niego przekierowanie przechwyciłoby też ruch z sieci lokalnej do internetu na ten port.");
         var to = s.ToAddress.Trim();
         if (!RosValidate.IsIPv4(to)) throw new ArgumentException($"Podaj adres IPv4 urządzenia w sieci lokalnej (nie zakres ani podsieć): „{to}”.");
         var toPort = RosValidate.Ports(s.ToPort, "wewnętrzny");
@@ -104,13 +106,41 @@ public static class Firewall
             ("in-interface", RosValidate.Interface(s.InInterface)), ("to-addresses", to), ("to-ports", toPort), ("comment", RosValidate.Comment(s.Comment))));
     }
 
-    private const string Risk = "Ta zmiana dotyczy łańcucha input (ruch do samego routera) — może odciąć Rackline, WinBox i panel WWW od routera.";
+    /// <summary>Id to "place-before" for "on top": dynamic rules (fasttrack counters etc.) cannot be an anchor.</summary>
+    public static string? FirstStaticId(IEnumerable<FirewallRule> rules) => rules.FirstOrDefault(r => !r.Dynamic)?.Id;
 
-    /// <summary>Warning before disabling / removing (<paramref name="disable"/> = true) or enabling a rule that guards access to the router itself.</summary>
+    private static readonly int[] RouterServicePorts = { 21, 22, 23, 80, 443, 8291, 8728, 8729 };
+
+    /// <summary>Warning when an external port of a forward overlaps a service of the router itself (WWW, WinBox, SSH, API) — the forward hides it from outside.</summary>
+    public static string? ForwardWarning(ForwardSpec s, IEnumerable<int> routerPorts)
+    {
+        var ports = RosValidate.Ports(s.DstPort, "zewnętrzny");
+        var hit = RouterServicePorts.Concat(routerPorts).Distinct().Where(p => Covers(ports, p)).OrderBy(p => p).ToList();
+        return hit.Count == 0 ? null
+            : $"Port {string.Join(", ", hit)} używa sam router (WWW, WinBox, SSH lub API). Po przekierowaniu połączenia z zewnątrz na ten port trafią do {s.ToAddress.Trim()}, a nie do routera — możesz stracić zdalny dostęp do routera.";
+    }
+
+    private static bool Covers(string ports, int port) =>
+        ports.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Any(part =>
+        {
+            var ab = part.Split('-');
+            return int.TryParse(ab[0], out var a) && (ab.Length == 1 ? a == port : int.TryParse(ab[1], out var b) && port >= a && port <= b);
+        });
+
+    /// <summary>Warning before disabling / removing the masquerade (src-nat) rule that gives the LAN access to the internet.</summary>
+    public static string? NatWarning(FirewallRule r, bool disable) =>
+        disable && r.Chain == "srcnat" && r.Action is "masquerade" or "src-nat"
+            ? "To reguła maskarady (srcnat) — bez niej urządzenia w sieci lokalnej zwykle tracą dostęp do internetu."
+            : null;
+
+    private const string Risk = "Ta zmiana dotyczy ruchu do samego routera (łańcuch input lub łańcuch, do którego on przekazuje) — może odciąć Rackline, WinBox i panel WWW od routera.";
+
+    /// <summary>Warning before disabling / removing (<paramref name="disable"/> = true) or enabling a rule that guards access to the router itself.
+    /// Custom chains are reached by "jump" from input as often as from forward, so they are treated like input.</summary>
     public static string? LockoutWarning(FirewallRule r, bool disable) =>
-        r.Chain != "input" ? null
-        : disable && r.Action == "accept" ? Risk
-        : !disable && r.Action is "drop" or "reject" ? Risk
+        r.Chain is "forward" or "output" or "prerouting" or "postrouting" or "srcnat" or "dstnat" ? null
+        : disable && r.Action is "accept" or "jump" or "return" ? Risk
+        : !disable && r.Action is "drop" or "reject" or "tarpit" or "jump" ? Risk
         : null;
 
     public static string? LockoutWarning(FilterSpec s) => s.Chain.Trim().ToLowerInvariant() == "input" && s.Action.Trim().ToLowerInvariant() is "drop" or "reject" ? Risk : null;
