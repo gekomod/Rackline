@@ -234,6 +234,24 @@ Przed zastosowaniem okno **Podsumowanie zmian** pokazuje każdą zmianę linia p
 - Kod: `Services/Ports/` (`PortDrivers.For` wybiera sterownik), formularz `ViewModels/PortEditor.cs`, testy `tests/Rackline.Tests`.
   Dawna nazwa uprawnienia „Aktualizacje, zasilanie i szablony MikroTik” jest automatycznie zmieniana na nową.
 
+## Aktualizacje Linux (3.12)
+
+Zakładka **Aktualizacje** serwera z Linuksem (dostęp SSH, opis systemu z Ubuntu/Debian/RHEL/Rocky/Alma/CentOS/Fedora itp.;
+bez Synology, QNAP, UniFi, ESXi i RouterOS) — tylko konta z uprawnieniem „Aktualizacje, zasilanie, porty i szablony”.
+
+- **Sprawdzenie**: jedno polecenie rozpoznaje uid, menedżer pakietów (`apt-get`, `dnf`, `yum`) i system (`/etc/os-release`).
+  apt: `apt-get update -qq` (przez sudo; błąd sieci = ostrzeżenie), `apt list --upgradable`, `/var/run/reboot-required`.
+  dnf/yum: `check-update` (kod 100 = są aktualizacje), `rpm -qa`, `updateinfo list security`, `needs-restarting -r`.
+- **Aktualizacja** wszystkich albo zaznaczonych pakietów (przycisk „Zaznacz poprawki bezpieczeństwa”).
+  apt: `apt-get -y upgrade --with-new-pkgs` z `--force-confdef --force-confold` (zostają obecne pliki konfiguracyjne, nic nie jest usuwane),
+  zaznaczone: `install --only-upgrade`; dnf: `dnf -y upgrade`; yum: `yum -y update`. Limit 30 min, w oknie ostatnie 40 linii dziennika.
+- **sudo**: konto inne niż root używa `sudo -S` z hasłem urządzenia podanym na stdin (hasło nie trafia do wiersza poleceń).
+  Złe hasło lub brak uprawnień sudo daje czytelny komunikat.
+- **Restart**: gdy system go wymaga, przycisk „Uruchom ponownie” planuje `shutdown -r +1`.
+- Każda aktualizacja i restart trafiają do dziennika zdarzeń (`action`) z nazwą użytkownika Rackline.
+- Kod: `Services/LinuxUpdates.cs` (parsery i przebieg na interfejsie `IShellRunner`), widok w `ViewModels/DevicePages.cs`,
+  testy `tests/Rackline.Tests/LinuxUpdatesTests.cs`. zypper (SUSE) nie jest obsługiwany.
+
 ## Budowanie
 
 Wymagany tylko **.NET 8 SDK** (WiX i biblioteki pobierają się z NuGet):

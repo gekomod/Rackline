@@ -665,7 +665,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
     public Geometry TypeIcon => Res.Geo(DeviceDetailViewModel.IconKey(Device.Type));
     public IReadOnlyList<string> Tabs { get; private set; } = new[] { "Przegląd", "Interfejsy", "Sąsiedzi", "Zdarzenia" };
     public string Tab { get => _tab; set { if (Set(ref _tab, value)) { OnPropertyChanged(nameof(IsOverview)); OnPropertyChanged(nameof(IsInterfaces)); OnPropertyChanged(nameof(IsEvents)); OnPropertyChanged(nameof(IsNeighbors)); OnPropertyChanged(nameof(IsHardware)); OnPropertyChanged(nameof(IsClients)); OnPropertyChanged(nameof(IsUpdates));
-                if (value == "Aktualizacje" && _upd == null && !UpdBusy) _ = CheckUpdatesAsync(true); } } }
+                if (value == "Aktualizacje" && _upd == null && _lin == null && !UpdBusy) _ = CheckUpdatesAsync(true); } } }
     public bool IsHardware => Tab == HwTab;
     /// <summary>Name of the tab with components: hardware, UPS, disks of a NAS, virtualisation.</summary>
     public string HwTab => Device.Access == "hv" ? "Wirtualizacja" : Device.Type == DeviceType.Ups ? "UPS" : Device.Type == DeviceType.Storage ? "Dyski i RAID" : "Sprzęt";
@@ -995,7 +995,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
         CommandManager.InvalidateRequerySuggested();
     }
 
-    private async Task<bool> RunUpd(string what, Func<CredentialProfile, Task> action)
+    private async Task<bool> RunUpd(string what, Func<CredentialProfile, Task> action, bool logEvent = true)
     {
         var cred = Hub.CredentialFor(Device);
         if (cred is not { Username.Length: > 0 }) { UpdError = "Brak loginu i hasła — uzupełnij w edycji urządzenia."; return false; }
@@ -1003,7 +1003,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
         try
         {
             await action(cred);
-            if (!what.StartsWith("Sprawdzanie")) Hub.Event(Device, "action", StatusKind.Info, what.TrimEnd('…'), $"użytkownik Rackline: {Shell.User.Name}");
+            if (logEvent && !what.StartsWith("Sprawdzanie")) Hub.Event(Device, "action", StatusKind.Info, what.TrimEnd('…'), $"użytkownik Rackline: {Shell.User.Name}");
             return true;
         }
         catch (Exception ex) { UpdError = ex is RestException ? ex.Message : $"{what.TrimEnd('…')}: {(ex is Renci.SshNet.Common.SshException ? SshConnector.Describe(ex) : ex.Message)}"; UpdMessage = null; return false; }
@@ -1012,6 +1012,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
 
     private async Task CheckUpdatesAsync(bool online)
     {
+        if (IsLinuxUpd) { await CheckLinuxAsync(); return; }
         if (await RunUpd("Sprawdzanie aktualizacji…", async c => { _upd = await MikroTikUpdates.CheckAsync(Device, c, online, OnCert, OnHostKey); _channel = _upd.Channel; }))
             UpdMessage = null;
         RaiseUpd();
@@ -1059,6 +1060,96 @@ public sealed class DeviceDetailViewModel : PageViewModel
             _upd = null; RaiseUpd();
         }
     });
+    // ── Linux updates (apt / dnf / yum over SSH) ──
+    private LinuxUpdateInfo? _lin;
+    private string? _linLog;
+    public bool IsLinuxUpd => LinuxUpdates.Supported(Device);
+    public bool IsMikroTikUpd => !IsLinuxUpd;
+    public bool HasLin => _lin != null;
+    public string LinHeadline => _lin == null ? "Sprawdzanie aktualizacji…" : LinuxUpdates.Headline(_lin);
+    public string LinSubtitle => _lin == null ? "" : string.Join(" · ", new[] { _lin.Os, _lin.Manager switch { PackageManager.Apt => "apt", PackageManager.Dnf => "dnf", _ => "yum" },
+        _lin.Root ? "root" : "sudo", $"sprawdzono {_lin.Checked:HH:mm:ss}" }.Where(x => x.Length > 0));
+    public bool LinReboot => _lin?.RebootRequired == true;
+    public string? LinWarning => _lin?.Warning;
+    public string? LinLog { get => _linLog; private set => Set(ref _linLog, value); }
+    public ObservableCollection<LinuxPackageRow> LinPackages { get; } = new();
+    public bool HasLinPackages => LinPackages.Count > 0;
+    public string LinSelectedText => LinPackages.Count(r => r.IsChecked) is var n && n > 0 ? $"Aktualizuj zaznaczone ({n})" : "Aktualizuj zaznaczone";
+    public RelayCommand LinUpgradeAllCommand => _linAll ??= new RelayCommand(() => LinUpgrade(null), () => !UpdBusy && HasLinPackages);
+    public RelayCommand LinUpgradeSelectedCommand => _linSel ??= new RelayCommand(() => LinUpgrade(LinPackages.Where(r => r.IsChecked).Select(r => r.Name).ToList()),
+        () => !UpdBusy && LinPackages.Any(r => r.IsChecked));
+    public RelayCommand LinSelectSecurityCommand => _linSec ??= new RelayCommand(() => { foreach (var r in LinPackages) r.IsChecked = r.Security; },
+        () => !UpdBusy && LinPackages.Any(r => r.Security));
+    public RelayCommand LinRebootCommand => _linReboot ??= new RelayCommand(LinRebootServer, () => !UpdBusy && _lin != null);
+    private RelayCommand? _linAll, _linSel, _linSec, _linReboot;
+
+    private void RaiseLin()
+    {
+        LinPackages.Clear();
+        foreach (var p in _lin?.Packages ?? Array.Empty<PackageUpdate>())
+        {
+            var row = new LinuxPackageRow(p);
+            row.PropertyChanged += (_, __) => { OnPropertyChanged(nameof(LinSelectedText)); CommandManager.InvalidateRequerySuggested(); };
+            LinPackages.Add(row);
+        }
+        foreach (var n in new[] { nameof(HasLin), nameof(LinHeadline), nameof(LinSubtitle), nameof(LinReboot), nameof(LinWarning), nameof(HasLinPackages), nameof(LinSelectedText) })
+            OnPropertyChanged(n);
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    /// <summary>Runs <paramref name="work"/> on a background thread with an SSH session to the server; the password is also the sudo password.</summary>
+    private Task<bool> RunLinux(string what, Action<SshRunner, string?> work) => RunUpd(what, c => Task.Run(() =>
+    {
+        using var client = SshConnector.Create(Device.Ip, Device.SshPort, Device, c, (stored, _) => stored == null, OnHostKey);
+        client.Connect();
+        try { work(new SshRunner(client), Secrets.Unprotect(c.PasswordEnc)); }
+        finally { try { client.Disconnect(); } catch (Exception) { } }
+    }), logEvent: false);
+
+    private async Task CheckLinuxAsync()
+    {
+        LinuxUpdateInfo? info = null;
+        if (await RunLinux("Sprawdzanie aktualizacji…", (r, pw) => info = LinuxUpdates.Check(r, pw))) { _lin = info; UpdMessage = null; }
+        RaiseLin();
+    }
+
+    private void LinUpgrade(IReadOnlyList<string>? packages)
+    {
+        if (_lin is not { } lin) return;
+        var count = packages?.Count ?? lin.Packages.Count;
+        var what = packages == null ? $"wszystkie pakiety ({count})" : count == 1 ? $"pakiet {packages[0]}" : $"{count} zaznaczonych pakietów";
+        Shell.Confirm($"Zaktualizować {what} na {Device.Host}?",
+            "Aktualizacja nie usuwa pakietów i zostawia obecne pliki konfiguracyjne. Usługi aktualizowanych pakietów mogą zostać na chwilę zrestartowane. " +
+            "Może to potrwać kilka minut — nie zamykaj Rackline.", "Aktualizuj", false, async () =>
+            {
+                LinuxUpgradeResult? res = null;
+                var ok = await RunLinux($"Aktualizowanie pakietów ({count})…", (r, pw) => res = LinuxUpdates.Upgrade(r, pw, lin.Manager, lin.Root, packages));
+                if (!ok || res == null) return;
+                LinLog = res.Log;
+                var names = packages == null ? "wszystkie" : string.Join(", ", packages.Take(10)) + (packages.Count > 10 ? $" i {packages.Count - 10} innych" : "");
+                Hub.Event(Device, "action", res.Ok ? StatusKind.Info : StatusKind.Down, res.Ok ? $"Aktualizacja pakietów ({count})" : $"Aktualizacja pakietów nieudana (kod {res.Exit})",
+                    $"{names}{(res.RebootRequired == true ? " · wymagany restart" : "")} · użytkownik Rackline: {Shell.User.Name}");
+                if (res.Ok) { UpdMessage = res.RebootRequired == true ? "Pakiety zaktualizowane — serwer wymaga ponownego uruchomienia." : "Pakiety zaktualizowane."; Shell.ShowToast($"{Device.Host}: pakiety zaktualizowane"); }
+                else { UpdMessage = null; UpdError = $"Aktualizacja nie powiodła się (kod {res.Exit}) — szczegóły w dzienniku poniżej."; Shell.ShowToast($"{Device.Host}: aktualizacja pakietów nieudana", true); }
+                var msg = UpdMessage; var err = UpdError;
+                await CheckLinuxAsync();
+                UpdMessage ??= msg; UpdError ??= err;
+            });
+    }
+
+    private void LinRebootServer() => Shell.Confirm($"Uruchomić ponownie {Device.Host}?",
+        "Serwer uruchomi się ponownie za minutę (shutdown -r +1). Usługi na nim będą przez chwilę niedostępne.", "Uruchom ponownie", true, async () =>
+        {
+            string? error = null;
+            if (await RunLinux("Ponowne uruchamianie…", (r, pw) => error = LinuxUpdates.Reboot(r, pw, _lin?.Root == true)))
+            {
+                if (error != null) { UpdMessage = null; UpdError = error; return; }
+                Hub.Event(Device, "action", StatusKind.Info, "Restart serwera zaplanowany (za minutę)", $"użytkownik Rackline: {Shell.User.Name}");
+                UpdMessage = "Restart zaplanowany za minutę.";
+                Shell.ShowToast($"{Device.Host}: restart za minutę");
+            }
+        });
+
     public IReadOnlyList<NetClientRow> ClientRows { get; private set; } = Array.Empty<NetClientRow>();
     public string ClientsTitle { get; private set; } = "";
     public bool HasHardware { get; private set; }
@@ -1340,7 +1431,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
         var tabs = new List<string> { "Przegląd" };
         if (HasHardware) tabs.Add(HwTab);
         if (live?.Clients.Count > 0) tabs.Add("Klienci");
-        if (MikroTikUpdates.Supported(Device) && Shell.CanChange) tabs.Add("Aktualizacje");
+        if ((MikroTikUpdates.Supported(Device) || LinuxUpdates.Supported(Device)) && Shell.CanChange) tabs.Add("Aktualizacje");
         if (IsNetworkDevice || live?.Interfaces.Count > 0) tabs.Add("Interfejsy");
         if (IsNetworkDevice || live?.Neighbors.Count > 0) tabs.Add("Sąsiedzi");
         tabs.Add("Zdarzenia");
@@ -1586,4 +1677,16 @@ public sealed record HwGauge(string Label, string Value, string Sub, double Frac
 public sealed record NetClientRow(string Name, string Ip, string Mac, string Link, string Online, string Traffic, string? InventoryHost)
 {
     public bool Known => InventoryHost != null;
+}
+
+/// <summary>One upgradable package in the Linux updates list (checkbox for "Aktualizuj zaznaczone").</summary>
+public sealed class LinuxPackageRow : ObservableObject
+{
+    private bool _checked;
+    public LinuxPackageRow(PackageUpdate p) { Name = p.Name; Current = p.Current; Available = p.Available; Security = p.Security; }
+    public string Name { get; }
+    public string Current { get; }
+    public string Available { get; }
+    public bool Security { get; }
+    public bool IsChecked { get => _checked; set => Set(ref _checked, value); }
 }
