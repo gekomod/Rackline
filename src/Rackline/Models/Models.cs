@@ -70,6 +70,8 @@ public sealed class Device : ObservableObject
     public int SshPort { get; set; } = 22;
     public bool SnmpEnabled { get; set; } = true;
     public int SnmpPort { get; set; } = 161;
+    /// <summary>Cisco CLI dialect detected from "show version": "Catalyst" or "SmallBusiness" (null = not checked yet).</summary>
+    public string? CiscoDialect { get; set; }
     /// <summary>ifName of the WAN interface; null = detect automatically.</summary>
     public string? WanInterface { get; set; }
     /// <summary>Trusted SSH host key (SHA256 fingerprint), stored on first connection.</summary>
@@ -498,6 +500,8 @@ public sealed class CredentialProfile
     public string? CommunityEnc { get; set; }
     /// <summary>SNMP v2c community with write access (port changes on Allied Telesis); null = none.</summary>
     public string? WriteCommunityEnc { get; set; }
+    /// <summary>Cisco "enable" password (optional; empty = the login lands in privileged mode).</summary>
+    public string? EnableEnc { get; set; }
     public string? V3User { get; set; }
     public string V3Auth { get; set; } = "SHA";           // SHA | SHA256 | MD5 | none
     public string? V3AuthEnc { get; set; }
