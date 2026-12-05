@@ -72,7 +72,7 @@ Cisco (IOS, IOS-XE, NX-OS) · MikroTik RouterOS · HPE/Aruba (ArubaOS-Switch, AO
 ## FAQ
 
 <details><summary>Czy Rackline jest open-source?</summary>
-Tak. Wersja Community jest na licencji MIT. Plany MSP i Enterprise dodają funkcje zespołowe i wsparcie.
+Tak, kod jest na licencji MIT. Plan Customer działa bez klucza (50 urządzeń, 1 użytkownik); Pro i Master to klucz licencji działający offline (Ustawienia → Licencja), który znosi limity i dodaje raporty, szablony i wsparcie.
 </details>
 <details><summary>Gdzie są przechowywane hasła do urządzeń?</summary>
 W zaszyfrowanym sejfie (AES-256) na Twoim komputerze lub serwerze. Poświadczenia nie opuszczają Twojej infrastruktury.

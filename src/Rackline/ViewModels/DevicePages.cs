@@ -367,6 +367,7 @@ public sealed class DevicesViewModel : PageViewModel
     private void AddAllRecognized()
     {
         var picked = DiscoveredRows.Where(r => r.D.SnmpOk).Select(r => r.D).ToList();
+        if (Licensing.CheckDevices(Db, picked.Count) is { } over) { Shell.ShowToast(over, true); return; }
         var client = Shell.ClientFilter ?? Db.Clients.FirstOrDefault()?.Name ?? "";
         Shell.Confirm($"Dodać {picked.Count} {Fmt.Pl(picked.Count, "urządzenie", "urządzenia", "urządzeń")}?",
             "Zostaną dodane urządzenia rozpoznane przez SNMP (z poświadczeniem, które zadziałało). Bez przypisanego klienta trafią do: " + client + ".",
@@ -417,9 +418,10 @@ public sealed class DevicesViewModel : PageViewModel
         var dlg = new OpenFileDialog { Title = "Import urządzeń z CSV", Filter = "Pliki CSV (*.csv)|*.csv|Wszystkie pliki|*.*" };
         if (dlg.ShowDialog() != true) return;
 
-        int added = 0, skipped = 0;
+        int added = 0, skipped = 0, overLimit = 0;
         foreach (var line in File.ReadLines(dlg.FileName).Skip(1))
         {
+            if (Licensing.CheckDevices(Db) != null) { overLimit++; continue; }
             var c = line.Split(line.Contains(';') ? ';' : ',').Select(x => x.Trim().Trim('"')).ToArray();
             if (c.Length < 2 || c[0].Length == 0 || Db.Devices.Any(d => d.Host.Equals(c[0], StringComparison.OrdinalIgnoreCase))) { skipped++; continue; }
             var cred = c.Length > 6 ? Db.Credentials.FirstOrDefault(x => x.Name.Equals(c[6], StringComparison.OrdinalIgnoreCase)) : null;
@@ -436,7 +438,8 @@ public sealed class DevicesViewModel : PageViewModel
         Shell.Save();
         Hub.Poller.PollNow();
         Shell.Navigate("devices");
-        Shell.ShowToast($"Zaimportowano {added} {Fmt.Pl(added, "urządzenie", "urządzenia", "urządzeń")}" + (skipped > 0 ? $" · pominięto {skipped}" : ""));
+        Shell.ShowToast($"Zaimportowano {added} {Fmt.Pl(added, "urządzenie", "urządzenia", "urządzeń")}" + (skipped > 0 ? $" · pominięto {skipped}" : "")
+            + (overLimit > 0 ? $" · {overLimit} ponad limit licencji {Licensing.Current(Db.Settings).TierName}" : ""), overLimit > 0);
     }
 }
 
@@ -545,6 +548,7 @@ public sealed class ScanDialogViewModel : ObservableObject
     {
         var db = _shell.Store.Db;
         var picked = Found.Where(f => f.Selected && !f.Known).ToList();
+        if (Licensing.CheckDevices(db, picked.Count) is { } over) { _shell.ShowToast(over, true); return; }
         foreach (var f in picked)
         {
             var host = db.Devices.Any(d => d.Host.Equals(f.Name, StringComparison.OrdinalIgnoreCase)) ? f.Ip : f.Name;

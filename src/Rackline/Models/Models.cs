@@ -393,6 +393,9 @@ public sealed class AppSettings
     public int DeadlineWarnDays { get; set; } = 30;
     public int DeadlineCriticalDays { get; set; } = 7;
     public DateTime? DeadlinesCheckedAt { get; set; }
+    // License (Ustawienia → Licencja): signed key from Rackline-LicenseGen, one-time Pro trial
+    public string? LicenseKey { get; set; }
+    public DateTime? LicenseTrialStarted { get; set; }
 }
 
 /// <summary>Alert thresholds. null = inherit (device → client → global); 0 = disabled.</summary>

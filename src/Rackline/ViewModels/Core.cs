@@ -349,6 +349,7 @@ public sealed class ShellViewModel : ObservableObject
         HideSampleBannerCommand = new RelayCommand(() => { Store.Db.Settings.HideSampleBanner = true; Store.Save(); RaiseBanners(); });
         OpenDiscoveredCommand = new RelayCommand(() => Navigate("devices", DevicesViewModel.DiscoveredArg));
         Services.ServiceHub.Current.Discovery.Completed += OnDiscovered;
+        Services.Licensing.Changed += RaiseBanners;
         Services.ServiceHub.Current.Poller.Completed += OnPolled;
         Services.ServiceHub.Current.Poller.Start();
         _clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
@@ -451,8 +452,18 @@ public sealed class ShellViewModel : ObservableObject
     public bool ShowDiscoveryBanner => NewDiscovered > 0 && Page is not DevicesViewModel;
     public string DiscoveryBannerText => $"W sieci wykryto {NewDiscovered} {Fmt.Pl(NewDiscovered, "urządzenie", "urządzenia", "urządzeń")} spoza inwentarza";
 
+    // License banner: expiring / expired key or the trial's last days (admins only, not on Settings).
+    private Services.LicenseState License => Services.Licensing.Current(Store.Db.Settings);
+    public bool ShowLicenseBanner => IsAdmin && Page is not SettingsViewModel
+        && (License.Problem != null && License.Problem != "Wersja próbna Pro zakończyła się." || License is { IsTrial: true, DaysLeft: <= 5 } || License is { IsTrial: false, IsPaid: true, DaysLeft: <= 14 });
+    public string LicenseBannerText => License.Problem ?? License.Status;
+    public RelayCommand OpenLicenseCommand => _openLicense ??= new RelayCommand(() => Navigate("settings", "Licencja"));
+    private RelayCommand? _openLicense;
+
     private void RaiseBanners()
     {
+        OnPropertyChanged(nameof(ShowLicenseBanner));
+        OnPropertyChanged(nameof(LicenseBannerText));
         OnPropertyChanged(nameof(ShowSampleBanner));
         OnPropertyChanged(nameof(ShowDiscoveryBanner));
         OnPropertyChanged(nameof(DiscoveryBannerText));
@@ -492,6 +503,7 @@ public sealed class ShellViewModel : ObservableObject
     {
         Services.ServiceHub.Current.Poller.Completed -= OnPolled;
         Services.ServiceHub.Current.Discovery.Completed -= OnDiscovered;
+        Services.Licensing.Changed -= RaiseBanners;
         _clock.Stop();
         _updateTimer.Stop();
         Page?.OnLeave();
@@ -581,6 +593,7 @@ public sealed class ShellViewModel : ObservableObject
             "topology" => new TopologyViewModel(this),
             "console" when !CanConsole => DenyPage("korzystanie z konsoli SSH"),
             "templates" when !CanChange => DenyPage("szablony MikroTik"),
+            "templates" or "reports" when Services.Licensing.CheckFeature(Store.Db, key) is { } locked => LicensePage(locked),
             "console" => OpenConsole(arg as Device),
             "alerts" => new AlertsViewModel(this, arg as Alert),
             "events" => new EventsViewModel(this, arg as string),
@@ -598,6 +611,8 @@ public sealed class ShellViewModel : ObservableObject
     }
 
     private PageViewModel DenyPage(string what) { Deny(what); return Page ?? new OverviewViewModel(this); }
+
+    private PageViewModel LicensePage(string message) { ShowToast(message, true); return new SettingsViewModel(this, "Licencja"); }
 
     private ConsoleViewModel OpenConsole(Device? device)
     {

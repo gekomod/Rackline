@@ -184,6 +184,25 @@ interfejs WAN bez linku, nieudana kopia, wykryta zmiana konfiguracji.
 - **Kopie konfiguracji** — `show running-config` / `/export terse` / `show configuration | display set` (wg producenta,
   można nadpisać), ręcznie lub wg harmonogramu; nowa wersja tylko przy zmianie, podgląd różnic, retencja.
 
+## Licencje Customer / Pro / Master (3.10)
+
+| Plan | Urządzenia | Użytkownicy | Kopie konfiguracji (maks.) | Raporty, szablony MikroTik |
+|---|---|---|---|---|
+| **Customer** (bez klucza) | 50 | 1 | 7 dni | — |
+| **Pro** (wersja próbna 30 dni) | wg klucza, domyślnie bez limitu | 25 | 365 dni | ✓ |
+| **Master** | bez limitu | bez limitu | 10 lat | ✓ |
+
+- **Ustawienia → Licencja**: plan, wykorzystanie limitów, wklejenie klucza / plik `.lic`, jednorazowa 30-dniowa wersja próbna Pro
+  (zapamiętana też w `HKCU\Software\Rackline`), identyfikator instalacji do kluczy przypisanych do komputera, porównanie planów.
+- **Klucz**: `RL1-<base64url(JSON)>.<podpis ECDSA P-256>` — sprawdzany offline (`Services/LicenseFormat.cs`, `Services/Licensing.cs`).
+  W aplikacji jest tylko klucz publiczny. Klucz może mieć własne limity urządzeń / użytkowników, datę ważności i identyfikator instalacji.
+- **Limity są miękkie**: blokują dodawanie urządzeń (formularz, skan, „Dodaj rozpoznane”, import CSV) i kont oraz dłuższe przechowywanie kopii;
+  nic nie jest usuwane, monitoring działa dalej. Raporty i Szablony MikroTik w planie Customer przenoszą do zakładki Licencja.
+- Po wygaśnięciu klucz działa jeszcze **14 dni** (czerwony status + baner u góry), potem Rackline wraca do Customer.
+- **Wydawanie kluczy**: `tools/LicenseGen` (patrz `tools/LicenseGen/README.md`). Klucz prywatny leży w
+  `%APPDATA%\Rackline-LicenseGen\signing-key.pem` — **zrób jego kopię**, nigdy nie dodawaj do repo (`*.pem`, `*.lic` są w `.gitignore`).
+  Utrata klucza = nowa para kluczy, nowy klucz publiczny w `Licensing.cs` i ponowne wydanie wszystkich licencji.
+
 ## Budowanie
 
 Wymagany tylko **.NET 8 SDK** (WiX i biblioteki pobierają się z NuGet):
@@ -242,6 +261,6 @@ src/Rackline/
   Themes/       kolory, typografia i style z projektu
 installer/setup/  kreator Rackline-Setup.exe + Uninstall.exe (WPF, .NET Framework 4.8)
 installer/      projekt WiX v5 (MSI)
-tools/          generator ikony i License.rtf
+tools/          generator ikony, License.rtf i LicenseGen (wydawanie kluczy licencji)
 build.ps1       publikacja + instalator
 ```

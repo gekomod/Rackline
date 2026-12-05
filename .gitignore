@@ -3,3 +3,7 @@ obj/
 artifacts/
 *.user
 .vs/
+
+# License signing key and issued keys never go into the repo
+*.pem
+*.lic

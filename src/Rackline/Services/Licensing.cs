@@ -1,0 +1,183 @@
+using System.Security.Cryptography;
+using Microsoft.Win32;
+using Rackline.Models;
+
+namespace Rackline.Services;
+
+/// <summary>Effective license of this installation.</summary>
+public sealed record LicenseState(
+    LicenseTier Tier, LicenseData? Data, bool IsTrial, DateTime? Expires, int? DaysLeft,
+    TierLimits Limits, int MaxDevices, int MaxUsers, string Status, StatusKind Kind, string? Problem)
+{
+    public string TierName => TierLimits.Name(Tier);
+    public bool IsPaid => Tier != LicenseTier.Customer;
+}
+
+/// <summary>
+/// Offline licensing: keys are signed with ECDSA P-256 by tools/LicenseGen; only the public key is here.
+/// No key, an invalid key or an expired one (after a 14-day grace period) means the free Customer tier.
+/// Limits are soft: going over a limit blocks adding more, it never removes data or stops monitoring.
+/// </summary>
+public static class Licensing
+{
+    /// <summary>SubjectPublicKeyInfo of the issuer key (Rackline-LicenseGen pubkey).</summary>
+    private const string PublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwslBabH3/DLjR1yWmbd3AAh1vDeSimr835g8jQydO27loEzFZ/ndQ1gykpz6fcQ7lfsrTl6mU7xbvzGqXk49ug==";
+    public const int TrialDays = 30;
+    public const int GraceDays = 14;
+    private const string RegPath = @"Software\Rackline";
+
+    private static LicenseState? _current;
+    private static string? _forKey;
+    private static DateTime? _forTrial;
+    private static DateTime _forDay;
+
+    public static event Action? Changed;
+
+    /// <summary>License for the given settings (cached until the key, the trial or the date changes).</summary>
+    public static LicenseState Current(AppSettings s)
+    {
+        if (_current != null && _forKey == s.LicenseKey && _forTrial == s.LicenseTrialStarted && _forDay == DateTime.Today) return _current;
+        _forKey = s.LicenseKey; _forTrial = s.LicenseTrialStarted; _forDay = DateTime.Today;
+        return _current = Evaluate(s.LicenseKey, s.LicenseTrialStarted, DateTime.Today);
+    }
+
+    public static LicenseState Evaluate(string? key, DateTime? trialStarted, DateTime today)
+    {
+        string? problem = null;
+        if (key is { Length: > 0 })
+        {
+            var d = Decode(key, out problem);
+            if (d != null)
+            {
+                if (d.Machine is { Length: > 0 } m && !m.Equals(MachineId, StringComparison.OrdinalIgnoreCase))
+                    problem = $"Licencja {d.Id} jest przypisana do innej instalacji ({m}).";
+                else if (d.Expires is { } exp && today > exp.Date.AddDays(GraceDays))
+                    problem = $"Licencja {TierLimits.Name(d.Tier)} wygasła {exp:dd.MM.yyyy}.";
+                else return FromData(d, today);
+            }
+        }
+        if (trialStarted is { } t && today < t.Date.AddDays(TrialDays))
+        {
+            var end = t.Date.AddDays(TrialDays - 1);
+            var left = (int)(end - today).TotalDays + 1;
+            var l = TierLimits.For(LicenseTier.Pro);
+            return new(LicenseTier.Pro, null, true, end, left, l, l.Devices, l.Users,
+                $"Wersja próbna Pro · zostało {left} {Pl(left)}", left <= 5 ? StatusKind.Warn : StatusKind.Info, problem);
+        }
+        var c = TierLimits.For(LicenseTier.Customer);
+        if (problem == null && trialStarted != null) problem = "Wersja próbna Pro zakończyła się.";
+        return new(LicenseTier.Customer, null, false, null, null, c, c.Devices, c.Users,
+            "Customer · bezpłatna", problem != null ? StatusKind.Warn : StatusKind.Ok, problem);
+    }
+
+    private static LicenseState FromData(LicenseData d, DateTime today)
+    {
+        var l = TierLimits.For(d.Tier);
+        int? left = d.Expires is { } e ? (int)(e.Date - today).TotalDays + 1 : null;
+        var (status, kind) = left switch
+        {
+            null => ($"{TierLimits.Name(d.Tier)} · bezterminowa", StatusKind.Ok),
+            <= 0 => ($"{TierLimits.Name(d.Tier)} · wygasła {d.Expires:dd.MM.yyyy} — okres przejściowy do {d.Expires!.Value.AddDays(GraceDays):dd.MM.yyyy}", StatusKind.Down),
+            <= 30 => ($"{TierLimits.Name(d.Tier)} · wygasa za {left} {Pl(left.Value)}", StatusKind.Warn),
+            _ => ($"{TierLimits.Name(d.Tier)} · ważna do {d.Expires:dd.MM.yyyy}", StatusKind.Ok),
+        };
+        return new(d.Tier, d, false, d.Expires, left, l, d.MaxDevices ?? l.Devices, d.MaxUsers ?? l.Users, status, kind, null);
+    }
+
+    public static LicenseData? Decode(string key, out string? error)
+    {
+        using var pub = ECDsa.Create();
+        pub.ImportSubjectPublicKeyInfo(Convert.FromBase64String(PublicKey), out _);
+        return LicenseFormat.Decode(key, pub, out error);
+    }
+
+    /// <summary>Installs a key; returns an error message or null.</summary>
+    public static string? Activate(AppSettings s, string key)
+    {
+        var d = Decode(key, out var error);
+        if (d == null) return error;
+        if (d.Machine is { Length: > 0 } m && !m.Equals(MachineId, StringComparison.OrdinalIgnoreCase))
+            return $"Ten klucz jest przypisany do innej instalacji ({m}). Identyfikator tej instalacji: {MachineId}.";
+        if (d.Expires is { } exp && DateTime.Today > exp.Date) return $"Ten klucz wygasł {exp:dd.MM.yyyy}.";
+        s.LicenseKey = LicenseFormat.Normalize(key);
+        Invalidate();
+        return null;
+    }
+
+    public static void Remove(AppSettings s) { s.LicenseKey = null; Invalidate(); }
+
+    /// <summary>Starts the one-time 30-day Pro trial; returns an error message or null.</summary>
+    public static string? StartTrial(AppSettings s)
+    {
+        if (TrialUsed(s)) return "Wersja próbna Pro była już używana na tym komputerze.";
+        s.LicenseTrialStarted = DateTime.Today;
+        try { using var k = Registry.CurrentUser.CreateSubKey(RegPath); k.SetValue("LicenseTrial", DateTime.Today.ToString("yyyy-MM-dd")); }
+        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException) { }
+        Invalidate();
+        return null;
+    }
+
+    /// <summary>The trial is remembered in the database and in HKCU, so a fresh database does not reset it.</summary>
+    public static bool TrialUsed(AppSettings s)
+    {
+        if (s.LicenseTrialStarted != null) return true;
+        try { using var k = Registry.CurrentUser.OpenSubKey(RegPath); return k?.GetValue("LicenseTrial") != null; }
+        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException) { return false; }
+    }
+
+    public static void Invalidate() { _current = null; Changed?.Invoke(); }
+
+    private static string? _machineId;
+    /// <summary>ID of this Windows installation, bound into keys issued for one computer.</summary>
+    public static string MachineId => _machineId ??= ComputeMachineId();
+
+    private static string ComputeMachineId()
+    {
+        try
+        {
+            using var k = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64).OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
+            if (k?.GetValue("MachineGuid") is string g && g.Length > 0) return LicenseFormat.MachineId(g);
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException) { }
+        return LicenseFormat.MachineId(Environment.MachineName);
+    }
+
+    // ── Limit checks (soft: they only stop adding more) ──
+
+    public static int CountDevices(AppDatabase db) => db.Devices.Count(d => !d.IsDemo);
+    public static int CountUsers(AppDatabase db) => db.Users.Count(u => u.PasswordHash != null || !SampleEmails.Contains(u.Email));
+
+    private static HashSet<string>? _sampleEmails;
+    private static HashSet<string> SampleEmails => _sampleEmails ??= Data.SeedData.Create().Users.Select(u => u.Email).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Null when <paramref name="adding"/> more devices fit in the license, otherwise the reason.</summary>
+    public static string? CheckDevices(AppDatabase db, int adding = 1)
+    {
+        var lic = Current(db.Settings);
+        if (lic.MaxDevices == TierLimits.Unlimited) return null;
+        var have = CountDevices(db);
+        if (have + adding <= lic.MaxDevices) return null;
+        var free = Math.Max(0, lic.MaxDevices - have);
+        return $"Licencja {lic.TierName} obejmuje {lic.MaxDevices} urządzeń (masz {have}" + (adding > 1 ? $", wolnych miejsc: {free}" : "") +
+               "). Rozszerz licencję w Ustawienia → Licencja.";
+    }
+
+    public static string? CheckUsers(AppDatabase db)
+    {
+        var lic = Current(db.Settings);
+        if (lic.MaxUsers == TierLimits.Unlimited || CountUsers(db) < lic.MaxUsers) return null;
+        return lic.MaxUsers == 1
+            ? "Licencja Customer obejmuje 1 użytkownika. Konta zespołu wymagają licencji Pro (Ustawienia → Licencja)."
+            : $"Licencja {lic.TierName} obejmuje {lic.MaxUsers} użytkowników. Rozszerz licencję w Ustawienia → Licencja.";
+    }
+
+    /// <summary>Null when the feature (reports, templates) is in the license.</summary>
+    public static string? CheckFeature(AppDatabase db, string feature)
+    {
+        var lic = Current(db.Settings);
+        var ok = feature switch { "reports" => lic.Limits.Reports, "templates" => lic.Limits.Templates, _ => true };
+        return ok ? null : $"{(feature == "reports" ? "Raporty PDF i e-mail" : "Szablony MikroTik")} są dostępne w licencji Pro i Master. Włącz 30-dniową wersję próbną albo wprowadź klucz w Ustawienia → Licencja.";
+    }
+
+    private static string Pl(int n) => n == 1 ? "dzień" : "dni";
+}

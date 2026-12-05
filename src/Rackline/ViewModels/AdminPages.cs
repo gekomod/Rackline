@@ -177,6 +177,9 @@ public sealed class BackupsViewModel : PageViewModel
         v =>
         {
             if (!int.TryParse(v["keep"], out var days) || days is < 1 or > 3650) return "Podaj liczbę dni od 1 do 3650.";
+            var lic = Licensing.Current(Db.Settings);
+            if (days > lic.Limits.RetentionDays && days > Db.Settings.RetentionDays)
+                return $"Licencja {lic.TierName} pozwala przechowywać wersje do {lic.Limits.RetentionDays} dni (Ustawienia → Licencja).";
             Db.Settings.BackupSchedule = v["when"];
             Db.Settings.RetentionDays = days;
             Shell.Save();
@@ -252,8 +255,8 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public override string Title => "Ustawienia";
     public override string NavKey => "settings";
-    public IReadOnlyList<string> Tabs { get; } = new[] { "Ogólne", "Użytkownicy i role", "Klienci", "Sejf poświadczeń", "Sondy", "Powiadomienia", "Progi alertów", "Kopia Rackline" };
-    public string Tab { get => _tab; set { if (Set(ref _tab, value)) foreach (var p in new[] { nameof(IsGeneral), nameof(IsUsers), nameof(IsClients), nameof(IsVault), nameof(IsProbes), nameof(IsNotify), nameof(IsThresholds), nameof(IsFullBackup) }) OnPropertyChanged(p); if (value == "Kopia Rackline") RaiseBackup(); } }
+    public IReadOnlyList<string> Tabs { get; } = new[] { "Ogólne", "Użytkownicy i role", "Klienci", "Sejf poświadczeń", "Sondy", "Powiadomienia", "Progi alertów", "Kopia Rackline", "Licencja" };
+    public string Tab { get => _tab; set { if (Set(ref _tab, value)) foreach (var p in new[] { nameof(IsGeneral), nameof(IsUsers), nameof(IsClients), nameof(IsVault), nameof(IsProbes), nameof(IsNotify), nameof(IsThresholds), nameof(IsFullBackup), nameof(IsLicense) }) OnPropertyChanged(p); if (value == "Kopia Rackline") RaiseBackup(); if (value == "Licencja") RaiseLicense(); } }
     public bool IsNotify => Tab == "Powiadomienia";
     public bool IsThresholds => Tab == "Progi alertów";
     public bool IsGeneral => Tab == "Ogólne";
@@ -655,6 +658,7 @@ public sealed partial class SettingsViewModel : PageViewModel
             if (v["name"].Length < 3) return "Podaj imię i nazwisko.";
             if (!v["email"].Contains('@')) return "Podaj prawidłowy adres e-mail.";
             if (Db.Users.Any(u => u.Email.Equals(v["email"], StringComparison.OrdinalIgnoreCase))) return "Użytkownik z tym adresem już istnieje.";
+            if (Licensing.CheckUsers(Db) is { } over) return over;
             Db.Users.Add(new User
             {
                 Name = v["name"], Email = v["email"], Role = v["role"], Scope = ScopeFrom(v["scope"], v["more"]), Initials = Fmt.Initials(v["name"]),

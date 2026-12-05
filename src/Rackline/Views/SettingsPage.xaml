@@ -587,5 +587,104 @@
                 </Border>
             </StackPanel>
         </ScrollViewer>
+
+        <!-- License -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,20,0,0" Visibility="{Binding IsLicense, Converter={StaticResource BoolVis}}">
+            <StackPanel MaxWidth="980" HorizontalAlignment="Left" Margin="0,0,0,8">
+                <Border Style="{StaticResource Card}" Padding="20">
+                    <StackPanel>
+                        <Grid>
+                            <StackPanel Margin="0,0,180,0">
+                                <TextBlock Text="Twoja licencja" Style="{StaticResource Caption}"/>
+                                <TextBlock Text="{Binding LicenseTierName}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource Text}" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding LicenseOwner}" Foreground="{DynamicResource Text3}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <c:StatusPill Kind="{Binding LicenseKind}" Text="{Binding LicenseStatus}" HorizontalAlignment="Right" VerticalAlignment="Top"/>
+                        </Grid>
+                        <Border Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource WarnBorder}" BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,14,0,0"
+                                Visibility="{Binding LicenseProblem, Converter={StaticResource NullVis}}">
+                            <TextBlock Text="{Binding LicenseProblem}" Foreground="{DynamicResource WarnTextStrong}" TextWrapping="Wrap" FontWeight="Medium"/>
+                        </Border>
+                        <UniformGrid Columns="3" Margin="0,14,0,0">
+                            <Border Style="{StaticResource Tile}" Margin="0,0,8,8"><StackPanel><TextBlock Text="Urządzenia" Style="{StaticResource Hint}"/><TextBlock Text="{Binding LicenseDevices}" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel></Border>
+                            <Border Style="{StaticResource Tile}" Margin="0,0,8,8"><StackPanel><TextBlock Text="Użytkownicy" Style="{StaticResource Hint}"/><TextBlock Text="{Binding LicenseUsers}" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel></Border>
+                            <Border Style="{StaticResource Tile}" Margin="0,0,0,8"><StackPanel><TextBlock Text="Kopie konfiguracji" Style="{StaticResource Hint}"/><TextBlock Text="{Binding LicenseRetention}" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel></Border>
+                            <Border Style="{StaticResource Tile}" Margin="0,0,8,0"><StackPanel><TextBlock Text="Moduły" Style="{StaticResource Hint}"/><TextBlock Text="{Binding LicenseModules}" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel></Border>
+                            <Border Style="{StaticResource Tile}" Margin="0,0,8,0"><StackPanel><TextBlock Text="Wsparcie" Style="{StaticResource Hint}"/><TextBlock Text="{Binding LicenseSupport}" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel></Border>
+                            <Border Style="{StaticResource Tile}"><StackPanel><TextBlock Text="Numer licencji" Style="{StaticResource Hint}"/><TextBlock Text="{Binding LicenseNumber}" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel></Border>
+                        </UniformGrid>
+                        <TextBlock Text="Przekroczenie limitu nie usuwa danych i nie zatrzymuje monitoringu — blokuje tylko dodawanie kolejnych urządzeń i kont." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Padding="20" Margin="0,18,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Wprowadź klucz licencji" Style="{StaticResource CardTitle}"/>
+                        <TextBlock Text="Wklej klucz zaczynający się od RL1- (z e-maila) albo wczytaj plik .lic. Klucz działa bez internetu." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,10"/>
+                        <TextBox Style="{StaticResource Input}" Height="72" VerticalContentAlignment="Top" Padding="12,10" TextWrapping="Wrap" AcceptsReturn="True"
+                                 FontFamily="{StaticResource FontMono}" FontSize="12" Tag="RL1-…" Text="{Binding LicenseInput, UpdateSourceTrigger=PropertyChanged}"/>
+                        <WrapPanel Margin="0,12,0,0">
+                            <Button Style="{StaticResource BtnPrimary}" Content="Aktywuj" Command="{Binding ActivateLicenseCommand}" Margin="0,0,8,6"/>
+                            <Button Style="{StaticResource BtnBase}" Content="Wczytaj plik .lic…" Command="{Binding LoadLicenseFileCommand}" Margin="0,0,8,6"/>
+                            <Button Style="{StaticResource BtnBase}" Content="Wersja próbna Pro (30 dni)" Command="{Binding StartTrialCommand}" Margin="0,0,8,6"
+                                    Visibility="{Binding CanStartTrial, Converter={StaticResource BoolVis}}"/>
+                            <Button Style="{StaticResource BtnDanger}" Content="Usuń licencję" Command="{Binding RemoveLicenseCommand}" Margin="0,0,8,6"
+                                    Visibility="{Binding HasLicenseKey, Converter={StaticResource BoolVis}}"/>
+                        </WrapPanel>
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Identyfikator instalacji" FontWeight="SemiBold"/>
+                                <TextBlock Text="Podaj go przy zamawianiu licencji przypisanej do tego komputera." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Style="{StaticResource Tile}" Padding="10,6"><TextBlock Text="{Binding MachineId}" FontFamily="{StaticResource FontMono}" FontSize="13"/></Border>
+                                <Button Style="{StaticResource BtnBase}" Content="Kopiuj" Margin="8,0,0,0" Command="{Binding CopyMachineIdCommand}"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="Plany" Style="{StaticResource CardTitle}" Margin="0,22,0,10"/>
+                <ItemsControl ItemsSource="{Binding LicensePlans}">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Padding="18" Margin="0,0,12,0">
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource Card}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Primary}"/>
+                                                <Setter Property="BorderThickness" Value="2"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <StackPanel>
+                                    <Grid>
+                                        <TextBlock Text="{Binding Name}" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource Text}"/>
+                                        <Border HorizontalAlignment="Right" Background="{DynamicResource PrimarySoft}" CornerRadius="8" Padding="8,2"
+                                                Visibility="{Binding IsCurrent, Converter={StaticResource BoolVis}}">
+                                            <TextBlock Text="Twój plan" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryHover}"/>
+                                        </Border>
+                                    </Grid>
+                                    <TextBlock Text="{Binding Price}" FontWeight="SemiBold" Foreground="{DynamicResource Primary}" Margin="0,4,0,0"/>
+                                    <TextBlock Text="{Binding Tagline}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                                    <ItemsControl ItemsSource="{Binding Features}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding StringFormat='✓  {0}'}" Foreground="{DynamicResource Text2}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="Po wygaśnięciu licencja Pro / Master działa jeszcze 14 dni (okres przejściowy), potem Rackline przechodzi na plan Customer." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+            </StackPanel>
+        </ScrollViewer>
     </Grid>
 </UserControl>

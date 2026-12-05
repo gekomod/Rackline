@@ -399,6 +399,7 @@ public sealed class DeviceDialogViewModel : ObservableObject
         }
         if (addressChanged) { d.HostKey = null; d.CertThumbprint = null; d.Live = null; }
 
+        if (_existing == null && Licensing.CheckDevices(_db) is { } over) { _shell.ShowToast(over, true); return; }
         if (_existing == null) _db.Devices.Add(d);
         _db.Discovered.RemoveAll(x => x.Ip == d.Ip);
         ServiceHub.Current.Event(d, "inventory", StatusKind.Info, _existing == null ? $"Dodano urządzenie ({profile.Label})" : "Zmieniono ustawienia urządzenia",

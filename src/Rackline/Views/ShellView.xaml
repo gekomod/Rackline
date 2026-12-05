@@ -218,6 +218,14 @@
                     </StackPanel>
                 </DockPanel>
             </Border>
+            <!-- License banner -->
+            <Border DockPanel.Dock="Top" Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource WarnBorder}" BorderThickness="0,0,0,1" Padding="32,9"
+                    Visibility="{Binding ShowLicenseBanner, Converter={StaticResource BoolVis}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" Height="30" Padding="12,0" Content="Licencja" Command="{Binding OpenLicenseCommand}"/>
+                    <TextBlock Text="{Binding LicenseBannerText}" VerticalAlignment="Center" Foreground="{DynamicResource WarnTextStrong}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+            </Border>
             <!-- Discovery banner -->
             <Border DockPanel.Dock="Top" Background="{DynamicResource PrimarySoft}" BorderBrush="{DynamicResource PrimarySoft2}" BorderThickness="0,0,0,1" Padding="32,9"
                     Visibility="{Binding ShowDiscoveryBanner, Converter={StaticResource BoolVis}}">
