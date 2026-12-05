@@ -18,7 +18,8 @@ public sealed class SnmpSession
     private readonly IPrivacyProvider? _privacy;
     private ISnmpMessage? _report;
 
-    public SnmpSession(string host, int port, CredentialProfile? cred, int timeoutMs)
+    /// <param name="write">true = session for SET: v2c uses the write community (<see cref="CredentialProfile.WriteCommunityEnc"/>), v3 the same user.</param>
+    public SnmpSession(string host, int port, CredentialProfile? cred, int timeoutMs, bool write = false)
     {
         _endpoint = new IPEndPoint(Resolve(host), port);
         _timeout = timeoutMs;
@@ -39,6 +40,12 @@ public sealed class SnmpSession
                 "DES" when cred.V3Auth != "none" => new DESPrivacyProvider(new OctetString(Secrets.Unprotect(cred.V3PrivEnc)), auth),
                 _ => new DefaultPrivacyProvider(auth),
             };
+        }
+        else if (write)
+        {
+            var community = Secrets.Unprotect(cred?.WriteCommunityEnc);
+            if (community.Length == 0) throw new InvalidOperationException("Brak community z zapisem — ustaw je w danych logowania.");
+            _community = new OctetString(community);
         }
         else
         {
@@ -128,6 +135,45 @@ public sealed class SnmpSession
         }
         catch (SnmpException) { return new List<Variable>(); }
     }
+
+    /// <summary>GET of exact instances (missing ones come back as noSuchInstance / noSuchObject).</summary>
+    public List<Variable> Get(params string[] oids)
+    {
+        var vars = oids.Select(o => new Variable(new ObjectIdentifier(o))).ToList();
+        if (!_v3) return Messenger.Get(VersionCode.V2, _endpoint, _community, vars, _timeout).ToList();
+        _report ??= Messenger.GetNextDiscovery(SnmpType.GetRequestPdu).GetResponse(_timeout, _endpoint);
+        var reply = new GetRequestMessage(VersionCode.V3, Messenger.NextMessageId, Messenger.NextRequestId, _user, OctetString.Empty,
+            vars, _privacy!, Messenger.MaxMessageSize, _report).GetResponse(_timeout, _endpoint);
+        if (reply is ReportMessage) CheckV3(oids[0]);
+        return reply.Pdu().Variables.ToList();
+    }
+
+    /// <summary>SET of the given variables in one PDU; a refusal throws <see cref="SnmpWriteException"/>.</summary>
+    public void Set(IReadOnlyList<Variable> vars)
+    {
+        ErrorCode status;
+        if (!_v3)
+        {
+            try { Messenger.Set(VersionCode.V2, _endpoint, _community, vars.ToList(), _timeout); return; }
+            catch (ErrorException ex) { status = ex.Body?.Pdu().ErrorStatus.ToErrorCode() ?? ErrorCode.GenError; }
+        }
+        else
+        {
+            _report ??= Messenger.GetNextDiscovery(SnmpType.SetRequestPdu).GetResponse(_timeout, _endpoint);
+            var reply = new SetRequestMessage(VersionCode.V3, Messenger.NextMessageId, Messenger.NextRequestId, _user, OctetString.Empty,
+                vars.ToList(), _privacy!, Messenger.MaxMessageSize, _report).GetResponse(_timeout, _endpoint);
+            if (reply is ReportMessage) CheckV3(vars[0].Id.ToString());
+            status = reply.Pdu().ErrorStatus.ToErrorCode();
+            if (status == ErrorCode.NoError) return;
+        }
+        throw new SnmpWriteException($"Switch odmówił zapisu ({status}) — ustaw community z zapisem / użytkownika SNMPv3 z prawem zapisu.");
+    }
+}
+
+/// <summary>The agent refused a SET (noAccess, notWritable, authorizationError…); message is ready for the UI.</summary>
+public sealed class SnmpWriteException : Exception
+{
+    public SnmpWriteException(string message) : base(message) { }
 }
 
 /// <summary>SNMP reachable but access refused (SNMPv3 REPORT, empty view); message is ready for the UI.</summary>

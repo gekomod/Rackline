@@ -496,6 +496,8 @@ public sealed class CredentialProfile
     // SNMP
     public string SnmpVersion { get; set; } = "v2c";      // v2c | v3
     public string? CommunityEnc { get; set; }
+    /// <summary>SNMP v2c community with write access (port changes on Allied Telesis); null = none.</summary>
+    public string? WriteCommunityEnc { get; set; }
     public string? V3User { get; set; }
     public string V3Auth { get; set; } = "SHA";           // SHA | SHA256 | MD5 | none
     public string? V3AuthEnc { get; set; }
