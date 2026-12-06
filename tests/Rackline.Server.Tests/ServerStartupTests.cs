@@ -152,3 +152,26 @@ public class ServerStartupTests
         }
     }
 }
+
+public class EngineGlobalsTests
+{
+    [Fact]
+    public void Disposing_an_older_engine_keeps_the_newer_engines_license_host_and_keys()
+    {
+        var a = new TestServer();
+        var b = new TestServer();
+        try
+        {
+            a.CreateClient();
+            b.CreateClient();   // b's engine now owns the process-wide license host, secret protector and file key
+            var host = Services.Licensing.Host;
+            var protector = Services.Secrets.Protector;
+            a.Engine.Dispose();
+            Assert.Same(host, Services.Licensing.Host);
+            Assert.Same(protector, Services.Secrets.Protector);
+            Assert.NotNull(Data.FileVault.Key);
+            Assert.IsType<Services.FileLicenseHost>(Services.Licensing.Host);   // never the registry of the user running the tests
+        }
+        finally { b.Dispose(); a.Dispose(); a.DeleteFiles(); b.DeleteFiles(); }
+    }
+}

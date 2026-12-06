@@ -33,21 +33,24 @@ public sealed class EngineThread : IUiContext, IDisposable
         }
     }
 
-    public void Post(Action work)
+    public void Post(Action work) => TryPost(work);
+
+    private bool TryPost(Action work)
     {
-        try { _queue.Add(work); }
-        catch (InvalidOperationException) { }   // shutting down
+        try { _queue.Add(work); return true; }
+        catch (InvalidOperationException) { return false; }   // shut down
     }
 
     public Task<T> InvokeAsync<T>(Func<T> work)
     {
         if (IsEngineThread) return Task.FromResult(work());
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Post(() =>
-        {
-            try { tcs.SetResult(work()); }
-            catch (Exception ex) { tcs.SetException(ex); }
-        });
+        if (!TryPost(() =>
+            {
+                try { tcs.SetResult(work()); }
+                catch (Exception ex) { tcs.SetException(ex); }
+            }))
+            tcs.SetException(new ObjectDisposedException(nameof(EngineThread)));
         return tcs.Task;
     }
 
@@ -63,6 +66,7 @@ public sealed class EngineThread : IUiContext, IDisposable
 
     public void Dispose()
     {
+        if (_queue.IsAddingCompleted) return;
         _queue.CompleteAdding();
         if (!IsEngineThread) _thread.Join(TimeSpan.FromSeconds(10));
     }

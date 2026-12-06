@@ -47,9 +47,9 @@ public sealed class Engine : IDisposable
             _log.LogWarning("Rackline Server: new encrypted database. RECOVERY KEY (shown once, write it down — needed to move or restore the server): {RecoveryKey}", recovery);
         }
 
-        Secrets.Protector = new AesGcmProtector(Derive("secrets"));
-        FileVault.Key = Derive("files");
-        Licensing.Host = new FileLicenseHost(InstallId, Paths.TrialFile);
+        Secrets.Protector = _protector = new AesGcmProtector(Derive("secrets"));
+        FileVault.Key = _fileKey = Derive("files");
+        Licensing.Host = _licenseHost = new FileLicenseHost(InstallId, Paths.TrialFile);
 
         Certificate = config["Rackline:Certificate:Path"] is { Length: > 0 } own
             ? new X509Certificate2(own, config["Rackline:Certificate:Password"], X509KeyStorageFlags.EphemeralKeySet)
@@ -57,6 +57,11 @@ public sealed class Engine : IDisposable
         Fingerprint = ServerCertificate.Fingerprint(Certificate);
         Thread = new EngineThread(ex => _log.LogError(ex, "Engine work failed"));
     }
+
+    private readonly ISecretProtector _protector;
+    private readonly byte[] _fileKey;
+    private readonly ILicenseHost _licenseHost;
+    private int _disposed;
 
     private byte[] Derive(string purpose) => HKDF.DeriveKey(HashAlgorithmName.SHA256, DataKey, 32, null, System.Text.Encoding.ASCII.GetBytes("rackline-" + purpose));
 
@@ -114,12 +119,14 @@ public sealed class Engine : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
         try { if (Hub != null) Thread.Invoke(() => Hub.Dispose()); }
         catch (Exception ex) { _log.LogError(ex, "Stopping the engine"); }
         Thread.Dispose();
-        Secrets.Protector = new DpapiUserProtector();
-        FileVault.Key = null;
-        Licensing.Host = new RegistryLicenseHost();
+        // Process-wide settings go back only if they are still this engine's (a newer engine may already have set its own).
+        if (ReferenceEquals(Secrets.Protector, _protector)) Secrets.Protector = new DpapiUserProtector();
+        if (ReferenceEquals(FileVault.Key, _fileKey)) FileVault.Key = null;
+        if (ReferenceEquals(Licensing.Host, _licenseHost)) Licensing.Host = new RegistryLicenseHost();
     }
 }
 
