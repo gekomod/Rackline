@@ -18,9 +18,9 @@
                     <TextBlock>
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
-                                <Setter Property="Text" Value="Ustawienia zaawansowane ▾"/>
+                                <Setter Property="Text" Value="{Binding Source='Ustawienia zaawansowane ▾', Converter={StaticResource Tr}}"/>
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding ShowAdvanced}" Value="True"><Setter Property="Text" Value="Ukryj zaawansowane ▴"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding ShowAdvanced}" Value="True"><Setter Property="Text" Value="{Binding Source='Ukryj zaawansowane ▴', Converter={StaticResource Tr}}"/></DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </TextBlock.Style>

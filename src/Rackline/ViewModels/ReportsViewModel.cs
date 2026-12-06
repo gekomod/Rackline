@@ -26,7 +26,7 @@ public sealed class ReportsViewModel : PageViewModel
         DeleteScheduleCommand = new RelayCommand(p =>
         {
             if (p is not ScheduleRow r) return;
-            Shell.Confirm("Usunąć wysyłkę?", $"Raport dla „{r.ClientText}” nie będzie już wysyłany do {r.Schedule.Recipients}.", "Usuń", true, () =>
+            Shell.Confirm(L.T("Usunąć wysyłkę?"), L.T($"Raport dla „{r.ClientText}” nie będzie już wysyłany do {r.Schedule.Recipients}."), L.T("Usuń"), true, () =>
             {
                 Db.ReportSchedules.Remove(r.Schedule);
                 Shell.Save();
@@ -37,11 +37,11 @@ public sealed class ReportsViewModel : PageViewModel
         {
             if (p is not ScheduleRow r || Busy) return;
             Busy = true;
-            Shell.ShowToast($"Wysyłanie raportu do {r.Schedule.Recipients}…");
+            Shell.ShowToast(L.T($"Wysyłanie raportu do {r.Schedule.Recipients}…"));
             var error = await Hub.Scheduler.SendReportAsync(r.Schedule);
             Busy = false;
             BuildSchedules();
-            Shell.ShowToast(error == null ? $"Wysłano raport do {r.Schedule.Recipients}" : "Wysyłka nieudana: " + error, error != null);
+            Shell.ShowToast(error == null ? L.T($"Wysłano raport do {r.Schedule.Recipients}") : L.T($"Wysyłka nieudana: {error}"), error != null);
         }, _ => !Busy && Shell.IsAdmin);
         BuildSchedules();
     }
@@ -50,8 +50,8 @@ public sealed class ReportsViewModel : PageViewModel
     public IReadOnlyList<ScheduleRow> Schedules { get; private set; } = Array.Empty<ScheduleRow>();
     public bool HasSchedules => Schedules.Count > 0;
     public string SmtpInfo => Db.Settings.Notify.SmtpHost.Length > 0
-        ? $"Wysyłka przez serwer SMTP {Db.Settings.Notify.SmtpHost} (Ustawienia → Powiadomienia) o 7:00 w wybranym dniu."
-        : "Najpierw skonfiguruj serwer SMTP w Ustawienia → Powiadomienia — z niego wysyłane są raporty.";
+        ? L.T($"Wysyłka przez serwer SMTP {Db.Settings.Notify.SmtpHost} (Ustawienia → Powiadomienia) o 7:00 w wybranym dniu.")
+        : L.T("Najpierw skonfiguruj serwer SMTP w Ustawienia → Powiadomienia — z niego wysyłane są raporty.");
     public RelayCommand AddScheduleCommand { get; }
     public RelayCommand EditScheduleCommand { get; }
     public RelayCommand DeleteScheduleCommand { get; }
@@ -72,18 +72,18 @@ public sealed class ReportsViewModel : PageViewModel
     {
         var fields = new List<FormField>
         {
-            new() { Key = "client", Label = "Klient", Options = Clients, Value = existing == null ? Client : existing.Client.Length > 0 ? existing.Client : All },
-            new() { Key = "period", Label = "Okres i częstotliwość", Options = PeriodOptions, Value = existing?.Period == "weekly" ? PeriodOptions[1] : PeriodOptions[0] },
-            new() { Key = "day", Label = "Dzień miesiąca wysyłki (1–28, dla raportu miesięcznego)", Value = (existing?.Day ?? 1).ToString() },
-            new() { Key = "to", Label = "Adresaci (po przecinku)", Placeholder = "np. it@klient.pl, kierownik@klient.pl", Value = existing?.Recipients ?? "" },
-            new() { Key = "on", Label = "Wysyłka", Options = new[] { "Włączona", "Wstrzymana" }, Value = existing?.Enabled == false ? "Wstrzymana" : "Włączona" },
+            new() { Key = "client", Label = L.T("Klient"), Options = Clients, Value = existing == null ? Client : existing.Client.Length > 0 ? existing.Client : All },
+            new() { Key = "period", Label = L.T("Okres i częstotliwość"), Options = PeriodOptions, Value = existing?.Period == "weekly" ? PeriodOptions[1] : PeriodOptions[0] },
+            new() { Key = "day", Label = L.T("Dzień miesiąca wysyłki (1–28, dla raportu miesięcznego)"), Value = (existing?.Day ?? 1).ToString() },
+            new() { Key = "to", Label = L.T("Adresaci (po przecinku)"), Placeholder = L.T("np. it@klient.pl, kierownik@klient.pl"), Value = existing?.Recipients ?? "" },
+            new() { Key = "on", Label = L.T("Wysyłka"), Options = new[] { "Włączona", "Wstrzymana" }, Value = existing?.Enabled == false ? "Wstrzymana" : "Włączona" },
         };
-        Shell.ShowDialog(new FormDialogViewModel(Shell, existing == null ? "Automatyczna wysyłka raportu" : "Edytuj wysyłkę raportu",
-            "Raport PDF (SLA, incydenty, WAN, kopie) trafi e-mailem do klienta lub do Ciebie — bez pamiętania o tym co miesiąc.", existing == null ? "Dodaj" : "Zapisz", fields, v =>
+        Shell.ShowDialog(new FormDialogViewModel(Shell, existing == null ? L.T("Automatyczna wysyłka raportu") : L.T("Edytuj wysyłkę raportu"),
+            L.T("Raport PDF (SLA, incydenty, WAN, kopie) trafi e-mailem do klienta lub do Ciebie — bez pamiętania o tym co miesiąc."), existing == null ? L.T("Dodaj") : L.T("Zapisz"), fields, v =>
             {
                 var to = v["to"].Split(',', ';', ' ').Where(x => x.Length > 0).ToList();
-                if (to.Count == 0 || to.Any(x => !System.Net.Mail.MailAddress.TryCreate(x, out _))) return "Podaj poprawne adresy e-mail, oddzielone przecinkami.";
-                if (!int.TryParse(v["day"], out var day) || day is < 1 or > 28) return "Dzień miesiąca: 1–28.";
+                if (to.Count == 0 || to.Any(x => !System.Net.Mail.MailAddress.TryCreate(x, out _))) return L.T("Podaj poprawne adresy e-mail, oddzielone przecinkami.");
+                if (!int.TryParse(v["day"], out var day) || day is < 1 or > 28) return L.T("Dzień miesiąca: 1–28.");
                 var r = existing ?? new ReportSchedule();
                 r.Client = v["client"] == All ? "" : v["client"];
                 r.Period = v["period"] == PeriodOptions[1] ? "weekly" : "monthly";
@@ -102,7 +102,7 @@ public sealed class ReportsViewModel : PageViewModel
             }));
     }
 
-    public override string Title => "Raporty";
+    public override string Title => L.T("Raporty");
     public override string NavKey => "reports";
     public IReadOnlyList<string> Clients { get; }
     public string Client { get => _client; set => Set(ref _client, value); }
@@ -110,7 +110,7 @@ public sealed class ReportsViewModel : PageViewModel
     public string Period { get => _period; set { if (Set(ref _period, value)) OnPropertyChanged(nameof(RangeText)); } }
     public bool Busy { get => _busy; private set { if (Set(ref _busy, value)) System.Windows.Input.CommandManager.InvalidateRequerySuggested(); } }
     public string? LastFile { get => _last; private set { if (Set(ref _last, value)) System.Windows.Input.CommandManager.InvalidateRequerySuggested(); } }
-    public string HistoryInfo => "Historia metryk i dostępności: 15-minutowe średnie przez 400 dni (history.db). Raport za okres sprzed instalacji wersji 3.6 nie zawiera danych o dostępności.";
+    public string HistoryInfo => L.T("Historia metryk i dostępności: 15-minutowe średnie przez 400 dni (history.db). Raport za okres sprzed instalacji wersji 3.6 nie zawiera danych o dostępności.");
     public RelayCommand GenerateCommand { get; }
     public RelayCommand OpenLastCommand { get; }
 
@@ -134,21 +134,21 @@ public sealed class ReportsViewModel : PageViewModel
     {
         var (from, to) = Range();
         var safe = string.Concat((Client == All ? "wszyscy" : Client).Split(Path.GetInvalidFileNameChars())).Replace(' ', '-');
-        var dlg = new SaveFileDialog { Title = "Zapisz raport PDF", Filter = "PDF (*.pdf)|*.pdf", FileName = $"Rackline-raport-{safe}-{from:yyyy-MM}.pdf" };
+        var dlg = new SaveFileDialog { Title = L.T("Zapisz raport PDF"), Filter = "PDF (*.pdf)|*.pdf", FileName = $"Rackline-raport-{safe}-{from:yyyy-MM}.pdf" };
         if (dlg.ShowDialog() != true) return;
         Busy = true;
-        Shell.ShowToast("Generowanie raportu…");
+        Shell.ShowToast(L.T("Generowanie raportu…"));
         try
         {
             var data = ReportGenerator.Collect(Db, Hub.History, Client == All ? null : Client, from, to, Shell.AllowedClients);
             await Task.Run(() => ReportGenerator.WritePdf(data, dlg.FileName));
             LastFile = dlg.FileName;
-            Shell.ShowToast($"Zapisano raport: {Path.GetFileName(dlg.FileName)}");
+            Shell.ShowToast(L.T($"Zapisano raport: {Path.GetFileName(dlg.FileName)}"));
             Process.Start(new ProcessStartInfo(dlg.FileName) { UseShellExecute = true });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
-            Shell.ShowToast("Nie udało się zapisać raportu: " + ex.Message, true);
+            Shell.ShowToast(L.T($"Nie udało się zapisać raportu: {ex.Message}"), true);
         }
         finally { Busy = false; }
     }
@@ -156,20 +156,20 @@ public sealed class ReportsViewModel : PageViewModel
 
 public sealed record ScheduleRow(ReportSchedule Schedule)
 {
-    public string ClientText => Schedule.Client.Length > 0 ? Schedule.Client : "Wszyscy klienci";
-    public string When => Schedule.Period == "weekly" ? "co tydzień, poniedziałek 7:00 — poprzednie 7 dni" : $"co miesiąc, {Schedule.Day}. dnia o 7:00 — poprzedni miesiąc";
+    public string ClientText => Schedule.Client.Length > 0 ? Schedule.Client : L.T("Wszyscy klienci");
+    public string When => Schedule.Period == "weekly" ? L.T("co tydzień, poniedziałek 7:00 — poprzednie 7 dni") : L.T($"co miesiąc, {Schedule.Day}. dnia o 7:00 — poprzedni miesiąc");
     public string Next
     {
         get
         {
-            if (!Schedule.Enabled) return "wstrzymana";
+            if (!Schedule.Enabled) return L.T("wstrzymana");
             var now = DateTime.Now;
             var (_, _, due) = Rackline.Services.Scheduler.LatestPeriod(Schedule, now);
             var next = Schedule.LastSent == null || Schedule.LastSent < due ? due : Schedule.Period == "weekly" ? due.AddDays(7) : due.AddMonths(1);
             if (next < now) next = now;
-            return "następna: " + next.ToString("dd.MM.yyyy HH:mm");
+            return L.T($"następna: {next:dd.MM.yyyy HH:mm}");
         }
     }
-    public string Last => Schedule.LastError is { } e ? "Błąd: " + e : Schedule.LastSent is { } t ? $"ostatnio: {t:dd.MM.yyyy HH:mm}" : "";
+    public string Last => Schedule.LastError is { } e ? L.T($"Błąd: {e}") : Schedule.LastSent is { } t ? L.T($"ostatnio: {t:dd.MM.yyyy HH:mm}") : "";
     public bool Failed => Schedule.LastError != null;
 }

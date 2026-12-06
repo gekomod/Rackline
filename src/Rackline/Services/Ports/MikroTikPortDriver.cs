@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Services.Ports;
@@ -34,7 +35,7 @@ public sealed class MikroTikPortDriver : IPortDriver
         e.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString());
 
     private static InvalidOperationException Partial(int done, int total, Exception ex) =>
-        new($"Zastosowano {done} z {total} poleceń, potem błąd — urządzenie mogło zostać częściowo zmienione, sprawdź port na routerze. {ex.Message}", ex);
+        new(L.T($"Zastosowano {done} z {total} poleceń, potem błąd — urządzenie mogło zostać częściowo zmienione, sprawdź port na routerze. {ex.Message}"), ex);
 
     private static string Ssh(PortContext ctx, IEnumerable<string> commands, bool apply = false)
     {
@@ -53,7 +54,7 @@ public sealed class MikroTikPortDriver : IPortDriver
                 cmd.CommandTimeout = TimeSpan.FromSeconds(30);
                 var output = cmd.Execute() + cmd.Error;
                 if (output.Contains("failure:") || output.Contains("bad command") || output.Contains("syntax error") || output.Contains("expected end of command") || output.Contains("input does not match"))
-                    throw new InvalidOperationException($"RouterOS odrzucił „{command}”: {output.Trim()}");
+                    throw new InvalidOperationException(L.T($"RouterOS odrzucił „{command}”: {output.Trim()}"));
                 all.Append(output);
                 }
                 catch (Exception ex) when (apply && done > 0 && ex is not OperationCanceledException) { throw Partial(done, list.Count, ex); }
@@ -145,7 +146,7 @@ public sealed class MikroTikPortDriver : IPortDriver
     private static async Task<State> LoadAsync(PortContext ctx, string ifName, CancellationToken ct)
     {
         var eth = (await ListAsync(ctx, "interface/ethernet", ct)).FirstOrDefault(e => G(e, "name") == ifName)
-            ?? throw new InvalidOperationException($"Na routerze nie ma portu ethernet „{ifName}”.");
+            ?? throw new InvalidOperationException(L.T($"Na routerze nie ma portu ethernet „{ifName}”."));
         var bp = (await ListAsync(ctx, "interface/bridge/port", ct)).FirstOrDefault(p => G(p, "interface") == ifName);
         var filtering = false;
         var vlans = new List<BridgeVlan>();
@@ -196,7 +197,7 @@ public sealed class MikroTikPortDriver : IPortDriver
             }
         }
         else await Task.Run(() => Ssh(ctx, ops.Select(MikroTikPortPlan.ToCli), apply: true), ct);
-        return new PortApplyResult(true, "Zmieniono", SplitNotes(ops, s.Vlans).Select(n => n.Replace("zostanie rozdzielony", "został rozdzielony")).ToList());
+        return new PortApplyResult(true, L.T("Zmieniono"), SplitNotes(ops, s.Vlans, applied: true));
     }
 
     public async Task<IReadOnlyList<string>> PreviewNotesAsync(PortContext ctx, string ifName, PortConfig before, PortConfig after, CancellationToken ct)
@@ -210,8 +211,12 @@ public sealed class MikroTikPortDriver : IPortDriver
             G(s.Eth, "speed").EndsWith("bps", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Lines for the summary screen: bridge VLAN entries that get split to change only this port.</summary>
-    public static IReadOnlyList<string> SplitNotes(IReadOnlyList<RosOp> ops, IReadOnlyList<BridgeVlan> vlans) =>
+    public static IReadOnlyList<string> SplitNotes(IReadOnlyList<RosOp> ops, IReadOnlyList<BridgeVlan> vlans) => SplitNotes(ops, vlans, applied: false);
+
+    /// <param name="applied">After the change: "został rozdzielony" instead of "zostanie rozdzielony".</param>
+    private static IReadOnlyList<string> SplitNotes(IReadOnlyList<RosOp> ops, IReadOnlyList<BridgeVlan> vlans, bool applied) =>
         ops.Where(o => o.Command == "interface/bridge/vlan/set" && vlans.FirstOrDefault(v => v.Id == o.Args[".id"]) is { VlanIds.Count: > 1 } v
                 && o.Args["vlan-ids"] != string.Join(",", v.VlanIds))
-            .Select(o => $"Wpis bridge VLAN {string.Join(",", vlans.First(v => v.Id == o.Args[".id"]).VlanIds)} zostanie rozdzielony.").ToList();
+            .Select(o => string.Join(",", vlans.First(v => v.Id == o.Args[".id"]).VlanIds))
+            .Select(ids => applied ? L.T($"Wpis bridge VLAN {ids} został rozdzielony.") : L.T($"Wpis bridge VLAN {ids} zostanie rozdzielony.")).ToList();
 }

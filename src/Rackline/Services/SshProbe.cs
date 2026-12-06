@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Rackline.Infrastructure;
 using Rackline.Models;
 using Renci.SshNet;
 
@@ -67,7 +68,7 @@ public static class SshProbe
             var u = Exec(client, "uname -sr", 8);
             if (u.Exit == 0 && u.Output.Trim().Length > 0 && !u.Output.Contains("not recognized")) return u.Output.Trim().Split('\n')[0];
             var w = Exec(client, "ver", 8);
-            return w.Output.Contains("Windows") ? w.Output.Trim().Split('\n').Last(l => l.Trim().Length > 0).Trim() : "zalogowano";
+            return w.Output.Contains("Windows") ? w.Output.Trim().Split('\n').Last(l => l.Trim().Length > 0).Trim() : L.T("zalogowano");
         }
         finally { client.Disconnect(); }
     }
@@ -126,7 +127,7 @@ public static class SshProbe
         var cpuName = cpu.FirstOrDefault(l => l.Contains("model name"))?.Split(':', 2)[1].Trim();
         var threads = cpu.Select(l => int.TryParse(l.Trim(), out var n) ? n : 0).FirstOrDefault(n => n > 0);
         if (cpuName != null || threads > 0)
-            live.Hardware.Add(new HwComponent { Kind = "cpu", Name = "CPU", Value = cpuName?.Replace("(R)", "").Replace("(TM)", "") ?? "—", Detail = threads > 0 ? $"{threads} wątków" : "", Number = threads });
+            live.Hardware.Add(new HwComponent { Kind = "cpu", Name = "CPU", Value = cpuName?.Replace("(R)", "").Replace("(TM)", "") ?? "—", Detail = threads > 0 ? L.T($"{threads} wątków") : "", Number = threads });
 
         // Interfaces: /sys/class/net (state, speed, MAC, ifindex) + /proc/net/dev counters.
         var links = S("link").Select(l => l.Split(' ')).Where(p => p.Length >= 1 && p[0].Length > 0).ToDictionary(p => p[0], p => p);
@@ -169,7 +170,7 @@ public static class SshProbe
     {
         var json = text.Trim();
         var start = json.IndexOf('{');
-        if (start < 0) throw new InvalidOperationException("Nie udało się odczytać danych systemu przez SSH (ani Linux, ani PowerShell).");
+        if (start < 0) throw new InvalidOperationException(L.T("Nie udało się odczytać danych systemu przez SSH (ani Linux, ani PowerShell)."));
         using var doc = JsonDocument.Parse(json[start..]);
         var r = doc.RootElement;
         string Str(JsonElement e, string n) => e.TryGetProperty(n, out var v) && v.ValueKind != JsonValueKind.Null ? v.ToString() : "";
@@ -180,7 +181,7 @@ public static class SshProbe
         var total = Dbl(r, "TotalKb"); var free = Dbl(r, "FreeKb");
         if (total > 0) { live.Memory = Math.Round((total - free) * 100 / total); live.MemoryText = $"{Gb((total - free) * 1024)} / {Gb(total * 1024)} GB"; }
         if (Str(r, "CpuName") is { Length: > 0 } cpuName)
-            live.Hardware.Add(new HwComponent { Kind = "cpu", Name = "CPU", Value = cpuName.Replace("(R)", "").Replace("(TM)", ""), Detail = $"{Dbl(r, "Cores")} rdzeni / {Dbl(r, "Threads")} wątków", Number = Dbl(r, "Cores") });
+            live.Hardware.Add(new HwComponent { Kind = "cpu", Name = "CPU", Value = cpuName.Replace("(R)", "").Replace("(TM)", ""), Detail = L.T($"{Dbl(r, "Cores")} rdzeni / {Dbl(r, "Threads")} wątków"), Number = Dbl(r, "Cores") });
 
         var i = 0;
         if (r.TryGetProperty("Net", out var net) && net.ValueKind == JsonValueKind.Array)
@@ -213,7 +214,7 @@ public static class SshProbe
         return new HwComponent
         {
             Kind = "disk", Name = mount, Value = $"{Gb(used)} / {Gb(size)} GB",
-            Detail = $"zajęte {pct:0}%{(device.Length > 0 ? " · " + device : "")}", Number = size / 1024 / 1024 / 1024, UsedPercent = Math.Round(pct, 1),
+            Detail = L.T($"zajęte {pct:0}%") + (device.Length > 0 ? " · " + device : ""), Number = size / 1024 / 1024 / 1024, UsedPercent = Math.Round(pct, 1),
             Status = pct >= 95 ? "critical" : pct >= 90 ? "warn" : "ok",
         };
     }

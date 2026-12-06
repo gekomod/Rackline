@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Rackline.Models;
 using Rackline.Services.Ports;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services.MikroTik;
 
@@ -89,13 +90,13 @@ public sealed class RouterOsClient : IRouterOs
             return new RosToolOutput(Rows(await api.PostAsync(tool.Command, tool.Args, ct)), "");
         }
         if (tool.RestOnly)
-            throw new InvalidOperationException("To narzędzie działa tylko przez REST API (RouterOS 7) — zmień dostęp na „REST” w edycji urządzenia.");
+            throw new InvalidOperationException(L.T("To narzędzie działa tylko przez REST API (RouterOS 7) — zmień dostęp na „REST” w edycji urządzenia."));
         var text = await Task.Run(() => Ssh(new[] { tool.Cli }, apply: false, tool.Timeout), ct);
         return new RosToolOutput(new(), Diagnostics.CleanCli(text));
     }
 
     private static InvalidOperationException Partial(int done, int total, Exception ex) =>
-        new($"Wykonano {done} z {total} poleceń, potem błąd — router mógł zostać częściowo zmieniony, odśwież listę. {ex.Message}", ex);
+        new(L.T($"Wykonano {done} z {total} poleceń, potem błąd — router mógł zostać częściowo zmieniony, odśwież listę. {ex.Message}"), ex);
 
     private static readonly System.Text.RegularExpressions.Regex Secret =
         new(@"\b(preshared-key|private-key|password|secret)=(""(?:[^""\\]|\\.)*""|\S+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -120,7 +121,7 @@ public sealed class RouterOsClient : IRouterOs
                     var output = cmd.Execute() + cmd.Error;
                     if (output.Contains("failure:") || output.Contains("bad command") || output.Contains("syntax error") || output.Contains("expected end of command")
                         || output.Contains("input does not match") || output.Contains("no such item"))
-                        throw new InvalidOperationException(Redact($"RouterOS odrzucił „{list[i]}”: {output.Trim()}"));
+                        throw new InvalidOperationException(Redact(L.T($"RouterOS odrzucił „{list[i]}”: {output.Trim()}")));
                     all.Append(output);
                 }
                 catch (Exception ex) when (apply && i > 0 && ex is not OperationCanceledException) { throw Partial(i, list.Count, ex); }

@@ -101,7 +101,7 @@
                             <Border DockPanel.Dock="Top" Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource WarnBorder}" BorderThickness="0,0,0,1" CornerRadius="14,14,0,0" Padding="18,8"
                                     Visibility="{Binding Active.IsClosed, Converter={StaticResource BoolVis}}">
                                 <Grid>
-                                    <TextBlock Text="{Binding Active.StateText, StringFormat='Sesja nieaktywna · {0}'}" Foreground="{DynamicResource WarnTextStrong}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,150,0"/>
+                                    <TextBlock Text="{Binding Active.InactiveText}" Foreground="{DynamicResource WarnTextStrong}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,150,0"/>
                                     <Button Style="{StaticResource BtnPrimary}" Height="30" Padding="12,0" Content="Połącz ponownie" HorizontalAlignment="Right" Command="{Binding ReconnectCommand}"/>
                                 </Grid>
                             </Border>
@@ -145,7 +145,7 @@
                 <Border Grid.Column="2" Style="{StaticResource Card}" Visibility="{Binding IsSplit, Converter={StaticResource BoolVis}}">
                     <DockPanel>
                         <Border DockPanel.Dock="Top" Background="{DynamicResource SurfaceAlt}" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" CornerRadius="14,14,0,0" Padding="18,8">
-                            <TextBlock Style="{StaticResource Caption}"><Run Text="{Binding Split.Host, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource Text}"/> · podgląd</TextBlock>
+                            <TextBlock Style="{StaticResource Caption}"><Run Text="{Binding Split.Host, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource Text}"/><Run Text=" · podgląd"/></TextBlock>
                         </Border>
                         <TextBox x:Name="SplitTerm" Style="{StaticResource Terminal}" IsReadOnlyCaretVisible="False"/>
                     </DockPanel>
@@ -165,7 +165,7 @@
                             </Border>
                             <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding Active.CredentialName, FallbackValue='—'}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="190"/>
-                                <TextBlock Text="{Binding Active.CredentialMeta, FallbackValue='brak aktywnej sesji'}" FontSize="11" Foreground="{DynamicResource Muted}"/>
+                                <TextBlock Text="{Binding ActiveCredentialMeta}" FontSize="11" Foreground="{DynamicResource Muted}"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>

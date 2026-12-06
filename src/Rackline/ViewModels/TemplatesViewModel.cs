@@ -57,7 +57,7 @@ public sealed class TemplatesViewModel : PageViewModel
         Selected = Templates.FirstOrDefault();
     }
 
-    public override string Title => "Szablony MikroTik";
+    public override string Title => L.T("Szablony MikroTik");
     public override string NavKey => "templates";
     public ObservableCollection<ScriptTemplate> Templates { get; }
     public IReadOnlyList<TargetRow> Targets { get; }
@@ -82,7 +82,7 @@ public sealed class TemplatesViewModel : PageViewModel
     public string PreviewText { get => _preview; private set => Set(ref _preview, value); }
     public bool BackupFirst { get => _backupFirst; set => Set(ref _backupFirst, value); }
     public bool Busy { get => _busy; private set { if (Set(ref _busy, value)) CommandManager.InvalidateRequerySuggested(); } }
-    public string BuiltInsText => "Zmienne wbudowane: {{host}} {{ip}} {{client}} {{rackline_ip}} — własne wpisz jako {{nazwa}}.";
+    public string BuiltInsText => L.T("Zmienne wbudowane: {{host}} {{ip}} {{client}} {{rackline_ip}} — własne wpisz jako {{nazwa}}.");
 
     public RelayCommand NewCommand { get; }
     public RelayCommand SaveCommand { get; }
@@ -107,7 +107,7 @@ public sealed class TemplatesViewModel : PageViewModel
     private void New()
     {
         _selected = null; OnPropertyChanged(nameof(Selected));
-        Name = "Nowy szablon"; Description = ""; Script = "# polecenia RouterOS, np.\n/ip dns set servers={{dns}}";
+        Name = L.T("Nowy szablon"); Description = ""; Script = L.T("# polecenia RouterOS, np.\n/ip dns set servers={{dns}}");
     }
 
     private void Save()
@@ -118,13 +118,13 @@ public sealed class TemplatesViewModel : PageViewModel
         if (_selected == null) { Db.Templates.Add(t); Templates.Add(t); _selected = t; OnPropertyChanged(nameof(Selected)); }
         Store.Save();
         var i = Templates.IndexOf(t); Templates.RemoveAt(i); Templates.Insert(i, t); _selected = t; OnPropertyChanged(nameof(Selected));
-        Shell.ShowToast($"Zapisano szablon „{t.Name}”");
+        Shell.ShowToast(L.T($"Zapisano szablon „{t.Name}”"));
     }
 
     private void Delete()
     {
         var t = _selected!;
-        Shell.Confirm($"Usunąć szablon „{t.Name}”?", "Szablon zostanie usunięty z biblioteki.", "Usuń", true, () =>
+        Shell.Confirm(L.T($"Usunąć szablon „{t.Name}”?"), L.T("Szablon zostanie usunięty z biblioteki."), L.T("Usuń"), true, () =>
         {
             Db.Templates.Remove(t); Templates.Remove(t); Store.Save();
             Selected = Templates.FirstOrDefault();
@@ -134,53 +134,53 @@ public sealed class TemplatesViewModel : PageViewModel
     private void Preview()
     {
         var d = Targets.FirstOrDefault(t => t.Selected)?.Device ?? Targets.FirstOrDefault()?.Device;
-        PreviewText = d == null ? "Brak urządzeń MikroTik w inwentarzu." : $"# {d.Host} ({d.Ip})\n" + TemplateEngine.Render(Script, d, Values());
+        PreviewText = d == null ? L.T("Brak urządzeń MikroTik w inwentarzu.") : $"# {d.Host} ({d.Ip})\n" + TemplateEngine.Render(Script, d, Values());
     }
 
     private void Run()
     {
         var missing = Variables.Where(v => v.Value.Trim().Length == 0).Select(v => v.Name).ToList();
-        if (missing.Count > 0) { Shell.ShowToast("Uzupełnij zmienne: " + string.Join(", ", missing), true); return; }
+        if (missing.Count > 0) { Shell.ShowToast(L.T($"Uzupełnij zmienne: {string.Join(", ", missing)}"), true); return; }
         var targets = Targets.Where(t => t.Selected).ToList();
         var values = Values();
-        Shell.Confirm($"Uruchomić „{Name}” na {targets.Count} {Fmt.Pl(targets.Count, "urządzeniu", "urządzeniach", "urządzeniach")}?",
-            $"Skrypt zostanie wykonany po kolei na: {string.Join(", ", targets.Take(8).Select(t => t.Host))}{(targets.Count > 8 ? "…" : "")}. " +
-            (BackupFirst ? "Przed zmianą zostanie pobrana kopia konfiguracji każdego urządzenia (o ile ma SSH). " : "") + "Sprawdź podgląd przed uruchomieniem.",
-            "Uruchom", true, async () =>
+        Shell.Confirm(L.T($"Uruchomić „{Name}” na {targets.Count} {Fmt.Pl(targets.Count, "urządzeniu", "urządzeniach", "urządzeniach")}?"),
+            L.T($"Skrypt zostanie wykonany po kolei na: {string.Join(", ", targets.Take(8).Select(t => t.Host))}{(targets.Count > 8 ? "…" : "")}. ") +
+            (BackupFirst ? L.T("Przed zmianą zostanie pobrana kopia konfiguracji każdego urządzenia (o ile ma SSH). ") : "") + L.T("Sprawdź podgląd przed uruchomieniem."),
+            L.T("Uruchom"), true, async () =>
             {
                 Busy = true;
                 int ok = 0, failed = 0;
                 foreach (var t in targets)
                 {
-                    t.Kind = StatusKind.Info; t.Result = "wykonywanie…";
+                    t.Kind = StatusKind.Info; t.Result = L.T("wykonywanie…");
                     var d = t.Device;
                     var cred = Hub.CredentialFor(d);
-                    if (cred is not { Username.Length: > 0 }) { t.Kind = StatusKind.Down; t.Result = "brak loginu i hasła"; failed++; continue; }
+                    if (cred is not { Username.Length: > 0 }) { t.Kind = StatusKind.Down; t.Result = L.T("brak loginu i hasła"); failed++; continue; }
                     try
                     {
                         if (BackupFirst && Hub.Backups.CanBackup(d))
                         {
                             var b = await Hub.Backups.RunAsync(d);
-                            if (b.Error != null) { t.Kind = StatusKind.Down; t.Result = "kopia przed zmianą nieudana — pominięto: " + b.Error; failed++; continue; }
+                            if (b.Error != null) { t.Kind = StatusKind.Down; t.Result = L.T($"kopia przed zmianą nieudana — pominięto: {b.Error}"); failed++; continue; }
                         }
                         var script = TemplateEngine.Render(Script, d, values);
                         var output = await TemplateEngine.RunAsync(d, cred, script,
                             tp => System.Windows.Application.Current.Dispatcher.Invoke(() => d.CertThumbprint = tp),
                             fp => System.Windows.Application.Current.Dispatcher.Invoke(() => d.HostKey = fp));
-                        t.Kind = StatusKind.Ok; t.Result = output.Length > 0 ? output : "wykonano";
-                        Hub.Event(d, "template", StatusKind.Info, $"Szablon „{Name}” wykonany", (output.Length > 0 ? output + " · " : "") + $"użytkownik Rackline: {Shell.User.Name}");
+                        t.Kind = StatusKind.Ok; t.Result = output.Length > 0 ? output : L.T("wykonano");
+                        Hub.Event(d, "template", StatusKind.Info, L.T($"Szablon „{Name}” wykonany"), (output.Length > 0 ? output + " · " : "") + L.T($"użytkownik Rackline: {Shell.User.Name}"));
                         ok++;
                     }
                     catch (Exception ex)
                     {
                         var msg = ex is Renci.SshNet.Common.SshException or System.Net.Sockets.SocketException ? SshConnector.Describe(ex) : ex.Message;
                         t.Kind = StatusKind.Down; t.Result = msg; failed++;
-                        Hub.Event(d, "template", StatusKind.Warn, $"Szablon „{Name}” — błąd", msg);
+                        Hub.Event(d, "template", StatusKind.Warn, L.T($"Szablon „{Name}” — błąd"), msg);
                     }
                 }
                 Busy = false;
                 Store.Save();
-                Shell.ShowToast($"„{Name}”: wykonano {ok}, błędy {failed}", failed > 0);
+                Shell.ShowToast(L.T($"„{Name}”: wykonano {ok}, błędy {failed}"), failed > 0);
             });
     }
 }

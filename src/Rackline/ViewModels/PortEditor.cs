@@ -1,3 +1,4 @@
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.ViewModels;
@@ -5,6 +6,7 @@ namespace Rackline.ViewModels;
 /// <summary>Form fields of the port editor, parsing them back to a <see cref="PortConfig"/>, and the safety checks before applying.</summary>
 public static class PortEditor
 {
+    // Option values stay Polish (Parse compares them); the combo box translates them on screen.
     private const string On = "Włączony", Off = "Wyłączony", PoeAuto = "Auto", PoeOff = "Wyłączone", Yes = "Tak", No = "Nie";
     private static readonly string[] SpeedOptions = { "Auto", "10M", "100M", "1G", "2.5G", "10G" };
 
@@ -16,29 +18,29 @@ public static class PortEditor
         var vlans = caps.Vlans.Select(v => v.ToString()).ToList();
         var fields = new List<FormField>
         {
-            new() { Key = "enabled", Label = "Stan portu", Options = new[] { On, Off }, Value = cfg.Enabled ? On : Off },
-            new() { Key = "descr", Label = "Opis", Placeholder = "np. AP korytarz", Value = cfg.Description },
+            new() { Key = "enabled", Label = L.T("Stan portu"), Options = new[] { On, Off }, Value = cfg.Enabled ? On : Off },
+            new() { Key = "descr", Label = L.T("Opis"), Placeholder = L.T("np. AP korytarz"), Value = cfg.Description },
         };
-        if (caps.Mode) fields.Add(new() { Key = "mode", Label = "Tryb", Options = new[] { "Access", "Trunk" }, Value = cfg.Mode == PortMode.Trunk ? "Trunk" : "Access" });
+        if (caps.Mode) fields.Add(new() { Key = "mode", Label = L.T("Tryb"), Options = new[] { "Access", "Trunk" }, Value = cfg.Mode == PortMode.Trunk ? "Trunk" : "Access" });
         if (caps.Pvid)
         {
             var pvid = (cfg.Pvid ?? 1).ToString();
-            fields.Add(new() { Key = "pvid", Label = caps.Mode ? "VLAN (tryb access)" : "VLAN bez tagu (PVID)", Options = CurrentFirst(vlans, pvid), Value = pvid });
+            fields.Add(new() { Key = "pvid", Label = caps.Mode ? L.T("VLAN (tryb access)") : L.T("VLAN bez tagu (PVID)"), Options = CurrentFirst(vlans, pvid), Value = pvid });
         }
         if (caps.Tagged)
-            fields.Add(new() { Key = "tagged", Label = caps.Mode ? "VLAN-y dozwolone (tryb trunk)" : "VLAN-y z tagiem", Placeholder = "np. 10,20,30-35 — puste = brak", Value = VlanList.Format(cfg.Tagged) });
+            fields.Add(new() { Key = "tagged", Label = caps.Mode ? L.T("VLAN-y dozwolone (tryb trunk)") : L.T("VLAN-y z tagiem"), Placeholder = L.T("np. 10,20,30-35 — puste = brak"), Value = VlanList.Format(cfg.Tagged) });
         if (caps.Mode)
         {
             var native = (cfg.NativeVlan ?? 1).ToString();
-            fields.Add(new() { Key = "native", Label = "Native VLAN (tryb trunk)", Options = CurrentFirst(vlans, native), Value = native });
+            fields.Add(new() { Key = "native", Label = L.T("Native VLAN (tryb trunk)"), Options = CurrentFirst(vlans, native), Value = native });
         }
         if (caps.Poe) fields.Add(new() { Key = "poe", Label = "PoE", Options = new[] { PoeAuto, PoeOff }, Value = cfg.PoeOn == false ? PoeOff : PoeAuto });
         if (caps.Speed)
         {
             var speed = cfg.Speed == null || cfg.Speed == "auto" ? "Auto" : cfg.Speed;
-            fields.Add(new() { Key = "speed", Label = "Prędkość", Options = CurrentFirst(SpeedOptions, speed), Value = speed });
+            fields.Add(new() { Key = "speed", Label = L.T("Prędkość"), Options = CurrentFirst(SpeedOptions, speed), Value = speed });
         }
-        if (isManagement) fields.Add(new() { Key = "ack", Label = "Rozumiem, że mogę stracić połączenie z urządzeniem", Options = new[] { No, Yes }, Value = No });
+        if (isManagement) fields.Add(new() { Key = "ack", Label = L.T("Rozumiem, że mogę stracić połączenie z urządzeniem"), Options = new[] { No, Yes }, Value = No });
         return fields;
     }
 
@@ -49,10 +51,10 @@ public static class PortEditor
         // The description goes into device CLIs: one line, no control characters, within the IOS limit.
         if (Get("descr") is { } d)
         {
-            if (d.Any(char.IsControl)) throw new FormatException("Opis nie może zawierać nowej linii ani znaków sterujących.");
-            if (d.Length > 240) throw new FormatException("Opis może mieć najwyżej 240 znaków.");
+            if (d.Any(char.IsControl)) throw new FormatException(L.T("Opis nie może zawierać nowej linii ani znaków sterujących."));
+            if (d.Length > 240) throw new FormatException(L.T("Opis może mieć najwyżej 240 znaków."));
             // Cisco (the only driver with access/trunk mode): "?" opens context help in the CLI and would be dropped.
-            if (caps.Mode && d.Contains('?')) throw new FormatException("Opis portu Cisco nie może zawierać znaku „?”.");
+            if (caps.Mode && d.Contains('?')) throw new FormatException(L.T("Opis portu Cisco nie może zawierać znaku „?”."));
         }
         var mode = caps.Mode ? (Get("mode") == "Trunk" ? PortMode.Trunk : PortMode.Access) : before.Mode;
         var cfg = before with
@@ -80,7 +82,7 @@ public static class PortEditor
             var had = new[] { before.Pvid, before.NativeVlan }.OfType<int>().Concat(before.Tagged).ToHashSet();
             var used = new[] { after.Pvid, after.NativeVlan }.OfType<int>().Concat(after.Tagged).Where(x => !had.Contains(x));
             var missing = used.Where(x => !vlans.Contains(x)).OrderBy(x => x).ToList();
-            if (missing.Count > 0) return $"VLAN {missing[0]} nie istnieje na urządzeniu.";
+            if (missing.Count > 0) return L.T($"VLAN {missing[0]} nie istnieje na urządzeniu.");
         }
         if (mgmt?.FirstOrDefault(x => x.IfName == port) is { IfName: { Length: > 0 } } m && !acknowledged)
         {
@@ -88,7 +90,7 @@ public static class PortEditor
                 || before.Pvid != after.Pvid || before.NativeVlan != after.NativeVlan || before.Mode != after.Mode
                 || before.Tagged.Except(after.Tagged).Any()
                 || before.PoeOn == true && after.PoeOn == false;
-            if (risky) return $"{port} to port zarządzania ({m.Reason}). Zaznacz „Rozumiem, że mogę stracić połączenie z urządzeniem”, aby kontynuować.";
+            if (risky) return L.T($"{port} to port zarządzania ({m.Reason}). Zaznacz „Rozumiem, że mogę stracić połączenie z urządzeniem”, aby kontynuować.");
         }
         return null;
     }

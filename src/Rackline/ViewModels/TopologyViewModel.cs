@@ -19,7 +19,7 @@ public sealed class NodeVm : ObservableObject
     public bool Pinned { get; set; }
     public void Move(double x, double y) { Node.X = x; Node.Y = y; OnPropertyChanged(nameof(Left)); OnPropertyChanged(nameof(Top)); }
     public string Name => Node.Name;
-    public string Model => Node.Model.Length > 0 ? Node.Model : Node.IsUnknown ? "spoza inwentarza" : "—";
+    public string Model => Node.Model.Length > 0 ? Node.Model : Node.IsUnknown ? L.T("spoza inwentarza") : "—";
     public StatusKind Status => Node.Status;
     public bool IsUnknown => Node.IsUnknown;
     public bool IsInternet => Node.IsInternet;
@@ -64,20 +64,20 @@ public sealed class TopologyViewModel : PageViewModel
         FitCommand = new RelayCommand(() => { _userZoomed = false; FitTo(_fitW, _fitH); });
         RediscoverCommand = new RelayCommand(async () => await Rediscover(), () => !Busy);
         ExportCommand = new RelayCommand(Export, () => HasMap);
-        DetailsCommand = new RelayCommand(() => { if (Selected?.Node.Device is { } d) Shell.Navigate("device", d); else Shell.ShowToast("Węzła nie ma w inwentarzu", true); });
-        ConsoleCommand = new RelayCommand(() => { if (Selected?.Node.Device is { } d) Shell.Navigate("console", d); else Shell.ShowToast("Węzła nie ma w inwentarzu", true); });
+        DetailsCommand = new RelayCommand(() => { if (Selected?.Node.Device is { } d) Shell.Navigate("device", d); else Shell.ShowToast(L.T("Węzła nie ma w inwentarzu"), true); });
+        ConsoleCommand = new RelayCommand(() => { if (Selected?.Node.Device is { } d) Shell.Navigate("console", d); else Shell.ShowToast(L.T("Węzła nie ma w inwentarzu"), true); });
         AddUnknownCommand = new RelayCommand(p => AddToInventory((p as ProblemVm)?.Unknown ?? Selected?.Node));
         Build();
     }
 
-    public override string Title => "Topologia";
+    public override string Title => L.T("Topologia");
     public override string NavKey => "topology";
     public IReadOnlyList<string> ClientOptions { get; }
     public string? Client { get => _client; set { if (Set(ref _client, value)) { _userZoomed = false; Selected = null; Build(); } } }
 
     public bool IsDemo { get; private set; }
     public bool HasMap => Nodes.Count > 0;
-    public string Heading => $"Topologia · {Client}";
+    public string Heading => L.T($"Topologia · {(Client == AllClients ? L.T(AllClients) : Client)}");
     public string Subtitle { get; private set; } = "";
     public string EmptyTitle { get; private set; } = "";
     public string EmptyText { get; private set; } = "";
@@ -113,7 +113,7 @@ public sealed class TopologyViewModel : PageViewModel
 
     /// <summary>Caption above the bottom row of devices without known links.</summary>
     public string IsolatedCaption => _map.Isolated > 0
-        ? $"Bez danych o połączeniach ({_map.Isolated}) — włącz LLDP/CDP lub SNMP na switchach, aby je połączyć"
+        ? L.T($"Bez danych o połączeniach ({_map.Isolated}) — włącz LLDP/CDP lub SNMP na switchach, aby je połączyć")
         : "";
     public double IsolatedY => _map.IsolatedY;
     public bool HasIsolated => _map.Isolated > 0;
@@ -147,18 +147,20 @@ public sealed class TopologyViewModel : PageViewModel
         BuildProblems(real);
 
         var discovered = _map.Links.Count(l => l.Protocol is "LLDP" or "CDP" or "MNDP" or "FDB");
-        var protocols = string.Join(" + ", _map.Links.Select(l => l.Protocol).Where(p => p is "LLDP" or "CDP" or "MNDP" or "FDB").Distinct().Select(p => p == "FDB" ? "tablice MAC" : p));
+        var protocols = string.Join(" + ", _map.Links.Select(l => l.Protocol).Where(p => p is "LLDP" or "CDP" or "MNDP" or "FDB").Distinct().Select(p => p == "FDB" ? L.T("tablice MAC") : p));
         var lastPoll = real.Select(d => d.Live?.Time).Where(t => t != null).DefaultIfEmpty().Max();
-        Subtitle = IsDemo ? "Mapa przykładowa z projektu · dodaj własne urządzenia, aby zobaczyć wykrytą topologię"
-            : real.Count == 0 ? "Brak urządzeń u tego klienta"
-            : $"Wykryto przez {(protocols.Length > 0 ? protocols : "LLDP/CDP")}{(lastPoll != null ? $" o {lastPoll:HH:mm}" : "")} · {Nodes.Count(n => !n.IsInternet)} {Fmt.Pl(Nodes.Count(n => !n.IsInternet), "węzeł", "węzły", "węzłów")} · {discovered} {Fmt.Pl(discovered, "połączenie", "połączenia", "połączeń")}";
-        EmptyTitle = real.Count == 0 ? "Brak urządzeń" : "Brak danych o sąsiadach";
+        var detectedBy = protocols.Length > 0 ? protocols : "LLDP/CDP";
+        var polledAt = lastPoll != null ? L.T($" o {lastPoll:HH:mm}") : "";
+        Subtitle = IsDemo ? L.T("Mapa przykładowa z projektu · dodaj własne urządzenia, aby zobaczyć wykrytą topologię")
+            : real.Count == 0 ? L.T("Brak urządzeń u tego klienta")
+            : L.T($"Wykryto przez {detectedBy}{polledAt} · {Nodes.Count(n => !n.IsInternet)} {Fmt.Pl(Nodes.Count(n => !n.IsInternet), "węzeł", "węzły", "węzłów")} · {discovered} {Fmt.Pl(discovered, "połączenie", "połączenia", "połączeń")}");
+        EmptyTitle = real.Count == 0 ? L.T("Brak urządzeń") : L.T("Brak danych o sąsiadach");
         var found = Db.Discovered.Count(d => !d.Ignored);
         EmptyText = real.Count == 0
             ? (found > 0
-                ? $"W sieci wykryto {found} {Fmt.Pl(found, "urządzenie", "urządzenia", "urządzeń")} spoza inwentarza. Dodaj routery i switche (najlepiej z poświadczeniem SNMP) — mapa zbuduje się sama z LLDP/CDP i tablic MAC."
-                : "Dodaj urządzenia z włączonym SNMP — mapa zbuduje się automatycznie z ich tablic LLDP/CDP i MAC.")
-            : "Urządzenia nie zgłaszają sąsiadów. Włącz LLDP (MikroTik: /ip neighbor discovery-settings, Cisco: lldp run / cdp run) i SNMP.";
+                ? L.T($"W sieci wykryto {found} {Fmt.Pl(found, "urządzenie", "urządzenia", "urządzeń")} spoza inwentarza. Dodaj routery i switche (najlepiej z poświadczeniem SNMP) — mapa zbuduje się sama z LLDP/CDP i tablic MAC.")
+                : L.T("Dodaj urządzenia z włączonym SNMP — mapa zbuduje się automatycznie z ich tablic LLDP/CDP i MAC."))
+            : L.T("Urządzenia nie zgłaszają sąsiadów. Włącz LLDP (MikroTik: /ip neighbor discovery-settings, Cisco: lldp run / cdp run) i SNMP.");
 
         Selected = Nodes.FirstOrDefault(n => n.Node.Id == keep)
                    ?? Nodes.Where(n => !n.IsInternet).OrderByDescending(n => _map.Links.Count(l => l.A == n.Node || l.B == n.Node)).FirstOrDefault();
@@ -187,7 +189,7 @@ public sealed class TopologyViewModel : PageViewModel
             {
                 A = a, B = b, Kind = kind, Protocol = "demo",
                 SpeedMbps = kind == LinkKind.Fast ? 10000 : 1000,
-                Problem = kind == LinkKind.Problem ? "ap-lobby-03: łącze do sw-p0 flapuje 4× / h" : null,
+                Problem = kind == LinkKind.Problem ? L.T("ap-lobby-03: łącze do sw-p0 flapuje 4× / h") : null,
             });
         }
         map.Width = map.Nodes.Max(n => n.X) + TopologyMap.NodeW + TopologyMap.Margin;
@@ -313,7 +315,7 @@ public sealed class TopologyViewModel : PageViewModel
         foreach (var k in Db.Settings.TopologyLayout.Keys.Where(k => k.StartsWith(Client + "|")).ToList()) Db.Settings.TopologyLayout.Remove(k);
         Store.Save();
         Build();
-        Shell.ShowToast("Przywrócono automatyczny układ mapy");
+        Shell.ShowToast(L.T("Przywrócono automatyczny układ mapy"));
     }, () => HasManualLayout);
 
     /// <summary>Set by the view: renders the map to a PNG file.</summary>
@@ -324,7 +326,7 @@ public sealed class TopologyViewModel : PageViewModel
         var speed = l.SpeedMbps > 0 ? Format.Speed(l.SpeedMbps) : "";
         if (IsDemo) return l.Kind == LinkKind.Fast ? "10G" : l.Kind == LinkKind.Wan ? "1 Gb/s · Orange FTTH" : "";
         if (l.Kind == LinkKind.Wan || l.Protocol == "WAN") return string.Join(" · ", new[] { "WAN " + l.PortB, speed }.Where(s => s.Trim().Length > 0));
-        if (l.Protocol == "FDB") speed = string.Join(" · ", new[] { speed, "wg tablicy MAC" }.Where(s => s.Length > 0));
+        if (l.Protocol == "FDB") speed = string.Join(" · ", new[] { speed, L.T("wg tablicy MAC") }.Where(s => s.Length > 0));
         var (up, down) = aIsParent ? (l.PortA, l.PortB) : (l.PortB, l.PortA);
         var ports = up.Length > 0 && down.Length > 0 ? $"{up} ↔ {down}" : up.Length > 0 ? up : down;
         return string.Join(" · ", new[] { ports, speed }.Where(s => s.Length > 0));
@@ -336,12 +338,12 @@ public sealed class TopologyViewModel : PageViewModel
         foreach (var l in _map.Links.Where(l => l.Problem != null))
             list.Add(new ProblemVm($"{l.A.Name} ↔ {l.B.Name}", l.Problem!, true, null));
         foreach (var d in real.Where(d => d.Status == StatusKind.Down))
-            list.Add(new ProblemVm(d.Host, "Urządzenie nie odpowiada — połączenia na mapie mogą być nieaktualne", true, null));
+            list.Add(new ProblemVm(d.Host, L.T("Urządzenie nie odpowiada — połączenia na mapie mogą być nieaktualne"), true, null));
         foreach (var n in _map.Nodes.Where(n => n.IsUnknown))
-            list.Add(new ProblemVm("Nieznane urządzenie: " + n.Name,
-                $"{(n.Model.Length > 0 ? n.Model + " · " : "")}{(n.Ip.Length > 0 ? n.Ip + " · " : "")}widoczne na {n.SeenBy} ({n.SeenAs?.Protocol}) — brak w inwentarzu", false, n));
+            list.Add(new ProblemVm(L.T($"Nieznane urządzenie: {n.Name}"),
+                L.T($"{(n.Model.Length > 0 ? n.Model + " · " : "")}{(n.Ip.Length > 0 ? n.Ip + " · " : "")}widoczne na {n.SeenBy} ({n.SeenAs?.Protocol}) — brak w inwentarzu"), false, n));
         if (IsDemo)
-            list.Add(new ProblemVm("Nieznane urządzenie", "MAC 74:ac:b9:… na sw-p2 Gi1/0/17 — brak w inwentarzu (przykład)", false, null));
+            list.Add(new ProblemVm(L.T("Nieznane urządzenie"), L.T("MAC 74:ac:b9:… na sw-p2 Gi1/0/17 — brak w inwentarzu (przykład)"), false, null));
         Problems = list;
     }
 
@@ -363,13 +365,13 @@ public sealed class TopologyViewModel : PageViewModel
             if (n.IsUnknown)
                 SelectedStats = new List<KeyValue>
                 {
-                    new("Wykryte przez", n.SeenAs?.Protocol ?? "—"), new("Widoczne na", n.SeenBy ?? "—"),
-                    new("Port zdalny", n.SeenAs?.Port is { Length: > 0 } rp ? rp : "—"), new("MAC", n.SeenAs?.Mac ?? "—"),
+                    new(L.T("Wykryte przez"), n.SeenAs?.Protocol ?? "—"), new(L.T("Widoczne na"), n.SeenBy ?? "—"),
+                    new(L.T("Port zdalny"), n.SeenAs?.Port is { Length: > 0 } rp ? rp : "—"), new("MAC", n.SeenAs?.Mac ?? "—"),
                 };
             else if (IsDemo)
             {
                 var t = Db.Topology.FirstOrDefault(x => x.Name == n.Name);
-                SelectedStats = new List<KeyValue> { new("Sąsiedzi", degree.ToString()), new("VLAN", t?.Vlan ?? "—"), new("CPU", t?.Cpu ?? "—"), new("STP root", t?.StpRoot ?? "—") };
+                SelectedStats = new List<KeyValue> { new(L.T("Sąsiedzi"), degree.ToString()), new("VLAN", t?.Vlan ?? "—"), new("CPU", t?.Cpu ?? "—"), new("STP root", t?.StpRoot ?? "—") };
             }
             else
             {
@@ -378,10 +380,10 @@ public sealed class TopologyViewModel : PageViewModel
                 var vlans = phys.Select(i => i.Pvid).Where(v => v != null).Distinct().Count();
                 SelectedStats = new List<KeyValue>
                 {
-                    new("Sąsiedzi", degree.ToString()),
+                    new(L.T("Sąsiedzi"), degree.ToString()),
                     new("VLAN", vlans > 0 ? vlans.ToString() : "—"),
                     new("CPU", live?.Cpu is { } c ? $"{c:0}%" : "—"),
-                    new("Porty aktywne", phys.Count > 0 ? $"{phys.Count(i => i.OperUp)}/{phys.Count}" : "—"),
+                    new(L.T("Porty aktywne"), phys.Count > 0 ? $"{phys.Count(i => i.OperUp)}/{phys.Count}" : "—"),
                 };
             }
         }
@@ -391,12 +393,12 @@ public sealed class TopologyViewModel : PageViewModel
     private async Task Rediscover()
     {
         var devices = RealDevices();
-        if (devices.Count == 0) { Shell.ShowToast("Brak własnych urządzeń u tego klienta — nie ma kogo odpytać.", true); return; }
+        if (devices.Count == 0) { Shell.ShowToast(L.T("Brak własnych urządzeń u tego klienta — nie ma kogo odpytać."), true); return; }
         Busy = true;
         await Hub.Poller.PollAsync(devices);
         Busy = false;
         Build();
-        Shell.ShowToast($"Odczytano {devices.Count} {Fmt.Pl(devices.Count, "urządzenie", "urządzenia", "urządzeń")} · {_map.Links.Count(l => l.Protocol != "WAN")} {Fmt.Pl(_map.Links.Count(l => l.Protocol != "WAN"), "połączenie", "połączenia", "połączeń")} na mapie");
+        Shell.ShowToast(L.T($"Odczytano {devices.Count} {Fmt.Pl(devices.Count, "urządzenie", "urządzenia", "urządzeń")} · {_map.Links.Count(l => l.Protocol != "WAN")} {Fmt.Pl(_map.Links.Count(l => l.Protocol != "WAN"), "połączenie", "połączenia", "połączeń")} na mapie"));
     }
 
     private void AddToInventory(TopoNode? n)
@@ -413,12 +415,12 @@ public sealed class TopologyViewModel : PageViewModel
 
     private void Export()
     {
-        var dlg = new SaveFileDialog { Title = "Eksport mapy", FileName = $"topologia-{Client}".Replace(' ', '-'), Filter = "Obraz PNG (*.png)|*.png|Rysunek SVG — Visio (*.svg)|*.svg" };
+        var dlg = new SaveFileDialog { Title = L.T("Eksport mapy"), FileName = $"topologia-{Client}".Replace(' ', '-'), Filter = L.T("Obraz PNG (*.png)|*.png|Rysunek SVG — Visio (*.svg)|*.svg") };
         if (dlg.ShowDialog() != true) return;
         if (dlg.FileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
         {
-            if (RenderPng?.Invoke(dlg.FileName) == true) Shell.ShowToast("Zapisano mapę: " + Path.GetFileName(dlg.FileName));
-            else Shell.ShowToast("Nie udało się zapisać obrazu mapy.", true);
+            if (RenderPng?.Invoke(dlg.FileName) == true) Shell.ShowToast(L.T($"Zapisano mapę: {Path.GetFileName(dlg.FileName)}"));
+            else Shell.ShowToast(L.T("Nie udało się zapisać obrazu mapy."), true);
             return;
         }
         const double w = TopologyMap.NodeW, h = TopologyMap.NodeH;
@@ -442,6 +444,6 @@ public sealed class TopologyViewModel : PageViewModel
         }
         sb.AppendLine("</g></svg>");
         File.WriteAllText(dlg.FileName, sb.ToString());
-        Shell.ShowToast("Zapisano mapę: " + Path.GetFileName(dlg.FileName));
+        Shell.ShowToast(L.T($"Zapisano mapę: {Path.GetFileName(dlg.FileName)}"));
     }
 }

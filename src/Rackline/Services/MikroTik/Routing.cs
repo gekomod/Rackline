@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using Rackline.Services.Ports;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services.MikroTik;
 
@@ -16,7 +17,10 @@ public sealed record OspfNeighbor(string Instance, string Area, string Address, 
     public bool Up => State.StartsWith("Full", StringComparison.OrdinalIgnoreCase) || State.StartsWith("2-Way", StringComparison.OrdinalIgnoreCase);
 }
 
-public sealed record BgpSession(string Name, string RemoteAddress, string RemoteAs, bool Established, string Uptime, long? Prefixes);
+public sealed record BgpSession(string Name, string RemoteAddress, string RemoteAs, bool Established, string Uptime, long? Prefixes)
+{
+    public string PrefixesText => Prefixes is { } p ? L.T($"{p:N0} prefiksów") : "";
+}
 
 /// <summary>/ip route (static routes: add, enable / disable, remove) and a read-only view of OSPF neighbors and BGP sessions (RouterOS 7).</summary>
 public static class Routing
@@ -65,11 +69,11 @@ public static class Routing
         s = s.Trim();
         if (RosValidate.IsIPv4(s)) s += "/32";
         if (Network(s) is not var (net, len))
-            throw new ArgumentException($"Nieprawidłowa {what}: „{s}” — podaj np. 10.50.0.0/16, 0.0.0.0/0 albo pojedynczy adres.");
+            throw new ArgumentException(L.T($"Nieprawidłowa {L.T(what)}: „{s}” — podaj np. 10.50.0.0/16, 0.0.0.0/0 albo pojedynczy adres."));
         if ((net & Mask(len)) != net)
         {
             var fixedNet = new IPAddress(BitConverter.GetBytes(IPAddress.HostToNetworkOrder((int)(net & Mask(len))))).ToString();
-            throw new ArgumentException($"Sieć „{s}” ma ustawione bity hosta — chodziło o {fixedNet}/{len}?");
+            throw new ArgumentException(L.T($"Sieć „{s}” ma ustawione bity hosta — chodziło o {fixedNet}/{len}?"));
         }
         return s;
     }
@@ -80,16 +84,16 @@ public static class Routing
     {
         dst = CheckNetwork(dst, "sieć docelowa");
         gateway = gateway.Trim();
-        if (gateway.Length == 0) throw new ArgumentException("Podaj bramę: adres następnego routera (np. 192.168.88.2) albo interfejs (np. wg1).");
+        if (gateway.Length == 0) throw new ArgumentException(L.T("Podaj bramę: adres następnego routera (np. 192.168.88.2) albo interfejs (np. wg1)."));
         if (!RosValidate.IsIPv4(gateway)) gateway = RosValidate.Interface(gateway);
         distance = distance.Trim();
-        if (distance.Length > 0 && (!int.TryParse(distance, out var d) || d is < 1 or > 255)) throw new ArgumentException("Dystans to liczba 1–255 (mniejszy wygrywa).");
+        if (distance.Length > 0 && (!int.TryParse(distance, out var d) || d is < 1 or > 255)) throw new ArgumentException(L.T("Dystans to liczba 1–255 (mniejszy wygrywa)."));
         table = table.Trim();
         if (table is "main") table = "";
-        if (table.Length > 0 && !TableName.IsMatch(table)) throw new ArgumentException($"Nieprawidłowa nazwa tablicy routingu: „{table}”.");
+        if (table.Length > 0 && !TableName.IsMatch(table)) throw new ArgumentException(L.T($"Nieprawidłowa nazwa tablicy routingu: „{table}”."));
         var t = table.Length > 0 ? table : "main";
         if (existing.FirstOrDefault(r => !r.Dynamic && r.Dst == dst && r.Gateway == gateway && r.Table == t) is not null)
-            throw new ArgumentException($"Trasa do {dst} przez {gateway} już istnieje.");
+            throw new ArgumentException(L.T($"Trasa do {dst} przez {gateway} już istnieje."));
         return new RosOp($"{Routes}/add", RosValidate.Args(("dst-address", dst), ("gateway", gateway), ("distance", distance), ("routing-table", table), ("comment", RosValidate.Comment(comment))));
     }
 
@@ -104,9 +108,9 @@ public static class Routing
     {
         if (!r.Active || r.Disabled) return null;
         if (r.IsDefault)
-            return "To aktywna trasa domyślna — router i sieci za nim stracą dostęp do internetu, a jeśli Rackline łączy się z routerem przez internet, także połączenie z Rackline.";
+            return L.T("To aktywna trasa domyślna — router i sieci za nim stracą dostęp do internetu, a jeśli Rackline łączy się z routerem przez internet, także połączenie z Rackline.");
         if (r.Kind != "połączona" && clientIp != null && Covers(r.Dst, clientIp))
-            return $"Przez tę trasę router odpowiada komputerowi z Rackline ({clientIp}) — po zmianie możesz stracić połączenie z routerem.";
+            return L.T($"Przez tę trasę router odpowiada komputerowi z Rackline ({clientIp}) — po zmianie możesz stracić połączenie z routerem.");
         return null;
     }
 }

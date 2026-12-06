@@ -1,3 +1,5 @@
+using Rackline.Infrastructure;
+
 namespace Rackline.Models;
 
 public enum PortMode { Access, Trunk }
@@ -21,11 +23,11 @@ public static class VlanList
         {
             var parts = raw.Split('-', StringSplitOptions.TrimEntries);
             if (parts.Length is < 1 or > 2 || !parts.All(p => int.TryParse(p, out _)))
-                throw new FormatException($"Niepoprawna lista VLAN: „{raw}”. Użyj postaci 10,20,30-35.");
+                throw new FormatException(L.T($"Niepoprawna lista VLAN: „{raw}”. Użyj postaci 10,20,30-35."));
             var from = int.Parse(parts[0]);
             var to = parts.Length == 2 ? int.Parse(parts[1]) : from;
             if (from < 1 || to > 4094 || from > to)
-                throw new FormatException($"VLAN musi mieć numer od 1 do 4094 („{raw}”).");
+                throw new FormatException(L.T($"VLAN musi mieć numer od 1 do 4094 („{raw}”)."));
             for (var v = from; v <= to; v++) set.Add(v);
         }
         return set.ToList();
@@ -53,18 +55,18 @@ public static class PortDiff
     {
         var lines = new List<string>();
         void Add(string what) => lines.Add($"{port}: {what}");
-        static string Vl(IEnumerable<int> v) => v.Any() ? VlanList.Format(v) : "brak";
-        static string N(int? v) => v?.ToString() ?? "brak";
-        static string Poe(bool? p) => p == true ? "auto" : "wyłączone";
+        static string Vl(IEnumerable<int> v) => v.Any() ? VlanList.Format(v) : L.T("brak");
+        static string N(int? v) => v?.ToString() ?? L.T("brak");
+        static string Poe(bool? p) => p == true ? "auto" : L.T("wyłączone");
 
-        if (before.Enabled != after.Enabled) Add($"stan {(before.Enabled ? "włączony" : "wyłączony")} → {(after.Enabled ? "włączony" : "wyłączony")}");
-        if (before.Description != after.Description) Add($"opis „{before.Description}” → „{after.Description}”");
-        if (before.Mode != after.Mode) Add($"tryb {before.Mode.ToString().ToLowerInvariant()} → {after.Mode.ToString().ToLowerInvariant()}");
-        if (before.Pvid != after.Pvid) Add($"VLAN bez tagu {N(before.Pvid)} → {N(after.Pvid)}");
-        if (!before.Tagged.Distinct().OrderBy(v => v).SequenceEqual(after.Tagged.Distinct().OrderBy(v => v))) Add($"VLAN-y z tagiem {Vl(before.Tagged)} → {Vl(after.Tagged)}");
+        if (before.Enabled != after.Enabled) Add(L.T($"stan {(before.Enabled ? L.T("włączony") : L.T("wyłączony"))} → {(after.Enabled ? L.T("włączony") : L.T("wyłączony"))}"));
+        if (before.Description != after.Description) Add(L.T($"opis „{before.Description}” → „{after.Description}”"));
+        if (before.Mode != after.Mode) Add(L.T($"tryb {before.Mode.ToString().ToLowerInvariant()} → {after.Mode.ToString().ToLowerInvariant()}"));
+        if (before.Pvid != after.Pvid) Add(L.T($"VLAN bez tagu {N(before.Pvid)} → {N(after.Pvid)}"));
+        if (!before.Tagged.Distinct().OrderBy(v => v).SequenceEqual(after.Tagged.Distinct().OrderBy(v => v))) Add(L.T($"VLAN-y z tagiem {Vl(before.Tagged)} → {Vl(after.Tagged)}"));
         if (before.NativeVlan != after.NativeVlan) Add($"native VLAN {N(before.NativeVlan)} → {N(after.NativeVlan)}");
         if (before.PoeOn != after.PoeOn && before.PoeOn != null && after.PoeOn != null) Add($"PoE {Poe(before.PoeOn)} → {Poe(after.PoeOn)}");
-        if (before.Speed != after.Speed && before.Speed != null && after.Speed != null) Add($"prędkość {before.Speed} → {after.Speed}");
+        if (before.Speed != after.Speed && before.Speed != null && after.Speed != null) Add(L.T($"prędkość {before.Speed} → {after.Speed}"));
         return lines;
     }
 }

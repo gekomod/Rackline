@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services.Firmware;
 
@@ -54,13 +55,13 @@ public sealed class FirmwareService : IFirmwareService
         cts.CancelAfter(ReadTimeout);
         try { return await rf.SendAsync(HttpMethod.Get, path, null, cts.Token); }
         catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
-        { throw new RestException($"Kontroler nie odpowiedział w {ReadTimeout.TotalSeconds:0} s (Redfish).", ex) { Unreachable = true }; }
+        { throw new RestException(L.T($"Kontroler nie odpowiedział w {ReadTimeout.TotalSeconds:0} s (Redfish)."), ex) { Unreachable = true }; }
     }
 
     private static async Task<JsonElement> Get(Redfish rf, string path, CancellationToken ct)
     {
         var r = await Read(rf, path, ct);
-        if (!r.Ok) throw new RestException($"Redfish: {Redfish.ErrorText(r)} dla {path}.");
+        if (!r.Ok) throw new RestException(L.T($"Redfish: {Redfish.ErrorText(r)} dla {path}."));
         return r.Json;
     }
 
@@ -174,7 +175,7 @@ public sealed class FirmwareService : IFirmwareService
     public async Task<string> StartAsync(FwController c, string file, bool applyNow, IProgress<long>? progress, CancellationToken ct)
     {
         if (c.Method == FwMethod.None || c.UploadUri == null)
-            throw new InvalidOperationException($"{c.ControllerName} nie przyjmuje pakietów przez Redfish — wgraj pakiet w panelu WWW kontrolera.");
+            throw new InvalidOperationException(L.T($"{c.ControllerName} nie przyjmuje pakietów przez Redfish — wgraj pakiet w panelu WWW kontrolera."));
         using var rf = _open();
         var name = Path.GetFileName(file);
         if (c.Method == FwMethod.Multipart)
@@ -184,30 +185,30 @@ public sealed class FirmwareService : IFirmwareService
             Part(form, new StringContent(json, Encoding.UTF8, "application/json"), "UpdateParameters");
             Part(form, FileContent(file, progress), "UpdateFile", name);
             var r = await rf.SendAsync(HttpMethod.Post, c.UploadUri, form, ct);
-            if (!r.Ok) throw new RestException($"Kontroler odrzucił pakiet: {Redfish.ErrorText(r)}");
-            return TaskOf(r) ?? throw new RestException("Kontroler przyjął pakiet, ale nie podał zadania do śledzenia — sprawdź kolejkę zadań w panelu.");
+            if (!r.Ok) throw new RestException(L.T($"Kontroler odrzucił pakiet: {Redfish.ErrorText(r)}"));
+            return TaskOf(r) ?? throw new RestException(L.T("Kontroler przyjął pakiet, ale nie podał zadania do śledzenia — sprawdź kolejkę zadań w panelu."));
         }
         // Dell: upload into the inventory ("Available-…"), then install it with SimpleUpdate.
         var inv = await Read(rf, c.UploadUri, ct);
-        if (!inv.Ok || inv.ETag is not { Length: > 0 } etag) throw new RestException($"iDRAC nie podał znacznika ETag do wgrania pakietu ({Redfish.ErrorText(inv)}).");
+        if (!inv.Ok || inv.ETag is not { Length: > 0 } etag) throw new RestException(L.T($"iDRAC nie podał znacznika ETag do wgrania pakietu ({Redfish.ErrorText(inv)})."));
         using (var form = Form())
         {
             Part(form, FileContent(file, progress), "file", name);
             var up = await rf.SendAsync(HttpMethod.Post, c.UploadUri, form, ct, ("If-Match", etag));
-            if (!up.Ok) throw new RestException($"iDRAC odrzucił pakiet: {Redfish.ErrorText(up)}");
+            if (!up.Ok) throw new RestException(L.T($"iDRAC odrzucił pakiet: {Redfish.ErrorText(up)}"));
             var available = up.Location is { Length: > 0 } loc ? Redfish.PathOf(loc)
                 : S(up.Json, "@odata.id") is { Length: > 0 } oid ? oid
                 : S(up.Json, "Id") is { Length: > 0 } id ? $"{c.UploadUri.TrimEnd('/')}/{id}"
-                : throw new RestException("iDRAC przyjął pakiet, ale nie podał jego adresu.");
+                : throw new RestException(L.T("iDRAC przyjął pakiet, ale nie podał jego adresu."));
             var body = new StringContent(JsonSerializer.Serialize(new { ImageURI = available }), Encoding.UTF8, "application/json");
             var r = await rf.SendAsync(HttpMethod.Post, c.SimpleUpdateUri, body, ct);
             if (!r.Ok)
             {
                 // Leave no orphaned package in the iDRAC inventory.
                 try { await rf.SendAsync(HttpMethod.Delete, available, null, ct); } catch (RestException) { }
-                throw new RestException($"iDRAC nie rozpoczął instalacji: {Redfish.ErrorText(r)}");
+                throw new RestException(L.T($"iDRAC nie rozpoczął instalacji: {Redfish.ErrorText(r)}"));
             }
-            return TaskOf(r) ?? throw new RestException("iDRAC rozpoczął instalację, ale nie podał zadania — sprawdź kolejkę zadań (Job Queue) w panelu.");
+            return TaskOf(r) ?? throw new RestException(L.T("iDRAC rozpoczął instalację, ale nie podał zadania — sprawdź kolejkę zadań (Job Queue) w panelu."));
         }
     }
 
@@ -227,8 +228,8 @@ public sealed class FirmwareService : IFirmwareService
     {
         using var rf = _open();
         var r = await Read(rf, path, ct);
-        if (r.Status == HttpStatusCode.NotFound) throw new FileNotFoundException("Zadanie zniknęło z kontrolera.", path);
-        if (!r.Ok) throw new RestException($"Redfish: {Redfish.ErrorText(r)} dla {path}.");
+        if (r.Status == HttpStatusCode.NotFound) throw new FileNotFoundException(L.T("Zadanie zniknęło z kontrolera."), path);
+        if (!r.Ok) throw new RestException(L.T($"Redfish: {Redfish.ErrorText(r)} dla {path}."));
         var t = r.Json;
         var status = Parse(t);
         // A TaskMonitor answers 202 while the task runs and the operation's own response (no task state) once it has finished.
@@ -274,10 +275,10 @@ public sealed class FirmwareService : IFirmwareService
             var sys = await rf.SystemAsync().WaitAsync(ReadTimeout, ct);
             // Never a hard reset behind the user's back: the confirmation promised a restart through the operating system.
             if (!sys.ResetTypes.Contains("GracefulRestart"))
-                throw new RestException("Kontroler nie oferuje łagodnego ponownego uruchomienia (GracefulRestart) — uruchom serwer ponownie z systemu operacyjnego.");
+                throw new RestException(L.T("Kontroler nie oferuje łagodnego ponownego uruchomienia (GracefulRestart) — uruchom serwer ponownie z systemu operacyjnego."));
             await rf.ResetAsync(sys, "GracefulRestart").WaitAsync(ReadTimeout, ct);
         }
-        catch (TimeoutException ex) { throw new RestException($"Kontroler nie odpowiedział w {ReadTimeout.TotalSeconds:0} s (Redfish).", ex) { Unreachable = true }; }
+        catch (TimeoutException ex) { throw new RestException(L.T($"Kontroler nie odpowiedział w {ReadTimeout.TotalSeconds:0} s (Redfish)."), ex) { Unreachable = true }; }
     }
 
     /// <summary>
@@ -305,15 +306,15 @@ public sealed class FirmwareService : IFirmwareService
             }
             catch (FileNotFoundException) when (seen)
             {
-                return new FwTaskStatus(FwTaskState.Unknown, last.Percent, "Kontroler uruchomił się ponownie i nie ma już zadania — sprawdź wersję na liście.");
+                return new FwTaskStatus(FwTaskState.Unknown, last.Percent, L.T("Kontroler uruchomił się ponownie i nie ma już zadania — sprawdź wersję na liście."));
             }
             // A restarting controller drops connections, answers 503 / 401 or an HTML page before Redfish is up again.
             catch (Exception ex) when (ex is RestException or JsonException)
             {
-                report(last with { Message = "Kontroler nie odpowiada — zwykle uruchamia się ponownie po aktualizacji. Czekam…" });
+                report(last with { Message = L.T("Kontroler nie odpowiada — zwykle uruchamia się ponownie po aktualizacji. Czekam…") });
             }
             if (waited >= maxWait || clock.Elapsed >= maxWait)
-                return new FwTaskStatus(FwTaskState.Unknown, last.Percent, $"Aktualizacja nadal trwa po {maxWait.TotalMinutes:0} min — sprawdź kolejkę zadań w panelu kontrolera.");
+                return new FwTaskStatus(FwTaskState.Unknown, last.Percent, L.T($"Aktualizacja nadal trwa po {maxWait.TotalMinutes:0} min — sprawdź kolejkę zadań w panelu kontrolera."));
             await delay(PollEvery, ct);
             waited += PollEvery;
         }

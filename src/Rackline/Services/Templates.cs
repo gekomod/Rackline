@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Rackline.Models;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services;
 
@@ -68,18 +69,18 @@ public static class TemplateEngine
 
     public static List<ScriptTemplate> Defaults() => new()
     {
-        new() { Name = "Syslog → Rackline", Description = "Wysyłaj logi (critical, error, warning, info) do tego komputera — trafią do Zdarzeń.", Script =
+        new() { Name = L.T("Syslog → Rackline"), Description = L.T("Wysyłaj logi (critical, error, warning, info) do tego komputera — trafią do Zdarzeń."), Script =
             ":if ([:len [/system logging action find name=rackline]] = 0) do={ /system logging action add name=rackline target=remote remote={{rackline_ip}} remote-port=514 } else={ /system logging action set [find name=rackline] remote={{rackline_ip}} remote-port=514 }\n" +
             ":if ([:len [/system logging find action=rackline]] = 0) do={ /system logging add topics=critical,error,warning,info action=rackline }" },
-        new() { Name = "Trapy SNMP → Rackline", Description = "Włącz SNMP i wysyłaj trapy (porty, start) do tego komputera.", Script =
+        new() { Name = L.T("Trapy SNMP → Rackline"), Description = L.T("Włącz SNMP i wysyłaj trapy (porty, start) do tego komputera."), Script =
             "/snmp set enabled=yes trap-target={{rackline_ip}} trap-generators=interfaces,start-trap trap-version=2" },
-        new() { Name = "Serwery DNS", Description = "Ustaw serwery DNS routera.", Script = "/ip dns set servers={{dns}}", Defaults = new() { ["dns"] = "1.1.1.1,8.8.8.8" } },
-        new() { Name = "Klient NTP i strefa czasowa", Description = "Synchronizacja czasu (RouterOS 7) i strefa Europe/Warsaw.", Script =
+        new() { Name = L.T("Serwery DNS"), Description = L.T("Ustaw serwery DNS routera."), Script = "/ip dns set servers={{dns}}", Defaults = new() { ["dns"] = "1.1.1.1,8.8.8.8" } },
+        new() { Name = L.T("Klient NTP i strefa czasowa"), Description = L.T("Synchronizacja czasu (RouterOS 7) i strefa Europe/Warsaw."), Script =
             "/system ntp client set enabled=yes servers={{ntp}}\n/system clock set time-zone-name=Europe/Warsaw", Defaults = new() { ["ntp"] = "0.pl.pool.ntp.org,1.pl.pool.ntp.org" } },
-        new() { Name = "Wyłącz telnet i FTP", Description = "Wyłącza niezaszyfrowane usługi telnet i ftp (REST, SSH i Winbox działają dalej).", Script = "/ip service disable telnet,ftp" },
-        new() { Name = "Dodaj adres do listy", Description = "Dodaje adres do listy adresów zapory (np. blokowane / zaufane).", Script =
+        new() { Name = L.T("Wyłącz telnet i FTP"), Description = L.T("Wyłącza niezaszyfrowane usługi telnet i ftp (REST, SSH i Winbox działają dalej)."), Script = "/ip service disable telnet,ftp" },
+        new() { Name = L.T("Dodaj adres do listy"), Description = L.T("Dodaje adres do listy adresów zapory (np. blokowane / zaufane)."), Script =
             "/ip firewall address-list add list={{lista}} address={{adres}} comment=\"Rackline {{client}}\"", Defaults = new() { ["lista"] = "zaufane" } },
-        new() { Name = "Odczyt: wersja i identyfikator", Description = "Tylko odczyt — sprawdza połączenie i wykonywanie skryptów.", Script =
+        new() { Name = L.T("Odczyt: wersja i identyfikator"), Description = L.T("Tylko odczyt — sprawdza połączenie i wykonywanie skryptów."), Script =
             ":put (\"{{host}}: \" . [/system identity get name] . \" · RouterOS \" . [/system resource get version] . \" · uptime \" . [/system resource get uptime])" },
     };
 }

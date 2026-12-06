@@ -225,10 +225,10 @@ public sealed class Alert : ObservableObject
     [JsonIgnore] public bool IsResolved => Severity == StatusKind.Ok;
     [JsonIgnore] public string SeverityLabel => Severity switch
     {
-        StatusKind.Down => "Krytyczny",
-        StatusKind.Warn => "Ostrzeżenie",
-        StatusKind.Info => "Info",
-        _ => "Rozwiązany"
+        StatusKind.Down => L.T("Krytyczny"),
+        StatusKind.Warn => L.T("Ostrzeżenie"),
+        StatusKind.Info => L.T("Info"),
+        _ => L.T("Rozwiązany")
     };
 }
 
@@ -366,6 +366,8 @@ public sealed class AppSettings
     public bool CloseToTray { get; set; } = true;
     /// <summary>Colour theme: "light", "dark" or "system" (follows Windows).</summary>
     public string Theme { get; set; } = "light";
+    /// <summary>Interface language: "pl", "en" or "" (follow Windows). Applied at the next start.</summary>
+    public string Language { get; set; } = "";
     public bool StartWithWindows { get; set; } = true;
     public bool TrayHintShown { get; set; }
     public bool TemplatesSeeded { get; set; }
@@ -512,7 +514,7 @@ public sealed class CredentialProfile
     public string? V3PrivEnc { get; set; }
 
     [JsonIgnore] public string Summary =>
-        $"{(Username.Length > 0 ? "SSH: " + Username + (PrivateKeyPath != null ? " (klucz)" : PasswordEnc != null ? " (hasło)" : "") : "bez SSH")} · SNMP {SnmpVersion}{(SnmpVersion == "v3" ? " " + V3User : "")}";
+        $"{(Username.Length > 0 ? "SSH: " + Username + (PrivateKeyPath != null ? L.T(" (klucz)") : PasswordEnc != null ? L.T(" (hasło)") : "") : L.T("bez SSH"))} · SNMP {SnmpVersion}{(SnmpVersion == "v3" ? " " + V3User : "")}";
 }
 
 /// <summary>Snapshot of a device collected over SNMP.</summary>

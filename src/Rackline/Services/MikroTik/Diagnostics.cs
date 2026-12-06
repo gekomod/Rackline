@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services.MikroTik;
 
@@ -34,14 +35,14 @@ public static class Diagnostics
             || V6.IsMatch(address) && IPAddress.TryParse(address, out var a) && a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6
             || Host.IsMatch(address) && !Regex.IsMatch(address, @"^[\d.]+$");
         if (!ok)
-            throw new ArgumentException($"Nieprawidłowy adres: „{address}” — podaj IP albo nazwę, np. 8.8.8.8 lub google.com.");
+            throw new ArgumentException(L.T($"Nieprawidłowy adres: „{address}” — podaj IP albo nazwę, np. 8.8.8.8 lub google.com."));
         return address;
     }
 
     public static RosTool Ping(string address, int count)
     {
         address = Target(address);
-        if (count is < 1 or > 20) throw new ArgumentException("Liczba pakietów: 1–20.");
+        if (count is < 1 or > 20) throw new ArgumentException(L.T("Liczba pakietów: 1–20."));
         return new RosTool("ping", new Dictionary<string, string> { ["address"] = address, ["count"] = count.ToString(CultureInfo.InvariantCulture) },
             $"/ping address={address} count={count}", TimeSpan.FromSeconds(count + 15));
     }
@@ -57,8 +58,8 @@ public static class Diagnostics
     public static RosTool Torch(string iface, int seconds)
     {
         iface = RosValidate.Interface(iface);
-        if (iface.Length == 0) throw new ArgumentException("Wybierz interfejs.");
-        if (seconds is < 1 or > 30) throw new ArgumentException("Czas pomiaru: 1–30 s.");
+        if (iface.Length == 0) throw new ArgumentException(L.T("Wybierz interfejs."));
+        if (seconds is < 1 or > 30) throw new ArgumentException(L.T("Czas pomiaru: 1–30 s."));
         return new RosTool("tool/torch", new Dictionary<string, string>
         {
             ["interface"] = iface, ["duration"] = $"{seconds}s", ["src-address"] = "0.0.0.0/0", ["dst-address"] = "0.0.0.0/0", ["ip-protocol"] = "any", ["port"] = "any",

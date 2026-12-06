@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Data;
@@ -38,6 +39,8 @@ public sealed class LocalStore
     public AppDatabase Db { get; private set; } = new();
     /// <summary>What happened at start-up (import, restore from backup…), shown once in the UI; null when nothing special.</summary>
     public string? StartupNotice { get; private set; }
+    /// <summary>The startup notice reports a damaged database (shown as an error toast).</summary>
+    public bool StartupNoticeIsError { get; private set; }
     public void ClearStartupNotice() => StartupNotice = null;
 
     private string ConnectionString => new SqliteConnectionStringBuilder { DataSource = FilePath, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false }.ToString();
@@ -110,10 +113,12 @@ public sealed class LocalStore
                     File.Copy(backup, FilePath);
                     Db = ReadSqlite(FilePath);
                     Migrate();
-                    StartupNotice = $"Baza danych była uszkodzona — przywrócono kopię z {File.GetLastWriteTime(backup):dd.MM.yyyy HH:mm}. Uszkodzony plik zachowano: {Path.GetFileName(corrupt)}";
+                    StartupNoticeIsError = true;
+                    StartupNotice = L.T($"Baza danych była uszkodzona — przywrócono kopię z {File.GetLastWriteTime(backup):dd.MM.yyyy HH:mm}. Uszkodzony plik zachowano: {Path.GetFileName(corrupt)}");
                     return;
                 }
-                StartupNotice = $"Baza danych była uszkodzona i nie ma kopii zapasowej — utworzono nową. Uszkodzony plik zachowano: {Path.GetFileName(corrupt)}";
+                StartupNoticeIsError = true;
+                StartupNotice = L.T($"Baza danych była uszkodzona i nie ma kopii zapasowej — utworzono nową. Uszkodzony plik zachowano: {Path.GetFileName(corrupt)}");
             }
         }
         else if (File.Exists(LegacyJsonPath))
@@ -124,10 +129,10 @@ public sealed class LocalStore
             Save();
             var verify = ReadSqlite(FilePath);
             if (verify.Devices.Count != Db.Devices.Count || verify.Users.Count != Db.Users.Count)
-                throw new InvalidDataException("Weryfikacja importu do SQLite nie powiodła się — plik JSON pozostaje bez zmian.");
+                throw new InvalidDataException(L.T("Weryfikacja importu do SQLite nie powiodła się — plik JSON pozostaje bez zmian."));
             var kept = LegacyJsonPath + ".przed-sqlite.bak";
             if (!File.Exists(kept)) File.Move(LegacyJsonPath, kept);
-            StartupNotice = $"Dane przeniesiono do bazy SQLite ({Db.Devices.Count} urządzeń, {Db.Users.Count} użytkowników). Poprzedni plik zachowano jako {Path.GetFileName(kept)}.";
+            StartupNotice = L.T($"Dane przeniesiono do bazy SQLite ({Db.Devices.Count} urządzeń, {Db.Users.Count} użytkowników). Poprzedni plik zachowano jako {Path.GetFileName(kept)}.");
             BackupIfDue();
             return;
         }

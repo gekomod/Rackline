@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Rackline.Models;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services;
 
@@ -68,13 +69,13 @@ public static class Vendors
         "echo '### packages'; (dpkg-query -W -f='${Package} ${Version}\\n' 2>/dev/null || rpm -qa --qf '%{NAME} %{VERSION}\\n' 2>/dev/null) | sort";
 
     /// <summary>What a backup of this device contains (shown in the backups page).</summary>
-    public static string BackupDescription(Device d) => d.BackupCommand is { Length: > 0 } ? "wynik polecenia ustawionego w edycji urządzenia" : Detect(d) switch
+    public static string BackupDescription(Device d) => d.BackupCommand is { Length: > 0 } ? L.T("wynik polecenia ustawionego w edycji urządzenia") : Detect(d) switch
     {
-        "MikroTik" => "pełna konfiguracja RouterOS w formie poleceń (/export terse) — bez haseł użytkowników",
-        "Juniper" => "pełna konfiguracja JunOS (show configuration | display set)",
-        "Aruba" or "Cisco" => "konfiguracja bieżąca (show running-config)",
-        "Linux" => "pliki konfiguracyjne z /etc (hostname, hosts, fstab, sieć, sshd, cron, sysctl), crontab, włączone usługi i lista pakietów",
-        _ => "konfiguracja bieżąca urządzenia",
+        "MikroTik" => L.T("pełna konfiguracja RouterOS w formie poleceń (/export terse) — bez haseł użytkowników"),
+        "Juniper" => L.T("pełna konfiguracja JunOS (show configuration | display set)"),
+        "Aruba" or "Cisco" => L.T("konfiguracja bieżąca (show running-config)"),
+        "Linux" => L.T("pliki konfiguracyjne z /etc (hostname, hosts, fstab, sieć, sshd, cron, sysctl), crontab, włączone usługi i lista pakietów"),
+        _ => L.T("konfiguracja bieżąca urządzenia"),
     };
 
     /// <summary>Snippet group shown in the console for this device.</summary>

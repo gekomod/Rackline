@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services;
 
@@ -36,12 +37,12 @@ public sealed partial class Redfish
         HttpResponseMessage resp;
         try { resp = await _http.SendAsync(req, ct); }
         catch (HttpRequestException ex) when (ex.InnerException is System.Security.Authentication.AuthenticationException)
-        { throw new RestException("Certyfikat kontrolera (iDRAC/iLO) zmienił się — sprawdź urządzenie i zresetuj zapamiętany certyfikat w edycji.", ex) { Unreachable = true }; }
-        catch (HttpRequestException ex) { throw new RestException("Kontroler nie odpowiada przez HTTPS (Redfish): " + ex.Message, ex) { Unreachable = true }; }
-        catch (TaskCanceledException ex) when (!ct.IsCancellationRequested) { throw new RestException("Kontroler nie odpowiedział w wyznaczonym czasie (Redfish).", ex) { Unreachable = true }; }
+        { throw new RestException(L.T("Certyfikat kontrolera (iDRAC/iLO) zmienił się — sprawdź urządzenie i zresetuj zapamiętany certyfikat w edycji."), ex) { Unreachable = true }; }
+        catch (HttpRequestException ex) { throw new RestException(L.T($"Kontroler nie odpowiada przez HTTPS (Redfish): {ex.Message}"), ex) { Unreachable = true }; }
+        catch (TaskCanceledException ex) when (!ct.IsCancellationRequested) { throw new RestException(L.T("Kontroler nie odpowiedział w wyznaczonym czasie (Redfish)."), ex) { Unreachable = true }; }
         using (resp)
         {
-            if (resp.StatusCode == HttpStatusCode.Unauthorized) throw new RestException("Redfish: nieprawidłowy login lub hasło kontrolera (iDRAC/iLO).") { AuthFailed = true };
+            if (resp.StatusCode == HttpStatusCode.Unauthorized) throw new RestException(L.T("Redfish: nieprawidłowy login lub hasło kontrolera (iDRAC/iLO).")) { AuthFailed = true };
             var location = resp.Headers.Location?.OriginalString;
             var etag = resp.Headers.ETag?.ToString() ?? (resp.Headers.TryGetValues("ETag", out var e) ? e.FirstOrDefault() : null);
             return new Response(resp.StatusCode, location, etag, await resp.Content.ReadAsStringAsync(ct));

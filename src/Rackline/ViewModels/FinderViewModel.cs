@@ -6,11 +6,15 @@ using Rackline.Services;
 
 namespace Rackline.ViewModels;
 
-public sealed record FinderPlace(string Where, string Port, string How, string Seen, bool Uplink, bool Current, Device? Device);
+public sealed record FinderPlace(string Where, string Port, string How, string Seen, bool Uplink, bool Current, Device? Device)
+{
+    /// <summary>How, translated for display (How itself stays Polish: it is matched when sorting).</summary>
+    public string HowText { get; init; } = How;
+}
 public sealed record FinderResult(string Mac, string Vendor, string Ips, string Names, Device? Inventory, IReadOnlyList<FinderPlace> Places, string Summary)
 {
     public bool InInventory => Inventory != null;
-    public string InventoryText => Inventory != null ? $"w inwentarzu: {Inventory.Host}" : "spoza inwentarza";
+    public string InventoryText => Inventory != null ? L.T($"w inwentarzu: {Inventory.Host}") : L.T("spoza inwentarza");
 }
 
 /// <summary>"Where is this device?": MAC / IP / name → switch port, router ARP, Wi-Fi client, since when.</summary>
@@ -29,11 +33,11 @@ public sealed class FinderViewModel : PageViewModel
         if (_query.Length > 0) Run();
     }
 
-    public override string Title => "Wyszukaj MAC / IP";
+    public override string Title => L.T("Wyszukaj MAC / IP");
     public override string NavKey => "finder";
     public string Query { get => _query; set => Set(ref _query, value); }
     public IReadOnlyList<FinderResult> Results { get; private set; } = Array.Empty<FinderResult>();
-    public string Status { get; private set; } = "Wpisz adres MAC (dowolny format, także fragment), adres IP albo nazwę urządzenia.";
+    public string Status { get; private set; } = L.T("Wpisz adres MAC (dowolny format, także fragment), adres IP albo nazwę urządzenia.");
     public RelayCommand SearchCommand { get; }
     public RelayCommand OpenDeviceCommand { get; }
 
@@ -52,7 +56,7 @@ public sealed class FinderViewModel : PageViewModel
     private void Run()
     {
         var q = Query.Trim();
-        if (q.Length < 2) { Results = Array.Empty<FinderResult>(); Status = "Wpisz co najmniej 2 znaki."; Raise(); return; }
+        if (q.Length < 2) { Results = Array.Empty<FinderResult>(); Status = L.T("Wpisz co najmniej 2 znaki."); Raise(); return; }
         var mac = NormalizeMac(q);
         var ip = IPAddress.TryParse(q, out var parsed) && parsed.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? q : null;
         var name = mac == null && ip == null ? q : null;
@@ -93,22 +97,23 @@ public sealed class FinderViewModel : PageViewModel
                     var uplink = s.PortMacs > 5 && s.Source == "tablica MAC";
                     var current = (newest - s.Last).TotalMinutes < 15;
                     return new FinderPlace(s.SeenBy, s.Port.Length > 0 ? s.Port : "—", s.Source + (uplink ? $" · łącze w górę ({s.PortMacs} adresów)" : ""),
-                        $"od {first:dd.MM.yyyy HH:mm} · ostatnio {Ago(s.Last)}", uplink, current, devicesByHost.GetValueOrDefault(s.SeenBy));
+                        L.T($"od {first:dd.MM.yyyy HH:mm} · ostatnio {Ago(s.Last)}"), uplink, current, devicesByHost.GetValueOrDefault(s.SeenBy))
+                    { HowText = L.T(s.Source) + (uplink ? L.T($" · łącze w górę ({s.PortMacs} adresów)") : "") };
                 })
                 // Most precise first: access port on a switch, then router clients, then ARP.
                 .OrderByDescending(p => p.Current).ThenBy(p => p.How.StartsWith("tablica MAC") && !p.Uplink ? 0 : p.How.StartsWith("klient") ? 1 : p.Uplink ? 3 : 2)
                 .ToList();
             var access = places.FirstOrDefault(p => p.How.StartsWith("tablica MAC") && !p.Uplink && p.Current);
-            var summary = access != null ? $"Podłączone do {access.Where}, port {access.Port}"
-                : places.FirstOrDefault(p => p.How.StartsWith("klient") && p.Current) is { } wifi ? $"Klient routera {wifi.Where} ({wifi.Port})"
-                : places.FirstOrDefault() is { } any ? $"Widziane przez {any.Where}" : "";
-            return new FinderResult(m.ToUpperInvariant(), Discovery.VendorFromMac(m) ?? "producent nieznany", ips.Count > 0 ? string.Join(", ", ips) : "—",
+            var summary = access != null ? L.T($"Podłączone do {L.T(access.Where)}, port {access.Port}")
+                : places.FirstOrDefault(p => p.How.StartsWith("klient") && p.Current) is { } wifi ? L.T($"Klient routera {L.T(wifi.Where)} ({wifi.Port})")
+                : places.FirstOrDefault() is { } any ? L.T($"Widziane przez {L.T(any.Where)}") : "";
+            return new FinderResult(m.ToUpperInvariant(), Discovery.VendorFromMac(m) ?? L.T("producent nieznany"), ips.Count > 0 ? string.Join(", ", ips) : "—",
                 string.Join(", ", g.Select(s => s.Name).Where(n => n is { Length: > 0 }).Distinct()), inv, places, summary);
         }).Where(r => r.Inventory == null || Shell.InScope(r.Inventory.Client) || Shell.AllowedClients == null)
           .OrderByDescending(r => r.Places.Any(p => p.Current)).ToList();
 
         Status = Results.Count == 0
-            ? "Nic nie znaleziono. Dane zbierają się przy odczytach routerów i switchy (ARP, tablice MAC, klienci) — urządzenie musi być widziane przez coś w inwentarzu."
+            ? L.T("Nic nie znaleziono. Dane zbierają się przy odczytach routerów i switchy (ARP, tablice MAC, klienci) — urządzenie musi być widziane przez coś w inwentarzu.")
             : $"{Results.Count} {Fmt.Pl(Results.Count, "wynik", "wyniki", "wyników")}";
         Raise();
     }
@@ -116,7 +121,7 @@ public sealed class FinderViewModel : PageViewModel
     private static string Ago(DateTime t)
     {
         var d = DateTime.Now - t;
-        return d.TotalMinutes < 2 ? "teraz" : d.TotalHours < 1 ? $"{(int)d.TotalMinutes} min temu" : d.TotalDays < 1 ? $"{(int)d.TotalHours} h temu" : t.ToString("dd.MM HH:mm");
+        return d.TotalMinutes < 2 ? L.T("teraz") : d.TotalHours < 1 ? L.T($"{(int)d.TotalMinutes} min temu") : d.TotalDays < 1 ? L.T($"{(int)d.TotalHours} h temu") : t.ToString("dd.MM HH:mm");
     }
 
     private void Raise() { OnPropertyChanged(nameof(Results)); OnPropertyChanged(nameof(Status)); }

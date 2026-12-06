@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Win32;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services;
 
@@ -91,12 +92,12 @@ public static class Updater
             }
         }
         var info = new FileInfo(tmp);
-        if (u.Size > 0 && info.Length != u.Size) { File.Delete(tmp); throw new InvalidDataException($"Pobrany plik ma {info.Length} B zamiast {u.Size} B — spróbuj ponownie."); }
+        if (u.Size > 0 && info.Length != u.Size) { File.Delete(tmp); throw new InvalidDataException(L.T($"Pobrany plik ma {info.Length} B zamiast {u.Size} B — spróbuj ponownie.")); }
         if (u.Sha256 != null)
         {
             string hash;
             await using (var f = File.OpenRead(tmp)) hash = Convert.ToHexString(await SHA256.HashDataAsync(f, ct));
-            if (!hash.Equals(u.Sha256, StringComparison.OrdinalIgnoreCase)) { File.Delete(tmp); throw new InvalidDataException("Suma kontrolna SHA-256 pobranego instalatora się nie zgadza — instalacja przerwana."); }
+            if (!hash.Equals(u.Sha256, StringComparison.OrdinalIgnoreCase)) { File.Delete(tmp); throw new InvalidDataException(L.T("Suma kontrolna SHA-256 pobranego instalatora się nie zgadza — instalacja przerwana.")); }
         }
         File.Move(tmp, path, true);
         return path;

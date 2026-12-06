@@ -60,6 +60,7 @@
     <i:AvatarBrushConverter x:Key="AvatarBrush"/>
     <i:BoolToVisibilityConverter x:Key="BoolVis"/>
     <i:NullToVisibilityConverter x:Key="NullVis"/>
+    <i:TrConverter x:Key="Tr"/>
     <i:PortBrushConverter x:Key="PortBrush"/>
     <i:DiffBrushConverter x:Key="DiffBrush"/>
     <i:PermBrushConverter x:Key="PermBrush"/>

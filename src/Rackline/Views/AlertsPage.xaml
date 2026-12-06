@@ -61,7 +61,7 @@
                                             <TextBlock Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"><Run Text="{Binding Host, Mode=OneWay}"/> · <Run Text="{Binding Client, Mode=OneWay}"/></TextBlock>
                                         </StackPanel>
                                         <c:StatusPill Grid.Column="3" Kind="{Binding Severity}" Text="{Binding SeverityLabel}" ShowDot="False"/>
-                                        <TextBlock Grid.Column="4" Text="{Binding State}" FontSize="12" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="4" Text="{Binding State, Converter={StaticResource Tr}}" FontSize="12" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
                                         <TextBlock Grid.Column="5" Text="{Binding Time}" Style="{StaticResource Hint}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                     </Grid>
                                     <DataTemplate.Triggers>

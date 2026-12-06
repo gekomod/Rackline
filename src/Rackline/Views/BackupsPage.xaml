@@ -66,9 +66,9 @@
                                         <TextBlock Text="{Binding Host}" FontWeight="SemiBold"/>
                                         <TextBlock Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"><Run Text="{Binding Client, Mode=OneWay}"/> · <Run Text="{Binding Model, Mode=OneWay}"/></TextBlock>
                                     </StackPanel>
-                                    <TextBlock Grid.Column="1" Text="{Binding When}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding When, Converter={StaticResource Tr}}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
                                     <TextBlock Grid.Column="2" Text="{Binding Versions}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
-                                    <c:StatusPill Grid.Column="3" Kind="{Binding Status}" Text="{Binding Result}"/>
+                                    <c:StatusPill Grid.Column="3" Kind="{Binding Status}" Text="{Binding Result, Converter={StaticResource Tr}}"/>
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>

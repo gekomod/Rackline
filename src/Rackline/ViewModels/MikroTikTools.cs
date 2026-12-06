@@ -66,7 +66,7 @@ public sealed class MikroTikToolsViewModel : ObservableObject
     public bool HasRoutes => Routes.Count > 0;
     public bool HasOspf => Ospf.Count > 0;
     public bool HasBgp => Bgp.Count > 0;
-    public string RoutesTitle { get; private set; } = "Trasy";
+    public string RoutesTitle { get; private set; } = L.T("Trasy");
     public string? RoutesNote { get; private set; }
     public string ProtocolsText { get; private set; } = "";
     public RelayCommand AddRouteCommand { get; }
@@ -74,7 +74,7 @@ public sealed class MikroTikToolsViewModel : ObservableObject
     // ── Queues ──
     public ObservableCollection<QueueRow> QueueRows { get; } = new();
     public bool HasQueues => QueueRows.Count > 0;
-    public string QueuesTitle { get; private set; } = "Kolejki";
+    public string QueuesTitle { get; private set; } = L.T("Kolejki");
     public string? TreeText { get; private set; }
     public RelayCommand AddQueueCommand { get; }
 
@@ -112,14 +112,14 @@ public sealed class MikroTikToolsViewModel : ObservableObject
     private async Task<bool> Run(string what, Func<IRouterOs, Task> work)
     {
         var r = _router();
-        if (r == null) { Error = "Brak loginu i hasła — uzupełnij w edycji urządzenia."; return false; }
+        if (r == null) { Error = L.T("Brak loginu i hasła — uzupełnij w edycji urządzenia."); return false; }
         Busy = true; Error = null; Message = what;
         try { await work(r); Message = null; return true; }
         catch (Exception ex)
         {
             Message = null;
             Error = ex is RestException or InvalidOperationException or ArgumentException ? ex.Message
-                : ex is OperationCanceledException ? $"{what.TrimEnd('…')}: router nie odpowiedział w wyznaczonym czasie."
+                : ex is OperationCanceledException ? L.T($"{what.TrimEnd('…')}: router nie odpowiedział w wyznaczonym czasie.")
                 : $"{what.TrimEnd('…')}: {(ex is Renci.SshNet.Common.SshException ? SshConnector.Describe(ex) : ex.Message)}";
             return false;
         }
@@ -135,7 +135,7 @@ public sealed class MikroTikToolsViewModel : ObservableObject
 
     private async Task LoadAsync(string tab)
     {
-        await Run("Odczyt z routera…", async r =>
+        await Run(L.T("Odczyt z routera…"), async r =>
         {
             if (tab == RoutingTab) await LoadRouting(r);
             else if (tab == QueuesTab) await LoadQueues(r);
@@ -162,7 +162,7 @@ public sealed class MikroTikToolsViewModel : ObservableObject
         {
             // Never pull a full internet table into the app: static routes only (REST filter), nothing over SSH.
             _routes = _device.Access == "rest" ? (await r.ListAsync($"{Routing.Routes}?dynamic=false", default)).Select(Routing.Parse).ToList() : new();
-            RoutesNote = $"Router ma pełną tablicę BGP ({prefixes:N0} prefiksów) — pokazuję tylko trasy statyczne{(_device.Access == "rest" ? "" : " (dostępne przy dostępie przez REST)")}.";
+            RoutesNote = L.T($"Router ma pełną tablicę BGP ({prefixes:N0} prefiksów) — pokazuję tylko trasy statyczne{(_device.Access == "rest" ? "" : L.T(" (dostępne przy dostępie przez REST)"))}.");
         }
         else _routes = (await r.ListAsync(Routing.Routes, default)).Select(Routing.Parse).ToList();
         if (!_clientIpKnown)
@@ -175,18 +175,18 @@ public sealed class MikroTikToolsViewModel : ObservableObject
         foreach (var route in ordered.Take(MaxRows))
             Routes.Add(new RouteRow(route, route.Dynamic ? null : new RelayCommand(() => ToggleRoute(route), () => !Busy),
                 route.Dynamic ? null : new RelayCommand(() => RemoveRoute(route), () => !Busy)));
-        if (ordered.Count > MaxRows) RoutesNote = (RoutesNote != null ? RoutesNote + " " : "") + $"Pokazano {MaxRows} z {ordered.Count} tras.";
-        RoutesTitle = $"Trasy · {_routes.Count} ({_routes.Count(x => x.Active)} {Fmt.Pl(_routes.Count(x => x.Active), "aktywna", "aktywne", "aktywnych")})";
+        if (ordered.Count > MaxRows) RoutesNote = (RoutesNote != null ? RoutesNote + " " : "") + L.T($"Pokazano {MaxRows} z {ordered.Count} tras.");
+        RoutesTitle = L.T($"Trasy · {_routes.Count} ({_routes.Count(x => x.Active)} {Fmt.Pl(_routes.Count(x => x.Active), "aktywna", "aktywne", "aktywnych")})");
         Ospf.Clear();
         foreach (var n in ospf ?? new()) Ospf.Add(n);
         Bgp.Clear();
         foreach (var s in bgp ?? new()) Bgp.Add(s);
-        ProtocolsText = ospf == null && bgp == null ? "Podgląd OSPF i BGP wymaga RouterOS 7."
-            : Ospf.Count == 0 && Bgp.Count == 0 ? "OSPF i BGP nie mają sąsiadów ani sesji."
+        ProtocolsText = ospf == null && bgp == null ? L.T("Podgląd OSPF i BGP wymaga RouterOS 7.")
+            : Ospf.Count == 0 && Bgp.Count == 0 ? L.T("OSPF i BGP nie mają sąsiadów ani sesji.")
             : string.Join("   ·   ", new[]
             {
-                Ospf.Count > 0 ? $"OSPF: {Ospf.Count(n => n.Up)} z {Ospf.Count} sąsiadów w pełnej wymianie" : "",
-                Bgp.Count > 0 ? $"BGP: {Bgp.Count(b => b.Established)} z {Bgp.Count} sesji nawiązanych" : "",
+                Ospf.Count > 0 ? L.T($"OSPF: {Ospf.Count(n => n.Up)} z {Ospf.Count} sąsiadów w pełnej wymianie") : "",
+                Bgp.Count > 0 ? L.T($"BGP: {Bgp.Count(b => b.Established)} z {Bgp.Count} sesji nawiązanych") : "",
             }.Where(x => x.Length > 0));
         foreach (var p in new[] { nameof(HasRoutes), nameof(HasOspf), nameof(HasBgp), nameof(RoutesTitle), nameof(RoutesNote), nameof(ProtocolsText) }) OnPropertyChanged(p);
     }
@@ -199,8 +199,10 @@ public sealed class MikroTikToolsViewModel : ObservableObject
         foreach (var q in _queues)
             QueueRows.Add(new QueueRow(q, q.Dynamic ? null : new RelayCommand(() => EditQueue(q), () => !Busy),
                 q.Dynamic ? null : new RelayCommand(() => ToggleQueue(q), () => !Busy), q.Dynamic ? null : new RelayCommand(() => RemoveQueue(q), () => !Busy)));
-        QueuesTitle = $"Kolejki proste · {_queues.Count}";
-        TreeText = tree > 0 ? $"Na routerze {Fmt.Pl(tree, "jest", "są", "jest")} też {tree} {Fmt.Pl(tree, "kolejka drzewa", "kolejki drzewa", "kolejek drzewa")} (queue tree) — Rackline ich nie zmienia." : null;
+        QueuesTitle = L.T($"Kolejki proste · {_queues.Count}");
+        // English has "is" / "are" only, but the Polish many-form "jest" equals the one-form: pick the plural verb outside Fmt.Pl.
+        var verb = tree == 1 || L.IsPolish ? Fmt.Pl(tree, "jest", "są", "jest") : L.T("są");
+        TreeText = tree > 0 ? L.T($"Na routerze {verb} też {tree} {Fmt.Pl(tree, "kolejka drzewa", "kolejki drzewa", "kolejek drzewa")} (queue tree) — Rackline ich nie zmienia.") : null;
         foreach (var p in new[] { nameof(HasQueues), nameof(QueuesTitle), nameof(TreeText) }) OnPropertyChanged(p);
     }
 
@@ -223,7 +225,7 @@ public sealed class MikroTikToolsViewModel : ObservableObject
     {
         if (await Run(what, r => r.RunAsync(ops, default)))
         {
-            ServiceHub.Current.Event(_device, "action", StatusKind.Info, eventText, $"użytkownik Rackline: {_shell.User.Name}");
+            ServiceHub.Current.Event(_device, "action", StatusKind.Info, eventText, L.T($"użytkownik Rackline: {_shell.User.Name}"));
             _shell.ShowToast($"{_device.Host}: {eventText.ToLowerInvariant()[..1] + eventText[1..]}");
             await LoadAsync(tab);
         }
@@ -231,21 +233,21 @@ public sealed class MikroTikToolsViewModel : ObservableObject
     }
 
     // ── Routing actions ──
-    private static string Describe(RouteEntry r) => $"{r.Dst} przez {(r.Gateway.Length > 0 ? r.Gateway : "—")}{(r.Table != "main" ? " (tablica " + r.Table + ")" : "")}{(r.Comment.Length > 0 ? " „" + r.Comment + "”" : "")}";
+    private static string Describe(RouteEntry r) => L.T($"{r.Dst} przez {(r.Gateway.Length > 0 ? r.Gateway : "—")}{(r.Table != "main" ? L.T($" (tablica {r.Table})") : "")}{(r.Comment.Length > 0 ? L.T($" „{r.Comment}”") : "")}");
 
     private void ToggleRoute(RouteEntry r)
     {
         var disable = !r.Disabled;
         var warning = disable ? Routing.Warning(r, _clientIp) : null;
-        _shell.Confirm($"{(disable ? "Wyłączyć" : "Włączyć")} trasę?", Describe(r) + (warning != null ? "\n\n" + warning : ""), disable ? "Wyłącz" : "Włącz", warning != null,
-            () => _ = Apply("Zapisywanie…", new[] { Routing.SetDisabled(r.Id, disable) }, $"{(disable ? "Wyłączono" : "Włączono")} trasę {Describe(r)}", RoutingTab));
+        _shell.Confirm(disable ? L.T("Wyłączyć trasę?") : L.T("Włączyć trasę?"), Describe(r) + (warning != null ? "\n\n" + warning : ""), disable ? L.T("Wyłącz") : L.T("Włącz"), warning != null,
+            () => _ = Apply(L.T("Zapisywanie…"), new[] { Routing.SetDisabled(r.Id, disable) }, disable ? L.T($"Wyłączono trasę {Describe(r)}") : L.T($"Włączono trasę {Describe(r)}"), RoutingTab));
     }
 
     private void RemoveRoute(RouteEntry r)
     {
         var warning = Routing.Warning(r, _clientIp);
-        _shell.Confirm("Usunąć trasę?", Describe(r) + "\n\nUsuniętej trasy nie da się przywrócić z Rackline (zostaje w kopii konfiguracji)." + (warning != null ? "\n\n" + warning : ""), "Usuń", true,
-            () => _ = Apply("Usuwanie…", new[] { Routing.Remove(r.Id) }, $"Usunięto trasę {Describe(r)}", RoutingTab));
+        _shell.Confirm(L.T("Usunąć trasę?"), Describe(r) + "\n\n" + L.T("Usuniętej trasy nie da się przywrócić z Rackline (zostaje w kopii konfiguracji).") + (warning != null ? "\n\n" + warning : ""), L.T("Usuń"), true,
+            () => _ = Apply(L.T("Usuwanie…"), new[] { Routing.Remove(r.Id) }, L.T($"Usunięto trasę {Describe(r)}"), RoutingTab));
     }
 
     private void AddRoute()
@@ -254,53 +256,53 @@ public sealed class MikroTikToolsViewModel : ObservableObject
         if (tables.Count == 0) tables.Add("main");
         var fields = new[]
         {
-            new FormField { Key = "dst", Label = "Sieć docelowa", Placeholder = "np. 10.50.0.0/16 albo 0.0.0.0/0" },
-            new FormField { Key = "gw", Label = "Brama", Placeholder = "adres następnego routera albo interfejs, np. 192.168.88.2" },
-            new FormField { Key = "distance", Label = "Dystans", Placeholder = "1 (domyślnie)" },
-            new FormField { Key = "table", Label = "Tablica routingu", Options = tables, Value = "main" },
-            new FormField { Key = "comment", Label = "Komentarz", Placeholder = "np. oddział Kraków" },
+            new FormField { Key = "dst", Label = L.T("Sieć docelowa"), Placeholder = L.T("np. 10.50.0.0/16 albo 0.0.0.0/0") },
+            new FormField { Key = "gw", Label = L.T("Brama"), Placeholder = L.T("adres następnego routera albo interfejs, np. 192.168.88.2") },
+            new FormField { Key = "distance", Label = L.T("Dystans"), Placeholder = L.T("1 (domyślnie)") },
+            new FormField { Key = "table", Label = L.T("Tablica routingu"), Options = tables, Value = "main" },
+            new FormField { Key = "comment", Label = L.T("Komentarz"), Placeholder = L.T("np. oddział Kraków") },
         };
-        _shell.ShowDialog(new FormDialogViewModel(_shell, "Nowa trasa statyczna", $"{_device.Host} · /ip route — ruch do sieci docelowej pójdzie przez podaną bramę.", "Dodaj", fields, v =>
+        _shell.ShowDialog(new FormDialogViewModel(_shell, L.T("Nowa trasa statyczna"), L.T($"{_device.Host} · /ip route — ruch do sieci docelowej pójdzie przez podaną bramę."), L.T("Dodaj"), fields, v =>
         {
             RosOp op;
             try { op = Routing.AddStatic(v["dst"], v["gw"], v["distance"], v["table"], v["comment"], _routes); }
             catch (ArgumentException ex) { return ex.Message; }
-            var text = $"Dodano trasę {op.Args["dst-address"]} przez {op.Args["gateway"]}";
+            var text = L.T($"Dodano trasę {op.Args["dst-address"]} przez {op.Args["gateway"]}");
             if (op.Args["dst-address"] == "0.0.0.0/0" && _routes.Any(x => x.IsDefault && x.Active && x.Table == (op.Args.TryGetValue("routing-table", out var t) ? t : "main")))
             {
-                _shell.Confirm("Dodać drugą trasę domyślną?", "Router ma już aktywną trasę domyślną. Nowa z mniejszym dystansem przejmie cały ruch do internetu — jeśli brama jest zła, router straci internet, a Rackline może stracić połączenie.",
-                    "Dodaj mimo to", true, () => _ = Apply("Zapisywanie…", new[] { op }, text, RoutingTab));
+                _shell.Confirm(L.T("Dodać drugą trasę domyślną?"), L.T("Router ma już aktywną trasę domyślną. Nowa z mniejszym dystansem przejmie cały ruch do internetu — jeśli brama jest zła, router straci internet, a Rackline może stracić połączenie."),
+                    L.T("Dodaj mimo to"), true, () => _ = Apply(L.T("Zapisywanie…"), new[] { op }, text, RoutingTab));
                 return FormDialogViewModel.KeepDialog;
             }
-            _ = Apply("Zapisywanie…", new[] { op }, text, RoutingTab);
+            _ = Apply(L.T("Zapisywanie…"), new[] { op }, text, RoutingTab);
             return null;
         }));
     }
 
     // ── Queue actions ──
-    private static string Who(SimpleQueue q) => $"„{q.Name}” ({q.Target})";
+    private static string Who(SimpleQueue q) => L.T($"„{q.Name}” ({q.Target})");
 
-    private void ToggleQueue(SimpleQueue q) => _shell.Confirm($"{(q.Disabled ? "Włączyć" : "Wyłączyć")} kolejkę?",
-        $"{Who(q)}{(q.Disabled ? $"\n\nLimit {QueueRow.Limits(q)} znów zacznie działać." : "\n\nRuch celu przestanie być ograniczany.")}", q.Disabled ? "Włącz" : "Wyłącz", false,
-        () => _ = Apply("Zapisywanie…", new[] { Queues.SetDisabled(q.Id, !q.Disabled) }, $"{(q.Disabled ? "Włączono" : "Wyłączono")} kolejkę {Who(q)}", QueuesTab));
+    private void ToggleQueue(SimpleQueue q) => _shell.Confirm(q.Disabled ? L.T("Włączyć kolejkę?") : L.T("Wyłączyć kolejkę?"),
+        Who(q) + "\n\n" + (q.Disabled ? L.T($"Limit {QueueRow.Limits(q)} znów zacznie działać.") : L.T("Ruch celu przestanie być ograniczany.")), q.Disabled ? L.T("Włącz") : L.T("Wyłącz"), false,
+        () => _ = Apply(L.T("Zapisywanie…"), new[] { Queues.SetDisabled(q.Id, !q.Disabled) }, q.Disabled ? L.T($"Włączono kolejkę {Who(q)}") : L.T($"Wyłączono kolejkę {Who(q)}"), QueuesTab));
 
-    private void RemoveQueue(SimpleQueue q) => _shell.Confirm("Usunąć kolejkę?", $"{Who(q)} — ruch celu przestanie być ograniczany.", "Usuń", true,
-        () => _ = Apply("Usuwanie…", new[] { Queues.Remove(q.Id) }, $"Usunięto kolejkę {Who(q)}", QueuesTab));
+    private void RemoveQueue(SimpleQueue q) => _shell.Confirm(L.T("Usunąć kolejkę?"), L.T($"{Who(q)} — ruch celu przestanie być ograniczany."), L.T("Usuń"), true,
+        () => _ = Apply(L.T("Usuwanie…"), new[] { Queues.Remove(q.Id) }, L.T($"Usunięto kolejkę {Who(q)}"), QueuesTab));
 
     private void EditQueue(SimpleQueue q)
     {
         var fields = new[]
         {
-            new FormField { Key = "up", Label = "Limit wysyłania (upload)", Value = Queues.Short(q.MaxUp), Placeholder = "np. 10M, 0 = bez limitu" },
-            new FormField { Key = "down", Label = "Limit pobierania (download)", Value = Queues.Short(q.MaxDown), Placeholder = "np. 50M, 0 = bez limitu" },
+            new FormField { Key = "up", Label = L.T("Limit wysyłania (upload)"), Value = Queues.Short(q.MaxUp), Placeholder = L.T("np. 10M, 0 = bez limitu") },
+            new FormField { Key = "down", Label = L.T("Limit pobierania (download)"), Value = Queues.Short(q.MaxDown), Placeholder = L.T("np. 50M, 0 = bez limitu") },
         };
-        _shell.ShowDialog(new FormDialogViewModel(_shell, $"Limity kolejki {q.Name}", $"{_device.Host} · cel {q.Target}. Jednostki: k, M, G (bity na sekundę).", "Zapisz", fields, v =>
+        _shell.ShowDialog(new FormDialogViewModel(_shell, L.T($"Limity kolejki {q.Name}"), L.T($"{_device.Host} · cel {q.Target}. Jednostki: k, M, G (bity na sekundę)."), L.T("Zapisz"), fields, v =>
         {
             RosOp op;
             try { op = Queues.SetLimits(q.Id, v["up"], v["down"]); }
             catch (ArgumentException ex) { return ex.Message; }
             var limits = op.Args["max-limit"].Split('/');
-            _ = Apply("Zapisywanie…", new[] { op }, $"Zmieniono limity kolejki {Who(q)}: ↑ {Queues.FormatRate(Queues.ParseRate(limits[0]) ?? 0)} · ↓ {Queues.FormatRate(Queues.ParseRate(limits[1]) ?? 0)}", QueuesTab);
+            _ = Apply(L.T("Zapisywanie…"), new[] { op }, L.T($"Zmieniono limity kolejki {Who(q)}: ↑ {Queues.FormatRate(Queues.ParseRate(limits[0]) ?? 0)} · ↓ {Queues.FormatRate(Queues.ParseRate(limits[1]) ?? 0)}"), QueuesTab);
             return null;
         }));
     }
@@ -309,19 +311,19 @@ public sealed class MikroTikToolsViewModel : ObservableObject
     {
         var fields = new[]
         {
-            new FormField { Key = "name", Label = "Nazwa", Placeholder = "np. kamery albo gość" },
-            new FormField { Key = "target", Label = "Cel", Placeholder = "adres, sieć lub interfejs, np. 192.168.88.50 albo 192.168.88.0/24" },
-            new FormField { Key = "up", Label = "Limit wysyłania (upload)", Placeholder = "np. 5M, 0 = bez limitu" },
-            new FormField { Key = "down", Label = "Limit pobierania (download)", Placeholder = "np. 20M, 0 = bez limitu" },
-            new FormField { Key = "comment", Label = "Komentarz", Placeholder = "opcjonalnie" },
+            new FormField { Key = "name", Label = L.T("Nazwa"), Placeholder = L.T("np. kamery albo gość") },
+            new FormField { Key = "target", Label = L.T("Cel"), Placeholder = L.T("adres, sieć lub interfejs, np. 192.168.88.50 albo 192.168.88.0/24") },
+            new FormField { Key = "up", Label = L.T("Limit wysyłania (upload)"), Placeholder = L.T("np. 5M, 0 = bez limitu") },
+            new FormField { Key = "down", Label = L.T("Limit pobierania (download)"), Placeholder = L.T("np. 20M, 0 = bez limitu") },
+            new FormField { Key = "comment", Label = L.T("Komentarz"), Placeholder = L.T("opcjonalnie") },
         };
-        _shell.ShowDialog(new FormDialogViewModel(_shell, "Nowa kolejka (limit pasma)", $"{_device.Host} · /queue simple — kolejki działają od góry do dołu, cel pasuje do pierwszej pasującej.", "Dodaj", fields, v =>
+        _shell.ShowDialog(new FormDialogViewModel(_shell, L.T("Nowa kolejka (limit pasma)"), L.T($"{_device.Host} · /queue simple — kolejki działają od góry do dołu, cel pasuje do pierwszej pasującej."), L.T("Dodaj"), fields, v =>
         {
             RosOp op;
             try { op = Queues.Add(v["name"], v["target"], v["up"], v["down"], v["comment"], _queues); }
             catch (ArgumentException ex) { return ex.Message; }
             var limits = op.Args["max-limit"].Split('/');
-            _ = Apply("Zapisywanie…", new[] { op }, $"Dodano kolejkę „{op.Args["name"]}” ({op.Args["target"]}): ↑ {Queues.FormatRate(Queues.ParseRate(limits[0]) ?? 0)} · ↓ {Queues.FormatRate(Queues.ParseRate(limits[1]) ?? 0)}", QueuesTab);
+            _ = Apply(L.T("Zapisywanie…"), new[] { op }, L.T($"Dodano kolejkę „{op.Args["name"]}” ({op.Args["target"]}): ↑ {Queues.FormatRate(Queues.ParseRate(limits[0]) ?? 0)} · ↓ {Queues.FormatRate(Queues.ParseRate(limits[1]) ?? 0)}"), QueuesTab);
             return null;
         }));
     }
@@ -342,32 +344,32 @@ public sealed class MikroTikToolsViewModel : ObservableObject
         catch (ArgumentException ex) { Error = ex.Message; return; }
         var name = Tool;
         RosToolOutput? output = null;
-        var what = name == "Torch" ? $"Torch na {TorchInterface} przez {TorchDuration} s…" : $"{name} {ToolAddress.Trim()}…";
+        var what = name == "Torch" ? L.T($"Torch na {TorchInterface} przez {TorchDuration} s…") : $"{name} {ToolAddress.Trim()}…";
         var ok = await Run(what, async r => output = await r.ToolAsync(tool, default));
         // A tab opened while the tool was running could not load then (Busy) — load it now.
         if (!_loaded.Contains(Section) && Error == null) _ = LoadAsync(Section);
         if (!ok) return;
         PingRows.Clear(); TraceRows.Clear(); TorchRows.Clear();
         ToolText = output!.Text.Length > 0 ? output.Text : null;
-        if (ToolText != null) { Shown = ""; ToolTitle = $"{name} {ToolAddress.Trim()} · wynik z konsoli routera"; return; }
+        if (ToolText != null) { Shown = ""; ToolTitle = L.T($"{name} {ToolAddress.Trim()} · wynik z konsoli routera"); return; }
         switch (name)
         {
             case "Ping":
                 var (replies, summary) = Diagnostics.ParsePing(output.Rows);
                 foreach (var p in replies) PingRows.Add(p);
-                ToolTitle = summary == null ? $"Ping {ToolAddress.Trim()} · brak odpowiedzi"
-                    : $"Ping {ToolAddress.Trim()} · odebrano {summary.Received} z {summary.Sent} · strata {summary.LossPercent}% · min / śr / max {summary.Rtt}";
+                ToolTitle = summary == null ? L.T($"Ping {ToolAddress.Trim()} · brak odpowiedzi")
+                    : L.T($"Ping {ToolAddress.Trim()} · odebrano {summary.Received} z {summary.Sent} · strata {summary.LossPercent}% · min / śr / max {summary.Rtt}");
                 Shown = "ping";
                 break;
             case "Traceroute":
                 foreach (var h in Diagnostics.ParseTrace(output.Rows)) TraceRows.Add(h);
-                ToolTitle = $"Traceroute {ToolAddress.Trim()} · {TraceRows.Count} {Fmt.Pl(TraceRows.Count, "przeskok", "przeskoki", "przeskoków")}";
+                ToolTitle = L.T($"Traceroute {ToolAddress.Trim()} · {TraceRows.Count} {Fmt.Pl(TraceRows.Count, "przeskok", "przeskoki", "przeskoków")}");
                 Shown = "trace";
                 break;
             default:
                 foreach (var f in Diagnostics.ParseTorch(output.Rows)) TorchRows.Add(new TorchRow(f));
-                ToolTitle = TorchRows.Count == 0 ? $"Torch {TorchInterface} · brak ruchu IP w ciągu {TorchDuration} s"
-                    : $"Torch {TorchInterface} · średnio przez {TorchDuration} s · największy ruch na górze";
+                ToolTitle = TorchRows.Count == 0 ? L.T($"Torch {TorchInterface} · brak ruchu IP w ciągu {TorchDuration} s")
+                    : L.T($"Torch {TorchInterface} · średnio przez {TorchDuration} s · największy ruch na górze");
                 Shown = "torch";
                 break;
         }
@@ -381,13 +383,13 @@ public sealed class RouteRow
     public string Dst => Route.Dst;
     public string Gateway => Route.Gateway.Length > 0 ? Route.Gateway : "—";
     /// <summary>Interface the gateway resolves to ("10.0.0.1%ether1" → "przez ether1").</summary>
-    public string Via => Route.ImmediateGw.Split('%') is { Length: 2 } p && p[1].Length > 0 && p[1] != Route.Gateway ? "przez " + p[1] : "";
+    public string Via => Route.ImmediateGw.Split('%') is { Length: 2 } p && p[1].Length > 0 && p[1] != Route.Gateway ? L.T($"przez {p[1]}") : "";
     public string Kind => Route.Kind;
     public string Distance => Route.Distance?.ToString() ?? "";
-    public string Table => Route.Table != "main" ? "tablica " + Route.Table : "";
+    public string Table => Route.Table != "main" ? L.T($"tablica {Route.Table}") : "";
     public string Comment => Route.Comment;
     public bool Disabled => Route.Disabled;
-    public string State => Route.Disabled ? "wyłączona" : Route.Active ? "aktywna" : "nieaktywna";
+    public string State => Route.Disabled ? L.T("wyłączona") : Route.Active ? L.T("aktywna") : L.T("nieaktywna");
     public string Tone => Route.Disabled ? "" : Route.Active ? "ok" : "warn";
     public string ToggleText => Route.Disabled ? "Włącz" : "Wyłącz";
     public RelayCommand? ToggleCommand { get; }
@@ -405,9 +407,11 @@ public sealed class QueueRow
     public bool Disabled => Queue.Disabled;
     public static string Limits(SimpleQueue q) => $"↑ {Queues.FormatRate(q.MaxUp)} · ↓ {Queues.FormatRate(q.MaxDown)}";
     public string Limit => Limits(Queue);
-    public string Rate => Queue.Disabled ? "" : $"teraz ↑ {Queues.FormatRate(Queue.RateUp).Replace("bez limitu", "0")} · ↓ {Queues.FormatRate(Queue.RateDown).Replace("bez limitu", "0")}";
-    public string Bytes => Queue.BytesUp > 0 || Queue.BytesDown > 0 ? $"razem ↑ {Format.Bytes(Queue.BytesUp)} · ↓ {Format.Bytes(Queue.BytesDown)}" : "";
-    public string Badge => Queue.Dynamic ? "dynamiczna" : Queue.Disabled ? "wyłączona" : "";
+    /// <summary>A current rate: 0 shows as "0" (FormatRate says "bez limitu" for 0, meant for limits).</summary>
+    internal static string Rate0(long bps) => bps <= 0 ? "0" : Queues.FormatRate(bps);
+    public string Rate => Queue.Disabled ? "" : L.T($"teraz ↑ {Rate0(Queue.RateUp)} · ↓ {Rate0(Queue.RateDown)}");
+    public string Bytes => Queue.BytesUp > 0 || Queue.BytesDown > 0 ? L.T($"razem ↑ {Format.Bytes(Queue.BytesUp)} · ↓ {Format.Bytes(Queue.BytesDown)}") : "";
+    public string Badge => Queue.Dynamic ? L.T("dynamiczna") : Queue.Disabled ? L.T("wyłączona") : "";
     public string ToggleText => Queue.Disabled ? "Włącz" : "Wyłącz";
     public RelayCommand? EditCommand { get; }
     public RelayCommand? ToggleCommand { get; }
@@ -422,6 +426,6 @@ public sealed class TorchRow
     public string Src => Flow.Src.Length > 0 ? Flow.Src : "—";
     public string Dst => Flow.Dst.Length > 0 ? Flow.Dst : "—";
     public string Service => Flow.Service.Length > 0 ? Flow.Service : "—";
-    public string Tx => Queues.FormatRate(Flow.Tx).Replace("bez limitu", "0");
-    public string Rx => Queues.FormatRate(Flow.Rx).Replace("bez limitu", "0");
+    public string Tx => QueueRow.Rate0(Flow.Tx);
+    public string Rx => QueueRow.Rate0(Flow.Rx);
 }

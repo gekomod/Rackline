@@ -8,6 +8,7 @@ using Lextm.SharpSnmpLib.Messaging;
 using Lextm.SharpSnmpLib.Security;
 using Rackline.Data;
 using Rackline.Models;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services;
 
@@ -25,8 +26,8 @@ public sealed class EventReceiver : IDisposable
     private UdpClient? _syslog, _traps;
     private readonly Dictionary<string, (long Second, int Count)> _rate = new();
 
-    public string SyslogStatus { get; private set; } = "wyłączony";
-    public string TrapStatus { get; private set; } = "wyłączony";
+    public string SyslogStatus { get; private set; } = L.T("wyłączony");
+    public string TrapStatus { get; private set; } = L.T("wyłączony");
     public long SyslogCount { get; private set; }
     public long TrapCount { get; private set; }
     public long Dropped { get; private set; }
@@ -47,9 +48,9 @@ public sealed class EventReceiver : IDisposable
         _syslog?.Dispose(); _traps?.Dispose();
         _syslog = _traps = null;
         if (S.SyslogEnabled) _syslog = Listen(S.SyslogPort, "Syslog", ReceiveSyslog, s => SyslogStatus = s);
-        else SyslogStatus = "wyłączony";
+        else SyslogStatus = L.T("wyłączony");
         if (S.TrapsEnabled) _traps = Listen(S.TrapPort, "Trapy", ReceiveTraps, s => TrapStatus = s);
-        else TrapStatus = "wyłączony";
+        else TrapStatus = L.T("wyłączony");
         StatusChanged?.Invoke();
     }
 
@@ -60,15 +61,15 @@ public sealed class EventReceiver : IDisposable
             var udp = new UdpClient(AddressFamily.InterNetwork);
             udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, false);
             udp.Client.Bind(new IPEndPoint(IPAddress.Any, port));
-            status($"nasłuch UDP {port}");
+            status(L.T($"nasłuch UDP {port}"));
             _ = Task.Run(() => loop(udp));
             return udp;
         }
         catch (SocketException ex)
         {
             status(ex.SocketErrorCode == SocketError.AddressAlreadyInUse
-                ? $"port UDP {port} zajęty przez inny program (np. inny serwer {name.ToLowerInvariant()})"
-                : $"nie można otworzyć portu UDP {port}: {ex.Message}");
+                ? L.T($"port UDP {port} zajęty przez inny program (np. inny serwer {name.ToLowerInvariant()})")
+                : L.T($"nie można otworzyć portu UDP {port}: {ex.Message}"));
             return null;
         }
     }
@@ -156,7 +157,7 @@ public sealed class EventReceiver : IDisposable
             var msg = Parse(Encoding.UTF8.GetString(rx.Buffer));
             if (msg.Severity > S.SyslogStoreLevel) continue;   // debug (7) by default not stored
             SyslogCount++;
-            var text = msg.Text.Length > 0 ? msg.Text : "(pusty komunikat)";
+            var text = msg.Text.Length > 0 ? msg.Text : L.T("(pusty komunikat)");
             var detail = $"{SeverityName[msg.Severity]}{(msg.App != null ? " · " + msg.App : "")}{(msg.Host != null ? " · " + msg.Host : "")}";
             var alertLevel = S.SyslogAlertLevel;
             Record(rx.RemoteEndPoint.Address, "syslog", SeverityOf(msg.Severity), text, detail,
@@ -187,7 +188,7 @@ public sealed class EventReceiver : IDisposable
             try { messages = MessageFactory.ParseMessages(rx.Buffer, 0, rx.Buffer.Length, registry); }
             catch (Exception ex) when (ex is SnmpException or ArgumentException or InvalidCastException or OverflowException or NullReferenceException)
             {
-                Record(rx.RemoteEndPoint.Address, "trap", StatusKind.Muted, "Nieczytelny trap SNMP (np. SNMPv3 z szyfrowaniem)", null);
+                Record(rx.RemoteEndPoint.Address, "trap", StatusKind.Muted, L.T("Nieczytelny trap SNMP (np. SNMPv3 z szyfrowaniem)"), null);
                 continue;
             }
             foreach (var m in messages)
@@ -236,17 +237,17 @@ public sealed class EventReceiver : IDisposable
             switch (name)
             {
                 case "linkDown":
-                    Record(source, "trap", StatusKind.Warn, $"{port}: brak linku (linkDown)", detail,
-                        alert: _ => ($"Port {port} bez linku", $"Port {port} bez linku (trap)", StatusKind.Warn));
+                    Record(source, "trap", StatusKind.Warn, L.T($"{port}: brak linku (linkDown)"), detail,
+                        alert: _ => (L.T($"Port {port} bez linku"), L.T($"Port {port} bez linku (trap)"), StatusKind.Warn));
                     break;
                 case "linkUp":
-                    Record(source, "trap", StatusKind.Ok, $"{port}: link aktywny (linkUp)", detail, resolve: _ => ($"Port {port} bez linku", "linkUp"));
+                    Record(source, "trap", StatusKind.Ok, L.T($"{port}: link aktywny (linkUp)"), detail, resolve: _ => (L.T($"Port {port} bez linku"), "linkUp"));
                     break;
                 case "authenticationFailure":
-                    Record(source, "trap", StatusKind.Warn, "Nieudane uwierzytelnienie SNMP (zła community / użytkownik)", detail);
+                    Record(source, "trap", StatusKind.Warn, L.T("Nieudane uwierzytelnienie SNMP (zła community / użytkownik)"), detail);
                     break;
                 default:
-                    Record(source, "trap", StatusKind.Info, name == "coldStart" ? "Urządzenie uruchomione (coldStart)" : "Ponowne uruchomienie agenta SNMP (warmStart)", detail);
+                    Record(source, "trap", StatusKind.Info, name == "coldStart" ? L.T("Urządzenie uruchomione (coldStart)") : L.T("Ponowne uruchomienie agenta SNMP (warmStart)"), detail);
                     break;
             }
             return;
@@ -261,7 +262,7 @@ public sealed class EventReceiver : IDisposable
             : Regex.IsMatch(lower, @"warning|degraded|predict|ostrzeż") ? StatusKind.Warn : StatusKind.Info;
         var message = text != null ? $"{(vendor != null ? vendor + ": " : "")}{Trunc(text, 300)}" : $"Trap {oid}";
         Record(source, "trap", severity, message, $"OID {oid}{(detail.Length > 0 ? " · " + detail : "")}",
-            alert: severity == StatusKind.Down && vendor is "Dell" or "HPE" ? _ => ("Trap sprzętowy:", "Trap sprzętowy: " + Trunc(text ?? oid, 90), StatusKind.Down) : null);
+            alert: severity == StatusKind.Down && vendor is "Dell" or "HPE" ? _ => ("Trap sprzętowy:", L.T($"Trap sprzętowy: {Trunc(text ?? oid, 90)}"), StatusKind.Down) : null);
     }
 
     private static string Trunc(string s, int n) => s.Length > n ? s[..n] + "…" : s;

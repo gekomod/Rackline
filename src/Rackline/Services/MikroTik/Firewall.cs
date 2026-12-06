@@ -1,4 +1,5 @@
 using Rackline.Services.Ports;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services.MikroTik;
 
@@ -17,21 +18,21 @@ public sealed record FirewallRule(string Id, string Chain, string Action, string
     public string Match => string.Join(" · ", new[]
     {
         Protocol,
-        ConnectionState.Length > 0 ? "stan " + ConnectionState : "",
+        ConnectionState.Length > 0 ? L.T($"stan {ConnectionState}") : "",
         ConnectionNatState.Length > 0 ? "NAT " + ConnectionNatState : "",
-        SrcAddress.Length > 0 ? "z " + SrcAddress : "",
-        SrcAddressList.Length > 0 ? "z listy " + SrcAddressList : "",
-        DstAddress.Length > 0 ? "do " + DstAddress : "",
-        DstAddressList.Length > 0 ? "do listy " + DstAddressList : "",
+        SrcAddress.Length > 0 ? L.T($"z {SrcAddress}") : "",
+        SrcAddressList.Length > 0 ? L.T($"z listy {SrcAddressList}") : "",
+        DstAddress.Length > 0 ? L.T($"do {DstAddress}") : "",
+        DstAddressList.Length > 0 ? L.T($"do listy {DstAddressList}") : "",
         DstPort.Length > 0 ? "port " + DstPort : "",
-        InInterface.Length > 0 ? "wej. " + InInterface : "",
-        InInterfaceList.Length > 0 ? "wej. lista " + InInterfaceList : "",
-        OutInterface.Length > 0 ? "wyj. " + OutInterface : "",
-        OutInterfaceList.Length > 0 ? "wyj. lista " + OutInterfaceList : "",
+        InInterface.Length > 0 ? L.T($"wej. {InInterface}") : "",
+        InInterfaceList.Length > 0 ? L.T($"wej. lista {InInterfaceList}") : "",
+        OutInterface.Length > 0 ? L.T($"wyj. {OutInterface}") : "",
+        OutInterfaceList.Length > 0 ? L.T($"wyj. lista {OutInterfaceList}") : "",
     }.Where(s => s.Length > 0));
 
     /// <summary>Action as shown in the table ("fasttrack-connection" → "fasttrack").</summary>
-    public string ActionLabel => Action switch { "fasttrack-connection" => "fasttrack", "add-src-to-address-list" => "do listy (src)", "add-dst-to-address-list" => "do listy (dst)", _ => Action };
+    public string ActionLabel => Action switch { "fasttrack-connection" => "fasttrack", "add-src-to-address-list" => L.T("do listy (src)"), "add-dst-to-address-list" => L.T("do listy (dst)"), _ => Action };
 
     /// <summary>NAT target: "192.168.88.10:80"; empty for masquerade and filter rules.</summary>
     public string Target => ToAddresses.Length == 0 && ToPorts.Length == 0 ? "" : ToAddresses + (ToPorts.Length > 0 ? ":" + ToPorts : "");
@@ -52,11 +53,11 @@ public static class Firewall
 
     private static string G(Dictionary<string, string> d, string k) => d.TryGetValue(k, out var v) ? v : "";
     private static bool B(Dictionary<string, string> d, string k) => G(d, k) is "true" or "yes";
-    private static long? L(Dictionary<string, string> d, string k) => long.TryParse(G(d, k), out var v) ? v : null;
+    private static long? Num(Dictionary<string, string> d, string k) => long.TryParse(G(d, k), out var v) ? v : null;
 
     public static FirewallRule Parse(Dictionary<string, string> d) => new(G(d, ".id"), G(d, "chain"), G(d, "action"), G(d, "protocol"), G(d, "src-address"),
         G(d, "dst-address"), G(d, "dst-port"), G(d, "in-interface"), G(d, "out-interface"), G(d, "to-addresses"), G(d, "to-ports"), G(d, "comment"),
-        B(d, "disabled"), B(d, "dynamic"), L(d, "bytes"), L(d, "packets"))
+        B(d, "disabled"), B(d, "dynamic"), Num(d, "bytes"), Num(d, "packets"))
     {
         ConnectionState = G(d, "connection-state"), ConnectionNatState = G(d, "connection-nat-state"),
         SrcAddressList = G(d, "src-address-list"), DstAddressList = G(d, "dst-address-list"),
@@ -73,7 +74,7 @@ public static class Firewall
     private static string ProtocolFor(string protocol, string ports)
     {
         var p = RosValidate.Choice(protocol, Protocols, "protokół");
-        if (ports.Length > 0 && p is not ("tcp" or "udp")) throw new ArgumentException("Port można podać tylko dla protokołu tcp albo udp.");
+        if (ports.Length > 0 && p is not ("tcp" or "udp")) throw new ArgumentException(L.T("Port można podać tylko dla protokołu tcp albo udp."));
         return p;
     }
 
@@ -93,15 +94,15 @@ public static class Firewall
     public static RosOp AddPortForward(ForwardSpec s)
     {
         var ports = RosValidate.Ports(s.DstPort, "zewnętrzny");
-        if (ports.Length == 0) throw new ArgumentException("Podaj port zewnętrzny, np. 8080.");
+        if (ports.Length == 0) throw new ArgumentException(L.T("Podaj port zewnętrzny, np. 8080."));
         var proto = ProtocolFor(s.Protocol, ports);
-        if (proto.Length == 0) throw new ArgumentException("Przekierowanie portu wymaga protokołu tcp albo udp.");
+        if (proto.Length == 0) throw new ArgumentException(L.T("Przekierowanie portu wymaga protokołu tcp albo udp."));
         if (s.InInterface.Trim().Length == 0 || s.InInterface.Trim() == "dowolny")
-            throw new ArgumentException("Wybierz interfejs WAN — bez niego przekierowanie przechwyciłoby też ruch z sieci lokalnej do internetu na ten port.");
+            throw new ArgumentException(L.T("Wybierz interfejs WAN — bez niego przekierowanie przechwyciłoby też ruch z sieci lokalnej do internetu na ten port."));
         var to = s.ToAddress.Trim();
-        if (!RosValidate.IsIPv4(to)) throw new ArgumentException($"Podaj adres IPv4 urządzenia w sieci lokalnej (nie zakres ani podsieć): „{to}”.");
+        if (!RosValidate.IsIPv4(to)) throw new ArgumentException(L.T($"Podaj adres IPv4 urządzenia w sieci lokalnej (nie zakres ani podsieć): „{to}”."));
         var toPort = RosValidate.Ports(s.ToPort, "wewnętrzny");
-        if (toPort.Contains(',')) throw new ArgumentException("Port wewnętrzny musi być jednym portem lub zakresem.");
+        if (toPort.Contains(',')) throw new ArgumentException(L.T("Port wewnętrzny musi być jednym portem lub zakresem."));
         return new RosOp($"{Nat}/add", RosValidate.Args(("chain", "dstnat"), ("action", "dst-nat"), ("protocol", proto), ("dst-port", ports),
             ("in-interface", RosValidate.Interface(s.InInterface)), ("to-addresses", to), ("to-ports", toPort), ("comment", RosValidate.Comment(s.Comment))));
     }
@@ -117,7 +118,7 @@ public static class Firewall
         var ports = RosValidate.Ports(s.DstPort, "zewnętrzny");
         var hit = RouterServicePorts.Concat(routerPorts).Distinct().Where(p => Covers(ports, p)).OrderBy(p => p).ToList();
         return hit.Count == 0 ? null
-            : $"Port {string.Join(", ", hit)} używa sam router (WWW, WinBox, SSH lub API). Po przekierowaniu połączenia z zewnątrz na ten port trafią do {s.ToAddress.Trim()}, a nie do routera — możesz stracić zdalny dostęp do routera.";
+            : L.T($"Port {string.Join(", ", hit)} używa sam router (WWW, WinBox, SSH lub API). Po przekierowaniu połączenia z zewnątrz na ten port trafią do {s.ToAddress.Trim()}, a nie do routera — możesz stracić zdalny dostęp do routera.");
     }
 
     private static bool Covers(string ports, int port) =>
@@ -130,10 +131,10 @@ public static class Firewall
     /// <summary>Warning before disabling / removing the masquerade (src-nat) rule that gives the LAN access to the internet.</summary>
     public static string? NatWarning(FirewallRule r, bool disable) =>
         disable && r.Chain == "srcnat" && r.Action is "masquerade" or "src-nat"
-            ? "To reguła maskarady (srcnat) — bez niej urządzenia w sieci lokalnej zwykle tracą dostęp do internetu."
+            ? L.T("To reguła maskarady (srcnat) — bez niej urządzenia w sieci lokalnej zwykle tracą dostęp do internetu.")
             : null;
 
-    private const string Risk = "Ta zmiana dotyczy ruchu do samego routera (łańcuch input lub łańcuch, do którego on przekazuje) — może odciąć Rackline, WinBox i panel WWW od routera.";
+    private static string Risk => L.T("Ta zmiana dotyczy ruchu do samego routera (łańcuch input lub łańcuch, do którego on przekazuje) — może odciąć Rackline, WinBox i panel WWW od routera.");
 
     /// <summary>Warning before disabling / removing (<paramref name="disable"/> = true) or enabling a rule that guards access to the router itself.
     /// Custom chains are reached by "jump" from input as often as from forward, so they are treated like input.</summary>

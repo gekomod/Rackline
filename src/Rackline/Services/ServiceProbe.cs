@@ -8,6 +8,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Security.Authentication;
 using System.IO;
 using System.Text;
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Services;
@@ -30,12 +31,12 @@ public static class ServiceProbe
         {
             "http" => c.Target,
             "tcp" => $"{d.Ip}:{c.Port}",
-            "dns" => $"{c.Target} @ {(c.DnsServer.Length > 0 ? c.DnsServer : d.Ip.Length > 0 ? d.Ip : "systemowy DNS")}",
+            "dns" => $"{c.Target} @ {(c.DnsServer.Length > 0 ? c.DnsServer : d.Ip.Length > 0 ? d.Ip : L.T("systemowy DNS"))}",
             _ => d.Ip,
         };
     }
 
-    public static string KindLabel(string kind) => kind switch { "http" => "HTTP(S)", "tcp" => "Port TCP", "dns" => "DNS", _ => "Ping" };
+    public static string KindLabel(string kind) => kind switch { "http" => "HTTP(S)", "tcp" => L.T("Port TCP"), "dns" => "DNS", _ => "Ping" };
 
     public static async Task<DeviceProbe.Result> RunAsync(Device d, CancellationToken ct = default)
     {
@@ -57,7 +58,7 @@ public static class ServiceProbe
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new ServiceCheckException($"Brak odpowiedzi w ciągu {timeout / 1000.0:0.#} s");
+            throw new ServiceCheckException(L.T($"Brak odpowiedzi w ciągu {timeout / 1000.0:0.#} s"));
         }
         live.ResponseMs ??= Math.Round(sw.Elapsed.TotalMilliseconds);
         var descr = $"{KindLabel(c.Kind)} · {Describe(d)}";
@@ -69,7 +70,7 @@ public static class ServiceProbe
     private static async Task HttpAsync(ServiceCheck c, DeviceLive live, CancellationToken ct)
     {
         if (!Uri.TryCreate(c.Target.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
-            throw new ServiceCheckException("Nieprawidłowy adres — podaj pełny URL, np. https://firma.pl");
+            throw new ServiceCheckException(L.T("Nieprawidłowy adres — podaj pełny URL, np. https://firma.pl"));
         X509Certificate2? cert = null;
         SslPolicyErrors certErrors = SslPolicyErrors.None;
         using var handler = new SocketsHttpHandler
@@ -97,7 +98,7 @@ public static class ServiceProbe
         {
             ReadCert(cert, live);
             if (certErrors != SslPolicyErrors.None && !c.IgnoreCertErrors)
-                throw new ServiceCheckException("Certyfikat HTTPS nieprawidłowy: " + CertError(certErrors, cert));
+                throw new ServiceCheckException(L.T($"Certyfikat HTTPS nieprawidłowy: {CertError(certErrors, cert)}"));
             throw new ServiceCheckException(ex.InnerException is SocketException se ? Socket(se) : ex.Message);
         }
         using (resp)
@@ -117,10 +118,10 @@ public static class ServiceProbe
             live.ResponseMs = Math.Round(sw.Elapsed.TotalMilliseconds);
             live.CheckResult = $"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}".Trim();
             if (!StatusMatches((int)resp.StatusCode, c.Status))
-                throw new ServiceCheckException($"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase} — oczekiwano {c.Status}");
+                throw new ServiceCheckException(L.T($"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase} — oczekiwano {c.Status}"));
             if (c.Expect.Length > 0 && !body.Contains(c.Expect, StringComparison.OrdinalIgnoreCase))
-                throw new ServiceCheckException($"Odpowiedź nie zawiera tekstu „{c.Expect}”");
-            if (certErrors != SslPolicyErrors.None) live.CheckResult += " · certyfikat: " + CertError(certErrors, cert);
+                throw new ServiceCheckException(L.T($"Odpowiedź nie zawiera tekstu „{c.Expect}”"));
+            if (certErrors != SslPolicyErrors.None) live.CheckResult += L.T($" · certyfikat: {CertError(certErrors, cert)}");
         }
     }
 
@@ -147,18 +148,18 @@ public static class ServiceProbe
 
     private static string CertError(SslPolicyErrors e, X509Certificate2? cert)
     {
-        if (cert != null && cert.NotAfter < DateTime.Now) return $"wygasł {cert.NotAfter:dd.MM.yyyy}";
-        if (e.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch)) return "nazwa nie pasuje do adresu";
-        if (e.HasFlag(SslPolicyErrors.RemoteCertificateChainErrors)) return cert?.Subject == cert?.Issuer ? "samopodpisany" : "niezaufany wystawca";
+        if (cert != null && cert.NotAfter < DateTime.Now) return L.T($"wygasł {cert.NotAfter:dd.MM.yyyy}");
+        if (e.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch)) return L.T("nazwa nie pasuje do adresu");
+        if (e.HasFlag(SslPolicyErrors.RemoteCertificateChainErrors)) return cert?.Subject == cert?.Issuer ? L.T("samopodpisany") : L.T("niezaufany wystawca");
         return e.ToString();
     }
 
     private static string Socket(SocketException se) => se.SocketErrorCode switch
     {
-        SocketError.ConnectionRefused => "Połączenie odrzucone — usługa nie nasłuchuje na tym porcie",
-        SocketError.HostNotFound or SocketError.NoData => "Nie znaleziono nazwy w DNS",
-        SocketError.TimedOut => "Przekroczono czas połączenia",
-        SocketError.NetworkUnreachable or SocketError.HostUnreachable => "Host nieosiągalny",
+        SocketError.ConnectionRefused => L.T("Połączenie odrzucone — usługa nie nasłuchuje na tym porcie"),
+        SocketError.HostNotFound or SocketError.NoData => L.T("Nie znaleziono nazwy w DNS"),
+        SocketError.TimedOut => L.T("Przekroczono czas połączenia"),
+        SocketError.NetworkUnreachable or SocketError.HostUnreachable => L.T("Host nieosiągalny"),
         _ => se.Message,
     };
 
@@ -166,13 +167,13 @@ public static class ServiceProbe
 
     private static async Task TcpAsync(string host, int port, DeviceLive live, CancellationToken ct)
     {
-        if (port is <= 0 or > 65535) throw new ServiceCheckException("Podaj port TCP (1–65535)");
+        if (port is <= 0 or > 65535) throw new ServiceCheckException(L.T("Podaj port TCP (1–65535)"));
         using var tcp = new TcpClient();
         var sw = Stopwatch.StartNew();
         try { await tcp.ConnectAsync(host, port, ct); }
         catch (SocketException se) { throw new ServiceCheckException(Socket(se)); }
         live.ResponseMs = Math.Round(sw.Elapsed.TotalMilliseconds);
-        live.CheckResult = $"Port {port} otwarty";
+        live.CheckResult = L.T($"Port {port} otwarty");
         if (!TlsPorts.Contains(port)) return;
         try
         {
@@ -190,7 +191,7 @@ public static class ServiceProbe
     private static async Task DnsAsync(ServiceCheck c, string deviceIp, DeviceLive live, int timeout, CancellationToken ct)
     {
         var name = c.Target.Trim().TrimEnd('.');
-        if (name.Length == 0) throw new ServiceCheckException("Podaj nazwę do sprawdzenia (np. firma.pl)");
+        if (name.Length == 0) throw new ServiceCheckException(L.T("Podaj nazwę do sprawdzenia (np. firma.pl)"));
         var server = c.DnsServer.Trim().Length > 0 ? c.DnsServer.Trim() : deviceIp;
         var sw = Stopwatch.StartNew();
         List<string> addresses;
@@ -203,14 +204,14 @@ public static class ServiceProbe
         {
             if (!IPAddress.TryParse(server, out var ip))
                 ip = (await Dns.GetHostAddressesAsync(server, ct)).FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork)
-                     ?? throw new ServiceCheckException($"Nie można ustalić adresu serwera DNS {server}");
+                     ?? throw new ServiceCheckException(L.T($"Nie można ustalić adresu serwera DNS {server}"));
             addresses = await QueryA(ip, name, timeout, ct);
         }
         live.ResponseMs = Math.Round(sw.Elapsed.TotalMilliseconds);
-        if (addresses.Count == 0) throw new ServiceCheckException($"Serwer DNS nie zwrócił adresu dla {name}");
+        if (addresses.Count == 0) throw new ServiceCheckException(L.T($"Serwer DNS nie zwrócił adresu dla {name}"));
         live.CheckResult = $"{name} → {string.Join(", ", addresses.Take(4))}";
         if (c.Expect.Trim().Length > 0 && !addresses.Contains(c.Expect.Trim()))
-            throw new ServiceCheckException($"{name} wskazuje na {string.Join(", ", addresses.Take(4))}, oczekiwano {c.Expect.Trim()}");
+            throw new ServiceCheckException(L.T($"{name} wskazuje na {string.Join(", ", addresses.Take(4))}, oczekiwano {c.Expect.Trim()}"));
     }
 
     /// <summary>Minimal DNS client: one A query over UDP, answers parsed (CNAME chains followed by the server).</summary>
@@ -231,13 +232,13 @@ public static class ServiceProbe
         cts.CancelAfter(timeout);
         UdpReceiveResult res;
         try { res = await udp.ReceiveAsync(cts.Token); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new ServiceCheckException($"Serwer DNS {server} nie odpowiada"); }
-        catch (SocketException se) { throw new ServiceCheckException($"Serwer DNS {server}: {Socket(se)}"); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new ServiceCheckException(L.T($"Serwer DNS {server} nie odpowiada")); }
+        catch (SocketException se) { throw new ServiceCheckException(L.T($"Serwer DNS {server}: {Socket(se)}")); }
         var r = res.Buffer;
-        if (r.Length < 12 || r[0] != (byte)(id >> 8) || r[1] != (byte)id) throw new ServiceCheckException("Nieprawidłowa odpowiedź DNS");
+        if (r.Length < 12 || r[0] != (byte)(id >> 8) || r[1] != (byte)id) throw new ServiceCheckException(L.T("Nieprawidłowa odpowiedź DNS"));
         var rcode = r[3] & 0x0f;
-        if (rcode == 3) throw new ServiceCheckException($"Nazwa {name} nie istnieje (NXDOMAIN)");
-        if (rcode != 0) throw new ServiceCheckException($"Serwer DNS zwrócił błąd (RCODE {rcode})");
+        if (rcode == 3) throw new ServiceCheckException(L.T($"Nazwa {name} nie istnieje (NXDOMAIN)"));
+        if (rcode != 0) throw new ServiceCheckException(L.T($"Serwer DNS zwrócił błąd (RCODE {rcode})"));
         int qd = r[4] << 8 | r[5], an = r[6] << 8 | r[7];
         var pos = 12;
         int Skip(int p)
@@ -272,7 +273,7 @@ public static class ServiceProbe
         PingReply reply;
         try { reply = await ping.SendPingAsync(host, Math.Min(timeout, 5000)); }
         catch (PingException ex) { throw new ServiceCheckException(ex.InnerException?.Message ?? ex.Message); }
-        if (reply.Status != IPStatus.Success) throw new ServiceCheckException($"Brak odpowiedzi na ping ({reply.Status})");
+        if (reply.Status != IPStatus.Success) throw new ServiceCheckException(L.T($"Brak odpowiedzi na ping ({reply.Status})"));
         live.ResponseMs = reply.RoundtripTime;
         live.CheckResult = $"Ping {reply.RoundtripTime} ms";
     }

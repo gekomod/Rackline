@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Org.BouncyCastle.Crypto.Parameters;
 using Rackline.Services.Ports;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services.MikroTik;
 
@@ -77,11 +78,11 @@ public static class WireGuard
 
     public static RosOp AddPeer(string iface, string publicKey, string allowedAddress, string comment, string? presharedKey, int keepaliveSeconds)
     {
-        if (!IsKey(publicKey)) throw new ArgumentException("Nieprawidłowy klucz publiczny — oczekiwano 44 znaków base64 (32 bajty).");
+        if (!IsKey(publicKey)) throw new ArgumentException(L.T("Nieprawidłowy klucz publiczny — oczekiwano 44 znaków base64 (32 bajty)."));
         var allowed = string.Join(",", allowedAddress.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(a => a.Contains('/') ? RosValidate.Address(a, "dozwolony") : throw new ArgumentException($"Podaj adres z maską, np. 10.10.0.2/32: „{a}”.")));
-        if (allowed.Length == 0) throw new ArgumentException("Podaj adres klienta w tunelu, np. 10.10.0.2/32.");
-        if (presharedKey != null && !IsKey(presharedKey)) throw new ArgumentException("Nieprawidłowy klucz wspólny (preshared key).");
+            .Select(a => a.Contains('/') ? RosValidate.Address(a, "dozwolony") : throw new ArgumentException(L.T($"Podaj adres z maską, np. 10.10.0.2/32: „{a}”."))));
+        if (allowed.Length == 0) throw new ArgumentException(L.T("Podaj adres klienta w tunelu, np. 10.10.0.2/32."));
+        if (presharedKey != null && !IsKey(presharedKey)) throw new ArgumentException(L.T("Nieprawidłowy klucz wspólny (preshared key)."));
         return new RosOp($"{Peers}/add", RosValidate.Args(("interface", RosValidate.Interface(iface)), ("public-key", publicKey.Trim()), ("allowed-address", allowed),
             ("preshared-key", presharedKey ?? ""), ("persistent-keepalive", keepaliveSeconds > 0 ? keepaliveSeconds + "s" : ""), ("comment", RosValidate.Comment(comment))));
     }
@@ -127,9 +128,9 @@ public static class WireGuard
         string allowedIps, string? presharedKey, int keepaliveSeconds)
     {
         var trimmed = endpointHost.Trim();
-        if (trimmed.Length == 0) throw new ArgumentException("Podaj adres, pod którym router jest osiągalny z internetu.");
+        if (trimmed.Length == 0) throw new ArgumentException(L.T("Podaj adres, pod którym router jest osiągalny z internetu."));
         if (trimmed.Count(c => c == ':') == 1 || trimmed.Contains(' ') || (trimmed.StartsWith('[') && !trimmed.EndsWith(']')))
-            throw new ArgumentException($"Podaj sam adres lub nazwę hosta, bez portu — port bierze się z interfejsu WireGuard: „{trimmed}”.");
+            throw new ArgumentException(L.T($"Podaj sam adres lub nazwę hosta, bez portu — port bierze się z interfejsu WireGuard: „{trimmed}”."));
         endpointHost = trimmed;
         var sb = new StringBuilder();
         sb.Append("[Interface]\n").Append($"PrivateKey = {clientPrivateKey}\n").Append($"Address = {clientAddress}\n");

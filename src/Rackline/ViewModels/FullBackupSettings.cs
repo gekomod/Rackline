@@ -12,7 +12,7 @@ public sealed record FullBackupRow(string Name, string Created, string Size, str
 public sealed partial class SettingsViewModel
 {
     public bool IsFullBackup => Tab == "Kopia Rackline";
-    public string BackupFolderText => Db.Settings.FullBackupFolder ?? "nie wybrano — wskaż folder lokalny, dysk USB lub udział sieciowy (np. \\\\nas\\kopie)";
+    public string BackupFolderText => Db.Settings.FullBackupFolder ?? L.T("nie wybrano — wskaż folder lokalny, dysk USB lub udział sieciowy (np. \\\\nas\\kopie)");
     public bool BackupDaily
     {
         get => Db.Settings.FullBackupDaily;
@@ -20,15 +20,15 @@ public sealed partial class SettingsViewModel
     }
     public bool HasBackupPassword => Db.Settings.FullBackupPasswordEnc != null;
     public string BackupPasswordText => HasBackupPassword
-        ? "Hasło kopii ustawione — hasła urządzeń są w kopii zaszyfrowane AES-256 i kopię można przywrócić na innym komputerze."
-        : "Bez hasła kopii hasła urządzeń da się odczytać tylko na tym koncie Windows. Ustaw hasło, aby kopia działała na innym komputerze.";
+        ? L.T("Hasło kopii ustawione — hasła urządzeń są w kopii zaszyfrowane AES-256 i kopię można przywrócić na innym komputerze.")
+        : L.T("Bez hasła kopii hasła urządzeń da się odczytać tylko na tym koncie Windows. Ustaw hasło, aby kopia działała na innym komputerze.");
     public string BackupStatus =>
-        (Db.Settings.LastFullBackup is { } t ? $"Ostatnia kopia: {t:dd.MM.yyyy HH:mm}" : "Jeszcze nie wykonano kopii") +
-        (Db.Settings.FullBackupDaily ? $" · automatycznie codziennie, przechowywane {Db.Settings.FullBackupKeep} najnowszych" : " · kopia automatyczna wyłączona") +
-        (Db.Settings.LastFullBackupError is { } e ? $"\nBłąd: {e}" : "");
+        (Db.Settings.LastFullBackup is { } t ? L.T($"Ostatnia kopia: {t:dd.MM.yyyy HH:mm}") : L.T("Jeszcze nie wykonano kopii")) +
+        (Db.Settings.FullBackupDaily ? L.T($" · automatycznie codziennie, przechowywane {Db.Settings.FullBackupKeep} najnowszych") : L.T(" · kopia automatyczna wyłączona")) +
+        (Db.Settings.LastFullBackupError is { } e ? L.T($"\nBłąd: {e}") : "");
     public IReadOnlyList<FullBackupRow> BackupFiles => Db.Settings.FullBackupFolder is { } f
         ? RacklineBackup.List(f).Select(b => new FullBackupRow(b.Name, b.Created.ToString("dd.MM.yyyy HH:mm"), $"{b.Size / 1024.0 / 1024:0.0} MB",
-            $"wersja {b.Version} · {b.Devices} urządzeń · {(b.Encrypted ? "zaszyfrowana hasłem" : "bez hasła")}", b.Path)).ToList()
+            L.T($"wersja {b.Version} · {b.Devices} urządzeń · {(b.Encrypted ? L.T("zaszyfrowana hasłem") : L.T("bez hasła"))}"), b.Path)).ToList()
         : new List<FullBackupRow>();
 
     private RelayCommand? _pickFolder, _backupNow, _setPassword, _restore, _restoreFile, _keep;
@@ -39,7 +39,7 @@ public sealed partial class SettingsViewModel
     public RelayCommand RestoreBackupCommand => _restore ??= new RelayCommand(p => { if (p is FullBackupRow r) Restore(r.Path); }, _ => Shell.IsAdmin);
     public RelayCommand RestoreFromFileCommand => _restoreFile ??= new RelayCommand(() =>
     {
-        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Przywróć kopię Rackline", Filter = "Kopia Rackline (*.zip)|*.zip" };
+        var dlg = new Microsoft.Win32.OpenFileDialog { Title = L.T("Przywróć kopię Rackline"), Filter = L.T("Kopia Rackline (*.zip)|*.zip") };
         if (dlg.ShowDialog() == true) Restore(dlg.FileName);
     }, () => Shell.IsAdmin);
 
@@ -52,11 +52,11 @@ public sealed partial class SettingsViewModel
 
     private void PickBackupFolder()
     {
-        using var dlg = new System.Windows.Forms.FolderBrowserDialog { Description = "Folder na kopie Rackline (lokalny, USB albo udział sieciowy)", UseDescriptionForTitle = true, ShowNewFolderButton = true };
+        using var dlg = new System.Windows.Forms.FolderBrowserDialog { Description = L.T("Folder na kopie Rackline (lokalny, USB albo udział sieciowy)"), UseDescriptionForTitle = true, ShowNewFolderButton = true };
         if (Db.Settings.FullBackupFolder is { } f && Directory.Exists(f)) dlg.SelectedPath = f;
         if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
         if (dlg.SelectedPath.StartsWith(Store.Directory, StringComparison.OrdinalIgnoreCase))
-        { Shell.ShowToast("Wybierz folder poza danymi Rackline — najlepiej inny dysk lub NAS.", true); return; }
+        { Shell.ShowToast(L.T("Wybierz folder poza danymi Rackline — najlepiej inny dysk lub NAS."), true); return; }
         Db.Settings.FullBackupFolder = dlg.SelectedPath;
         Store.Save();
         RaiseBackup();
@@ -64,38 +64,38 @@ public sealed partial class SettingsViewModel
 
     private async Task BackupNow()
     {
-        Shell.ShowToast("Tworzenie kopii Rackline…");
+        Shell.ShowToast(L.T("Tworzenie kopii Rackline…"));
         try
         {
             var path = await Hub.FullBackupIfDueAsync(force: true);
-            Shell.ShowToast($"Zapisano kopię: {Path.GetFileName(path)}");
+            Shell.ShowToast(L.T($"Zapisano kopię: {Path.GetFileName(path)}"));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
-        { Shell.ShowToast("Kopia nieudana: " + ex.Message, true); }
+        { Shell.ShowToast(L.T($"Kopia nieudana: {ex.Message}"), true); }
         RaiseBackup();
     }
 
-    private void SetBackupPassword() => Shell.ShowDialog(new FormDialogViewModel(Shell, "Hasło kopii",
-        "Szyfruje hasła urządzeń, tokeny i community w kopii (AES-256). Zapamiętaj je — bez niego zaszyfrowanej kopii nie da się przywrócić.", "Zapisz",
+    private void SetBackupPassword() => Shell.ShowDialog(new FormDialogViewModel(Shell, L.T("Hasło kopii"),
+        L.T("Szyfruje hasła urządzeń, tokeny i community w kopii (AES-256). Zapamiętaj je — bez niego zaszyfrowanej kopii nie da się przywrócić."), L.T("Zapisz"),
         new[]
         {
-            new FormField { Key = "p1", Label = "Hasło kopii (min. 10 znaków, puste = bez hasła)", IsSecret = true },
-            new FormField { Key = "p2", Label = "Powtórz hasło", IsSecret = true },
+            new FormField { Key = "p1", Label = L.T("Hasło kopii (min. 10 znaków, puste = bez hasła)"), IsSecret = true },
+            new FormField { Key = "p2", Label = L.T("Powtórz hasło"), IsSecret = true },
         },
         v =>
         {
-            if (v["p1"] != v["p2"]) return "Hasła nie są identyczne.";
-            if (v["p1"].Length is > 0 and < 10) return "Hasło kopii musi mieć co najmniej 10 znaków.";
+            if (v["p1"] != v["p2"]) return L.T("Hasła nie są identyczne.");
+            if (v["p1"].Length is > 0 and < 10) return L.T("Hasło kopii musi mieć co najmniej 10 znaków.");
             Db.Settings.FullBackupPasswordEnc = v["p1"].Length > 0 ? Secrets.Protect(v["p1"]) : null;
             Store.Save(); RaiseBackup();
             return null;
         }));
 
-    private void EditKeep() => Shell.ShowDialog(new FormDialogViewModel(Shell, "Przechowywanie kopii", "Starsze kopie tego komputera w folderze są usuwane automatycznie.", "Zapisz",
-        new[] { new FormField { Key = "keep", Label = "Liczba przechowywanych kopii", Value = Db.Settings.FullBackupKeep.ToString() } },
+    private void EditKeep() => Shell.ShowDialog(new FormDialogViewModel(Shell, L.T("Przechowywanie kopii"), L.T("Starsze kopie tego komputera w folderze są usuwane automatycznie."), L.T("Zapisz"),
+        new[] { new FormField { Key = "keep", Label = L.T("Liczba przechowywanych kopii"), Value = Db.Settings.FullBackupKeep.ToString() } },
         v =>
         {
-            if (!int.TryParse(v["keep"], out var n) || n is < 1 or > 365) return "Podaj liczbę od 1 do 365.";
+            if (!int.TryParse(v["keep"], out var n) || n is < 1 or > 365) return L.T("Podaj liczbę od 1 do 365.");
             Db.Settings.FullBackupKeep = n; Store.Save(); RaiseBackup();
             return null;
         }));
@@ -106,13 +106,13 @@ public sealed partial class SettingsViewModel
         try { m = RacklineBackup.ReadManifest(path); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException) { Shell.ShowToast(ex.Message, true); return; }
         var fields = new List<FormField>();
-        if (m.Encrypted) fields.Add(new FormField { Key = "pass", Label = "Hasło kopii", IsSecret = true });
-        fields.Add(new FormField { Key = "ok", Label = "Potwierdzenie", Options = new[] { "Rozumiem — obecne dane zostaną zastąpione (zostaną zachowane w folderze kopii)" } });
-        Shell.ShowDialog(new FormDialogViewModel(Shell, "Przywróć kopię Rackline",
-            $"{Path.GetFileName(path)} · {m.Created:dd.MM.yyyy HH:mm} · komputer {m.Machine} · wersja {m.Version} · {m.Devices} urządzeń, {m.Users} kont. " +
-            "Rackline uruchomi się ponownie i wczyta kopię. Obecne dane trafią do folderu „przed-przywroceniem-…”." +
-            (!m.Encrypted && !m.Machine.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? " Kopia bez hasła z innego komputera: hasła urządzeń trzeba będzie wpisać ponownie." : ""),
-            "Przywróć i uruchom ponownie", fields,
+        if (m.Encrypted) fields.Add(new FormField { Key = "pass", Label = L.T("Hasło kopii"), IsSecret = true });
+        fields.Add(new FormField { Key = "ok", Label = L.T("Potwierdzenie"), Options = new[] { "Rozumiem — obecne dane zostaną zastąpione (zostaną zachowane w folderze kopii)" } });
+        Shell.ShowDialog(new FormDialogViewModel(Shell, L.T("Przywróć kopię Rackline"),
+            L.T($"{Path.GetFileName(path)} · {m.Created:dd.MM.yyyy HH:mm} · komputer {m.Machine} · wersja {m.Version} · {m.Devices} urządzeń, {m.Users} kont. ") +
+            L.T("Rackline uruchomi się ponownie i wczyta kopię. Obecne dane trafią do folderu „przed-przywroceniem-…”.") +
+            (!m.Encrypted && !m.Machine.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? L.T(" Kopia bez hasła z innego komputera: hasła urządzeń trzeba będzie wpisać ponownie.") : ""),
+            L.T("Przywróć i uruchom ponownie"), fields,
             v =>
             {
                 string warning;
@@ -123,8 +123,8 @@ public sealed partial class SettingsViewModel
                     warning = RacklineBackup.Stage(path, v.GetValueOrDefault("pass"), Store.Directory);
                 }
                 catch (UnauthorizedAccessException ex) { return ex.Message; }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException) { return "Nie udało się odczytać kopii: " + ex.Message; }
-                Hub.History.AddEvent("Rackline", "", "action", StatusKind.Warn, "Przywracanie kopii Rackline", $"{Path.GetFileName(path)} · użytkownik {Shell.User.Name}");
+                catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException) { return L.T($"Nie udało się odczytać kopii: {ex.Message}"); }
+                Hub.History.AddEvent("Rackline", "", "action", StatusKind.Warn, L.T("Przywracanie kopii Rackline"), L.T($"{Path.GetFileName(path)} · użytkownik {Shell.User.Name}"));
                 if (warning.Length > 0) Shell.ShowToast(warning, true);
                 // Restart: the staged restore is applied before the databases open.
                 if (Environment.ProcessPath is { } exe)

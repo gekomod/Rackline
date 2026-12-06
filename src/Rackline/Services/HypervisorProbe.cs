@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Services;
@@ -18,21 +19,21 @@ namespace Rackline.Services;
 /// </summary>
 public static class HypervisorProbe
 {
-    public static string KindLabel(string? kind) => kind switch { "proxmox" => "Proxmox VE", "vmware" => "VMware ESXi / vCenter", "hyperv" => "Hyper-V", _ => "hiperwizor" };
+    public static string KindLabel(string? kind) => kind switch { "proxmox" => "Proxmox VE", "vmware" => "VMware ESXi / vCenter", "hyperv" => "Hyper-V", _ => L.T("hiperwizor") };
     public static int DefaultPort(string? kind) => kind == "proxmox" ? 8006 : 443;
 
     public static async Task<DeviceProbe.Result> CollectAsync(Device d, CredentialProfile? cred, Action<string> onTrusted, int timeoutMs)
     {
         var user = cred?.Username ?? "";
         var pass = Secrets.Unprotect(cred?.PasswordEnc);
-        if (user.Length == 0 && d.HvKind != "hyperv") throw new RestException("Podaj login i hasło (albo token API) hiperwizora w edycji urządzenia.");
+        if (user.Length == 0 && d.HvKind != "hyperv") throw new RestException(L.T("Podaj login i hasło (albo token API) hiperwizora w edycji urządzenia."));
         var live = new DeviceLive { Time = DateTime.Now, SysName = d.Host };
         string descr = d.HvKind switch
         {
             "proxmox" => await ProxmoxAsync(d, user, pass, onTrusted, timeoutMs, live),
             "vmware" => await VmwareAsync(d, user, pass, onTrusted, timeoutMs, live),
             "hyperv" => await Task.Run(() => HyperV(d, user, pass, live)),
-            _ => throw new RestException("Wybierz rodzaj hiperwizora w edycji urządzenia."),
+            _ => throw new RestException(L.T("Wybierz rodzaj hiperwizora w edycji urządzenia.")),
         };
         var vms = live.Hardware.Where(h => h.Kind == "vm").ToList();
         live.VmTotal = vms.Count;
@@ -60,8 +61,8 @@ public static class HypervisorProbe
 
     private static RestException Unreachable(string what, Exception ex) =>
         ex is HttpRequestException { InnerException: System.Security.Authentication.AuthenticationException }
-            ? new RestException($"Certyfikat {what} zmienił się — sprawdź serwer i zresetuj zapamiętany certyfikat w edycji urządzenia.", ex) { Unreachable = true, CertRejected = true }
-            : new RestException($"{what} nie odpowiada: {ex.Message}", ex) { Unreachable = true };
+            ? new RestException(L.T($"Certyfikat {what} zmienił się — sprawdź serwer i zresetuj zapamiętany certyfikat w edycji urządzenia."), ex) { Unreachable = true, CertRejected = true }
+            : new RestException(L.T($"{what} nie odpowiada: {ex.Message}"), ex) { Unreachable = true };
 
     private static string Gb(double bytes) => (bytes / (1L << 30)).ToString(bytes < 10.0 * (1L << 30) ? "0.0" : "0", CultureInfo.GetCultureInfo("pl-PL"));
     private static string Size(double bytes) => bytes >= 1L << 40 ? (bytes / (1L << 40)).ToString("0.0#", CultureInfo.GetCultureInfo("pl-PL")) + " TB" : Gb(bytes) + " GB";
@@ -72,7 +73,7 @@ public static class HypervisorProbe
         if (vcpu is > 0) parts.Add($"{vcpu} vCPU");
         if (memBytes is > 0) parts.Add($"{Gb(memBytes.Value)} GB RAM");
         if (running && cpuPct != null) parts.Add($"CPU {cpuPct:0}%");
-        if (running && memUsedBytes is > 0 && memBytes is > 0) parts.Add($"pamięć {memUsedBytes / memBytes * 100:0}%");
+        if (running && memUsedBytes is > 0 && memBytes is > 0) parts.Add(L.T($"pamięć {memUsedBytes / memBytes * 100:0}%"));
         if (extra.Length > 0) parts.Add(extra);
         return new HwComponent
         {
@@ -84,7 +85,7 @@ public static class HypervisorProbe
     private static HwComponent Store(string name, string type, double total, double used, bool active = true) => new()
     {
         Kind = "vol", Name = name, Value = total > 0 ? $"{Size(used)} / {Size(total)}" : "—",
-        Detail = string.Join(" · ", new[] { type, total > 0 ? $"zajęte {used / total * 100:0}%" : "", active ? "" : "nieaktywny" }.Where(x => x.Length > 0)),
+        Detail = string.Join(" · ", new[] { type, total > 0 ? L.T($"zajęte {used / total * 100:0}%") : "", active ? "" : L.T("nieaktywny") }.Where(x => x.Length > 0)),
         Number = total / (1L << 30), UsedPercent = total > 0 ? Math.Round(used / total * 100, 1) : null,
         Status = !active ? "warn" : total > 0 && used / total >= 0.95 ? "critical" : total > 0 && used / total >= 0.9 ? "warn" : "ok",
     };
@@ -107,7 +108,7 @@ public static class HypervisorProbe
             using (login)
             {
                 if (login.StatusCode == HttpStatusCode.Unauthorized || !login.IsSuccessStatusCode)
-                    throw new RestException("Proxmox VE: nieprawidłowy login lub hasło (np. root@pam, monitor@pve) albo token API (użytkownik@realm!token).") { AuthFailed = true };
+                    throw new RestException(L.T("Proxmox VE: nieprawidłowy login lub hasło (np. root@pam, monitor@pve) albo token API (użytkownik@realm!token).")) { AuthFailed = true };
                 var t = JsonDocument.Parse(await login.Content.ReadAsStringAsync()).RootElement.GetProperty("data");
                 http.DefaultRequestHeaders.Add("Cookie", "PVEAuthCookie=" + t.GetProperty("ticket").GetString());
             }
@@ -120,9 +121,9 @@ public static class HypervisorProbe
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { throw Unreachable("Proxmox VE", ex); }
             using (r)
             {
-                if (r.StatusCode == HttpStatusCode.Unauthorized) throw new RestException("Proxmox VE: nieprawidłowy login, hasło lub token API.") { AuthFailed = true };
-                if (r.StatusCode == HttpStatusCode.Forbidden) throw new RestException($"Proxmox VE: brak uprawnień do {path} — nadaj rolę PVEAuditor na „/”.") { AuthFailed = true };
-                if (!r.IsSuccessStatusCode) throw new RestException($"Proxmox VE: HTTP {(int)r.StatusCode} dla {path}");
+                if (r.StatusCode == HttpStatusCode.Unauthorized) throw new RestException(L.T("Proxmox VE: nieprawidłowy login, hasło lub token API.")) { AuthFailed = true };
+                if (r.StatusCode == HttpStatusCode.Forbidden) throw new RestException(L.T($"Proxmox VE: brak uprawnień do {path} — nadaj rolę PVEAuditor na „/”.")) { AuthFailed = true };
+                if (!r.IsSuccessStatusCode) throw new RestException(L.T($"Proxmox VE: HTTP {(int)r.StatusCode} dla {path}"));
                 return JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.GetProperty("data").Clone();
             }
         }
@@ -147,7 +148,7 @@ public static class HypervisorProbe
             live.Hardware.Add(new HwComponent
             {
                 Kind = "node", Name = St(n, "node"), Value = up ? $"CPU {Nm(n, "cpu") * 100:0}% · RAM {(Nm(n, "maxmem") > 0 ? Nm(n, "mem") / Nm(n, "maxmem") * 100 : 0):0}%" : "offline",
-                Detail = up ? $"{Nm(n, "maxcpu"):0} rdzeni · {Gb(Nm(n, "maxmem"))} GB · uptime {PollingService.FormatUptime((long)Nm(n, "uptime"))}" : "węzeł klastra niedostępny",
+                Detail = up ? L.T($"{Nm(n, "maxcpu"):0} rdzeni · {Gb(Nm(n, "maxmem"))} GB · uptime {PollingService.FormatUptime((long)Nm(n, "uptime"))}") : L.T("węzeł klastra niedostępny"),
                 Status = up ? "ok" : "critical", Number = Nm(n, "cpu") * 100,
             });
         }
@@ -159,7 +160,7 @@ public static class HypervisorProbe
             var running = status == "running";
             var type = St(vm, "type") == "lxc" ? "LXC" : "VM";
             live.Hardware.Add(Vm($"{St(vm, "name")} ({Nm(vm, "vmid"):0})", running,
-                status switch { "running" => "Uruchomiona", "stopped" => "Zatrzymana", "paused" => "Wstrzymana", _ => status },
+                status switch { "running" => L.T("Uruchomiona"), "stopped" => L.T("Zatrzymana"), "paused" => L.T("Wstrzymana"), _ => status },
                 (int)Nm(vm, "maxcpu"), Nm(vm, "cpu") * 100, Nm(vm, "maxmem"), Nm(vm, "mem"),
                 string.Join(" · ", new[] { type, nodes.Count > 1 ? St(vm, "node") : "", running ? "uptime " + PollingService.FormatUptime((long)Nm(vm, "uptime")) : "" }.Where(x => x.Length > 0)),
                 St(vm, "lock") is { Length: > 0 } lck ? "warn" : status == "paused" ? "warn" : "ok"));
@@ -171,8 +172,8 @@ public static class HypervisorProbe
                 St(s, "plugintype"), Nm(s, "maxdisk"), Nm(s, "disk"), St(s, "status") is "available" or ""));
 
         var ver = St(version, "version");
-        live.HardwareModel = nodes.Count > 1 ? $"Klaster Proxmox VE · {nodes.Count} węzłów" : "Proxmox VE";
-        live.Hardware.Add(new HwComponent { Kind = "fw", Name = "Proxmox VE", Value = ver, Detail = St(version, "release") is { Length: > 0 } rel ? "wydanie " + rel : "" });
+        live.HardwareModel = nodes.Count > 1 ? L.T($"Klaster Proxmox VE · {nodes.Count} węzłów") : "Proxmox VE";
+        live.Hardware.Add(new HwComponent { Kind = "fw", Name = "Proxmox VE", Value = ver, Detail = St(version, "release") is { Length: > 0 } rel ? L.T($"wydanie {rel}") : "" });
         return $"Proxmox VE {ver}";
     }
 
@@ -199,13 +200,13 @@ public static class HypervisorProbe
                 var text = await r.Content.ReadAsStringAsync();
                 XElement doc;
                 try { doc = XElement.Parse(text); }
-                catch (System.Xml.XmlException) { throw new RestException($"VMware: HTTP {(int)r.StatusCode} — to nie wygląda na ESXi ani vCenter (brak usługi /sdk)."); }
+                catch (System.Xml.XmlException) { throw new RestException(L.T($"VMware: HTTP {(int)r.StatusCode} — to nie wygląda na ESXi ani vCenter (brak usługi /sdk).")); }
                 var fault = doc.Descendants(Soap + "Fault").FirstOrDefault();
                 if (fault != null)
                 {
-                    var msg = fault.Element("faultstring")?.Value ?? "błąd SOAP";
+                    var msg = fault.Element("faultstring")?.Value ?? L.T("błąd SOAP");
                     var invalidLogin = fault.Descendants().Any(e => e.Name.LocalName == "InvalidLogin" || (string?)e.Attribute(Xsi + "type") == "InvalidLogin");
-                    throw new RestException(invalidLogin ? "VMware: nieprawidłowy login lub hasło (np. root albo konto tylko do odczytu)." : "VMware: " + msg) { AuthFailed = invalidLogin };
+                    throw new RestException(invalidLogin ? L.T("VMware: nieprawidłowy login lub hasło (np. root albo konto tylko do odczytu).") : "VMware: " + msg) { AuthFailed = invalidLogin };
                 }
                 return doc.Descendants(Soap + "Body").First().Elements().First();
             }
@@ -213,7 +214,7 @@ public static class HypervisorProbe
         static string E(string s) => System.Security.SecurityElement.Escape(s) ?? "";
 
         var sc = (await Call("<RetrieveServiceContent><_this type=\"ServiceInstance\">ServiceInstance</_this></RetrieveServiceContent>")).Element(Vim + "returnval")!;
-        string Ref(string name) => sc.Element(Vim + name)?.Value ?? throw new RestException("VMware: odpowiedź bez " + name);
+        string Ref(string name) => sc.Element(Vim + name)?.Value ?? throw new RestException(L.T($"VMware: odpowiedź bez {name}"));
         var about = sc.Element(Vim + "about");
         var product = about?.Element(Vim + "fullName")?.Value ?? "VMware";
         var isVc = about?.Element(Vim + "apiType")?.Value == "VirtualCenter";
@@ -266,8 +267,8 @@ public static class HypervisorProbe
                 live.Hardware.Add(new HwComponent
                 {
                     Kind = "node", Name = V(p, "name"),
-                    Value = !connected ? "rozłączony" : $"CPU {(cap > 0 ? used / cap * 100 : 0):0}% · RAM {(mcap > 0 ? mused / mcap * 100 : 0):0}%" + (maint ? " · serwis" : ""),
-                    Detail = $"{V(p, "summary.hardware.vendor")} {V(p, "summary.hardware.model")} · {Dn(p, "summary.hardware.numCpuCores"):0} rdzeni · {Gb(mcap)} GB · {V(p, "summary.config.product.fullName")}",
+                    Value = !connected ? L.T("rozłączony") : $"CPU {(cap > 0 ? used / cap * 100 : 0):0}% · RAM {(mcap > 0 ? mused / mcap * 100 : 0):0}%" + (maint ? L.T(" · serwis") : ""),
+                    Detail = L.T($"{V(p, "summary.hardware.vendor")} {V(p, "summary.hardware.model")} · {Dn(p, "summary.hardware.numCpuCores"):0} rdzeni · {Gb(mcap)} GB · {V(p, "summary.config.product.fullName")}"),
                     Status = !connected ? "critical" : maint ? "warn" : Color(V(p, "summary.overallStatus")), Number = cap > 0 ? used / cap * 100 : null,
                 });
                 live.Hardware.Add(new HwComponent { Kind = "fw", Name = "ESXi", Value = V(p, "summary.config.product.fullName"), Detail = isVc || hosts.Count > 1 ? V(p, "name") : "" });
@@ -285,10 +286,10 @@ public static class HypervisorProbe
                 var running = state == "poweredOn";
                 var maxMhz = Dn(p, "summary.runtime.maxCpuUsage");
                 var mem = Dn(p, "summary.config.memorySizeMB") * 1024 * 1024;
-                live.Hardware.Add(Vm(V(p, "name"), running, state switch { "poweredOn" => "Uruchomiona", "poweredOff" => "Zatrzymana", "suspended" => "Wstrzymana", _ => state },
+                live.Hardware.Add(Vm(V(p, "name"), running, state switch { "poweredOn" => L.T("Uruchomiona"), "poweredOff" => L.T("Zatrzymana"), "suspended" => L.T("Wstrzymana"), _ => state },
                     (int)Dn(p, "summary.config.numCpu"), running && maxMhz > 0 ? Dn(p, "summary.quickStats.overallCpuUsage") / maxMhz * 100 : null,
                     mem, Dn(p, "summary.quickStats.guestMemoryUsage") * 1024 * 1024,
-                    string.Join(" · ", new[] { V(p, "guest.ipAddress"), V(p, "summary.config.guestFullName"), running && V(p, "guest.toolsRunningStatus") == "guestToolsNotRunning" ? "VMware Tools nie działa" : "" }.Where(x => x.Length > 0)),
+                    string.Join(" · ", new[] { V(p, "guest.ipAddress"), V(p, "summary.config.guestFullName"), running && V(p, "guest.toolsRunningStatus") == "guestToolsNotRunning" ? L.T("VMware Tools nie działa") : "" }.Where(x => x.Length > 0)),
                     Color(V(p, "summary.overallStatus"))));
             }
 
@@ -297,7 +298,7 @@ public static class HypervisorProbe
                 var cap = Dn(p, "summary.capacity");
                 live.Hardware.Add(Store(V(p, "summary.name"), V(p, "summary.type"), cap, cap - Dn(p, "summary.freeSpace"), V(p, "summary.accessible") != "false"));
             }
-            if (isVc) live.HardwareModel = $"vCenter · {hosts.Count} {(hosts.Count == 1 ? "host" : "hostów")}";
+            if (isVc) live.HardwareModel = $"vCenter · {hosts.Count} {(hosts.Count == 1 ? "host" : L.T("hostów"))}";
         }
         finally
         {
@@ -317,10 +318,10 @@ public static class HypervisorProbe
         {
             var s = new System.Management.ManagementScope(local ? $@"\\.\{ns}" : $@"\\{d.Ip}\{ns}", options);
             try { s.Connect(); }
-            catch (UnauthorizedAccessException) { throw new RestException("Hyper-V: odmowa dostępu WMI — podaj konto administratora hosta (DOMENA\\użytkownik).") { AuthFailed = true }; }
-            catch (System.Runtime.InteropServices.COMException ex) { throw new RestException($"Hyper-V: brak połączenia WMI z {d.Ip} ({ex.Message.Trim()}) — sprawdź zaporę (WMI / RPC) i nazwę hosta.") { Unreachable = true }; }
+            catch (UnauthorizedAccessException) { throw new RestException(L.T("Hyper-V: odmowa dostępu WMI — podaj konto administratora hosta (DOMENA\\użytkownik).")) { AuthFailed = true }; }
+            catch (System.Runtime.InteropServices.COMException ex) { throw new RestException(L.T($"Hyper-V: brak połączenia WMI z {d.Ip} ({ex.Message.Trim()}) — sprawdź zaporę (WMI / RPC) i nazwę hosta.")) { Unreachable = true }; }
             catch (System.Management.ManagementException ex) when (ex.ErrorCode == System.Management.ManagementStatus.InvalidNamespace)
-            { throw new RestException($"Hyper-V: na {d.Ip} nie ma roli Hyper-V (brak przestrzeni WMI {ns}).") ; }
+            { throw new RestException(L.T($"Hyper-V: na {d.Ip} nie ma roli Hyper-V (brak przestrzeni WMI {ns}).")) ; }
             return s;
         }
         List<System.Management.ManagementObject> Query(System.Management.ManagementScope s, string wql)
@@ -373,7 +374,7 @@ public static class HypervisorProbe
             info.TryGetValue(vm["Name"]?.ToString() ?? "", out var si);
             var memMb = si != null ? Dv(si["MemoryUsage"]) : 0;
             live.Hardware.Add(Vm(vm["ElementName"]?.ToString() ?? "?", running,
-                state switch { 2 => "Uruchomiona", 3 => "Zatrzymana", 6 => "Zapisana", 9 => "Wstrzymana", 10 => "Uruchamianie", 32768 => "Wstrzymana", 32769 => "Zapisana", _ => $"stan {state}" },
+                state switch { 2 => L.T("Uruchomiona"), 3 => L.T("Zatrzymana"), 6 => L.T("Zapisana"), 9 => L.T("Wstrzymana"), 10 => L.T("Uruchamianie"), 32768 => L.T("Wstrzymana"), 32769 => L.T("Zapisana"), _ => L.T($"stan {state}") },
                 si != null ? (int)Dv(si["NumberOfProcessors"]) : null, si != null && running ? Dv(si["ProcessorLoad"]) : null,
                 memMb > 0 ? memMb * 1024 * 1024 : null, null,
                 running && Dv(vm["OnTimeInMilliseconds"]) > 0 ? "uptime " + PollingService.FormatUptime((long)(Dv(vm["OnTimeInMilliseconds"]) / 1000)) : "",

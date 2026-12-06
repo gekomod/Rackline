@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Rackline.Services.Ports;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services.MikroTik;
 
@@ -35,7 +36,7 @@ public static class Containers
 
     public static string StatusText(string status) => status switch
     {
-        "running" => "działa", "stopped" => "zatrzymany", "extracting" => "rozpakowywanie", "downloading" => "pobieranie", "error" => "błąd", "" => "—", _ => status,
+        "running" => L.T("działa"), "stopped" => L.T("zatrzymany"), "extracting" => L.T("rozpakowywanie"), "downloading" => L.T("pobieranie"), "error" => L.T("błąd"), "" => "—", _ => status,
     };
 
     public static RosOp Start(string id) => new($"{Menu}/start", new Dictionary<string, string> { [".id"] = id });
@@ -46,14 +47,14 @@ public static class Containers
     public static RosOp Add(string image, string iface, string rootDir, bool startOnBoot, string comment, IReadOnlyCollection<string> veth, IEnumerable<RosContainer> existing)
     {
         image = image.Trim();
-        if (!Image.IsMatch(image)) throw new ArgumentException($"Nieprawidłowy obraz: „{image}” — podaj np. pihole/pihole:latest albo ghcr.io/home-assistant/home-assistant:stable.");
+        if (!Image.IsMatch(image)) throw new ArgumentException(L.T($"Nieprawidłowy obraz: „{image}” — podaj np. pihole/pihole:latest albo ghcr.io/home-assistant/home-assistant:stable."));
         iface = iface.Trim();
-        if (veth.Count == 0) throw new ArgumentException("Router nie ma interfejsu veth — dodaj go w /interface veth (adres i brama kontenera) i spróbuj ponownie.");
-        if (!veth.Contains(iface)) throw new ArgumentException("Wybierz interfejs veth kontenera.");
+        if (veth.Count == 0) throw new ArgumentException(L.T("Router nie ma interfejsu veth — dodaj go w /interface veth (adres i brama kontenera) i spróbuj ponownie."));
+        if (!veth.Contains(iface)) throw new ArgumentException(L.T("Wybierz interfejs veth kontenera."));
         rootDir = rootDir.Trim().Trim('/');
         if (!Dir.IsMatch(rootDir) || rootDir.Split('/').Any(p => p is ".." or "." or ""))
-            throw new ArgumentException($"Nieprawidłowy katalog: „{rootDir}” — podaj np. usb1/pihole (dysk na routerze i podkatalog).");
-        if (existing.Any(c => c.RootDir.Trim('/') == rootDir)) throw new ArgumentException($"Katalog {rootDir} zajmuje już inny kontener.");
+            throw new ArgumentException(L.T($"Nieprawidłowy katalog: „{rootDir}” — podaj np. usb1/pihole (dysk na routerze i podkatalog)."));
+        if (existing.Any(c => c.RootDir.Trim('/') == rootDir)) throw new ArgumentException(L.T($"Katalog {rootDir} zajmuje już inny kontener."));
         return new RosOp($"{Menu}/add", RosValidate.Args(("remote-image", image), ("interface", iface), ("root-dir", rootDir),
             ("start-on-boot", startOnBoot ? "yes" : ""), ("logging", "yes"), ("comment", RosValidate.Comment(comment))));
     }
@@ -65,6 +66,6 @@ public static class Containers
         var first = image.Trim().Split('/')[0];
         var hasHost = image.Contains('/') && (first.Contains('.') || first.Contains(':') || first == "localhost");
         return hasHost ? null
-            : "Na routerze nie ustawiono rejestru — obraz z Docker Hub wymaga: /container config set registry-url=https://registry-1.docker.io tmpdir=<dysk>/pull";
+            : L.T("Na routerze nie ustawiono rejestru — obraz z Docker Hub wymaga: /container config set registry-url=https://registry-1.docker.io tmpdir=<dysk>/pull");
     }
 }

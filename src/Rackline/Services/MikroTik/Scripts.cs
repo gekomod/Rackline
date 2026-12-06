@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Rackline.Services.Ports;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services.MikroTik;
 
@@ -38,9 +39,9 @@ public static class Scripts
     private static string Name(string s, string what, IEnumerable<string> taken)
     {
         s = s.Trim();
-        if (s.Length == 0) throw new ArgumentException($"Podaj nazwę {what}.");
-        if (!SafeName.IsMatch(s)) throw new ArgumentException($"Nazwa {what} może zawierać litery, cyfry oraz _ . - (bez spacji): „{s}”.");
-        if (taken.Any(t => string.Equals(t, s, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException($"Nazwa „{s}” jest już zajęta.");
+        if (s.Length == 0) throw new ArgumentException(L.T($"Podaj nazwę {L.T(what)}."));
+        if (!SafeName.IsMatch(s)) throw new ArgumentException(L.T($"Nazwa {L.T(what)} może zawierać litery, cyfry oraz _ . - (bez spacji): „{s}”."));
+        if (taken.Any(t => string.Equals(t, s, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException(L.T($"Nazwa „{s}” jest już zajęta."));
         return s;
     }
 
@@ -48,13 +49,13 @@ public static class Scripts
     private static string Source(string s, bool ssh)
     {
         s = s.Replace("\r\n", "\n").Replace('\r', '\n');
-        if (s.Trim().Length == 0) throw new ArgumentException("Skrypt jest pusty.");
+        if (s.Trim().Length == 0) throw new ArgumentException(L.T("Skrypt jest pusty."));
         if (s.Any(c => char.IsControl(c) && c is not '\n' and not '\t'))
-            throw new ArgumentException("Skrypt zawiera niewidoczny znak sterujący (np. z wklejonego tekstu) — usuń go i spróbuj ponownie.");
+            throw new ArgumentException(L.T("Skrypt zawiera niewidoczny znak sterujący (np. z wklejonego tekstu) — usuń go i spróbuj ponownie."));
         // Over SSH the source goes escaped in one command line: \n, ", $, ?, \ and tabs take two characters each.
         var sent = s.Length + s.Count(c => c is '\n' or '\t' or '"' or '$' or '?' or '\\');
         if (ssh && sent > SshMaxSource)
-            throw new ArgumentException($"Skrypt jest za długi do wysłania przez SSH ({sent} znaków po zakodowaniu, najwyżej {SshMaxSource}). Zmień dostęp na REST w edycji urządzenia.");
+            throw new ArgumentException(L.T($"Skrypt jest za długi do wysłania przez SSH ({sent} znaków po zakodowaniu, najwyżej {SshMaxSource}). Zmień dostęp na REST w edycji urządzenia."));
         return s;
     }
 
@@ -101,24 +102,24 @@ public static class Scripts
     public static string Every(string interval)
     {
         if (Seconds(interval) is not long s) return interval;
-        if (s == 0) return "jednorazowo";
+        if (s == 0) return L.T("jednorazowo");
         var parts = new List<string>();
-        if (s / 604800 is var w and > 0) parts.Add($"{w} {Pl(w, "tydzień", "tygodnie", "tygodni")}");
-        if (s % 604800 / 86400 is var d and > 0) parts.Add($"{d} {Pl(d, "dzień", "dni", "dni")}");
+        if (s / 604800 is var w and > 0) parts.Add($"{w} {L.T(Pl(w, "tydzień", "tygodnie", "tygodni"))}");
+        if (s % 604800 / 86400 is var d and > 0) parts.Add($"{d} {L.T(Pl(d, "dzień", "dni", "dni"))}");
         if (s % 86400 / 3600 is var h and > 0) parts.Add($"{h} h");
         if (s % 3600 / 60 is var m and > 0) parts.Add($"{m} min");
         if (s % 60 is var sec and > 0) parts.Add($"{sec} s");
-        return "co " + string.Join(" ", parts);
+        return L.T($"co {string.Join(" ", parts)}");
     }
 
     public static string StartText(RosSchedule s) =>
-        s.StartTime.Equals("startup", StringComparison.OrdinalIgnoreCase) ? "przy starcie routera" : $"{s.StartDate} {s.StartTime}".Trim();
+        s.StartTime.Equals("startup", StringComparison.OrdinalIgnoreCase) ? L.T("przy starcie routera") : $"{s.StartDate} {s.StartTime}".Trim();
 
     private static string Interval(string s)
     {
         s = s.Trim();
         if (s.Length == 0) s = "0";
-        if (Seconds(s) is null) throw new ArgumentException($"Nieprawidłowy interwał: „{s}” — podaj np. 5m, 1h, 1d, 1w albo 0 (jednorazowo).");
+        if (Seconds(s) is null) throw new ArgumentException(L.T($"Nieprawidłowy interwał: „{s}” — podaj np. 5m, 1h, 1d, 1w albo 0 (jednorazowo)."));
         return s;
     }
 
@@ -128,7 +129,7 @@ public static class Scripts
         if (s.Length == 0 || s.Equals("startup", StringComparison.OrdinalIgnoreCase)) return "startup";
         var m = Time.Match(s);
         if (!m.Success || N(m, 1) > 23 || N(m, 2) > 59 || N(m, 3) > 59)
-            throw new ArgumentException($"Nieprawidłowa godzina startu: „{s}” — podaj np. 03:00 albo „startup” (przy starcie routera).");
+            throw new ArgumentException(L.T($"Nieprawidłowa godzina startu: „{s}” — podaj np. 03:00 albo „startup” (przy starcie routera)."));
         return $"{N(m, 1):00}:{N(m, 2):00}:{N(m, 3):00}";
     }
 
@@ -140,7 +141,7 @@ public static class Scripts
     {
         name = Name(name, "zadania", existing.Select(x => x.Name));
         script = script.Trim();
-        if (script.Length == 0) throw new ArgumentException("Wybierz skrypt, który zadanie ma uruchamiać.");
+        if (script.Length == 0) throw new ArgumentException(L.T("Wybierz skrypt, który zadanie ma uruchamiać."));
         return new RosOp($"{Scheduler}/add", RosValidate.Args(("name", name), ("on-event", EventFor(script)), ("start-time", StartTime(startTime)),
             ("interval", Interval(interval)), ("comment", RosValidate.Comment(comment))));
     }

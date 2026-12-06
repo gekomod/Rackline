@@ -3,6 +3,7 @@ using MigraDoc.DocumentObjectModel;
 using MigraDoc.DocumentObjectModel.Tables;
 using MigraDoc.Rendering;
 using Rackline.Models;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services;
 
@@ -36,10 +37,12 @@ public static class ReportGenerator
         var events = history.Events(from, to, kind: "alert", client: client, limit: 100000).Where(e => hosts.Contains(e.Host)).OrderBy(e => e.Time).ToList();
 
         // Pair "X" with the following "X — rozwiązano" on the same host.
+        // 3.17: event texts are written in the interface language, so accept the Polish and the translated suffix.
+        static string Resolved(string m) => L.T($"{m} — rozwiązano");
         var incidents = new List<Incident>();
-        foreach (var e in events.Where(e => !e.Message.EndsWith(" — rozwiązano") && e.Severity is StatusKind.Down or StatusKind.Warn))
+        foreach (var e in events.Where(e => !e.Message.EndsWith(" — rozwiązano") && !e.Message.EndsWith(Resolved("")) && e.Severity is StatusKind.Down or StatusKind.Warn))
         {
-            var end = events.FirstOrDefault(r => r.Host == e.Host && r.Time >= e.Time && r.Message == e.Message + " — rozwiązano")?.Time;
+            var end = events.FirstOrDefault(r => r.Host == e.Host && r.Time >= e.Time && (r.Message == e.Message + " — rozwiązano" || r.Message == Resolved(e.Message)))?.Time;
             incidents.Add(new Incident(e.Time, end, e.Host, e.Message, e.Severity));
         }
 
@@ -67,13 +70,13 @@ public static class ReportGenerator
             return (d.Host, log.Count(l => l.Ok), log.Count(l => !l.Ok), log.Count(l => l.Changed), log.Select(l => (DateTime?)l.Time).Max());
         }).Where(b => b.Item2 + b.Item3 > 0).ToList();
 
-        return new ReportData(client ?? "Wszyscy klienci", from, to, rows, incidents, wan, backups);
+        return new ReportData(client ?? L.T("Wszyscy klienci"), from, to, rows, incidents, wan, backups);
     }
 
     public static void WritePdf(ReportData r, string path)
     {
         var doc = new Document();
-        doc.Info.Title = $"Raport Rackline — {r.Client}";
+        doc.Info.Title = L.T($"Raport Rackline — {r.Client}");
         doc.Info.Author = "Rackline";
         var normal = doc.Styles[StyleNames.Normal]!;
         normal.Font.Name = "Segoe UI";
@@ -87,10 +90,10 @@ public static class ReportGenerator
         sec.PageSetup.BottomMargin = Unit.FromCentimeter(1.8);
         var footer = sec.Footers.Primary.AddParagraph();
         footer.Format.Font.Size = 7.5; footer.Format.Font.Color = Muted;
-        footer.AddText($"Rackline {Infrastructure.AppInfo.Version} · wygenerowano {DateTime.Now:dd.MM.yyyy HH:mm} · strona ");
-        footer.AddPageField(); footer.AddText(" z "); footer.AddNumPagesField();
+        footer.AddText(L.T($"Rackline {Infrastructure.AppInfo.Version} · wygenerowano {DateTime.Now:dd.MM.yyyy HH:mm} · strona "));
+        footer.AddPageField(); footer.AddText(L.T(" z ")); footer.AddNumPagesField();
 
-        var title = sec.AddParagraph("Raport stanu infrastruktury");
+        var title = sec.AddParagraph(L.T("Raport stanu infrastruktury"));
         title.Format.Font.Size = 20; title.Format.Font.Bold = true;
         var sub = sec.AddParagraph($"{r.Client} · {r.From:dd.MM.yyyy} – {r.To.AddSeconds(-1):dd.MM.yyyy}");
         sub.Format.Font.Size = 11; sub.Format.Font.Color = Muted; sub.Format.SpaceAfter = 14;
@@ -109,19 +112,19 @@ public static class ReportGenerator
             var v = cell.AddParagraph(value); v.Format.Font.Size = 16; v.Format.Font.Bold = true; v.Format.Font.Color = color; v.Format.SpaceAfter = 6; v.Format.LeftIndent = 6;
         }
         var downs = r.Incidents.Count(i => i.Severity == StatusKind.Down);
-        Kpi(0, "Dostępność (średnia)", r.Sla is { } sla ? $"{sla:0.00} %" : "brak danych", r.Sla is >= 99.9 ? Green : r.Sla is >= 99 ? Amber : r.Sla == null ? Muted : Red);
-        Kpi(1, "Urządzenia", r.Devices.Count.ToString(), Ink);
-        Kpi(2, "Awarie / ostrzeżenia", $"{downs} / {r.Incidents.Count - downs}", downs > 0 ? Red : Ink);
-        Kpi(3, "Kopie udane / nieudane", $"{r.Backups.Sum(b => b.Ok)} / {r.Backups.Sum(b => b.Failed)}", r.Backups.Sum(b => b.Failed) > 0 ? Amber : Ink);
+        Kpi(0, L.T("Dostępność (średnia)"), r.Sla is { } sla ? $"{sla:0.00} %" : L.T("brak danych"), r.Sla is >= 99.9 ? Green : r.Sla is >= 99 ? Amber : r.Sla == null ? Muted : Red);
+        Kpi(1, L.T("Urządzenia"), r.Devices.Count.ToString(), Ink);
+        Kpi(2, L.T("Awarie / ostrzeżenia"), $"{downs} / {r.Incidents.Count - downs}", downs > 0 ? Red : Ink);
+        Kpi(3, L.T("Kopie udane / nieudane"), $"{r.Backups.Sum(b => b.Ok)} / {r.Backups.Sum(b => b.Failed)}", r.Backups.Sum(b => b.Failed) > 0 ? Amber : Ink);
 
-        Heading(sec, "Dostępność urządzeń");
-        Note(sec, "Dostępność = odsetek odczytów, w których urządzenie odpowiadało; przestój szacowany z liczby nieudanych odczytów × interwał odczytu.");
-        var t = Table(sec, ("Urządzenie", 4.2), ("Typ / IP", 3.6), ("Dostępność", 2.3), ("Przestój", 2.0), ("Śr. CPU", 1.7), ("Śr. RAM", 1.7), ("Alerty", 1.4));
+        Heading(sec, L.T("Dostępność urządzeń"));
+        Note(sec, L.T("Dostępność = odsetek odczytów, w których urządzenie odpowiadało; przestój szacowany z liczby nieudanych odczytów × interwał odczytu."));
+        var t = Table(sec, (L.T("Urządzenie"), 4.2), (L.T("Typ / IP"), 3.6), (L.T("Dostępność"), 2.3), (L.T("Przestój"), 2.0), (L.T("Śr. CPU"), 1.7), (L.T("Śr. RAM"), 1.7), (L.T("Alerty"), 1.4));
         foreach (var d in r.Devices)
         {
             var x = t.AddRow();
             x.Cells[0].AddParagraph(d.Device.Host).Format.Font.Bold = true;
-            if (r.Client == "Wszyscy klienci") x.Cells[0].AddParagraph(d.Device.Client).Format.Font.Color = Muted;
+            if (r.Client == L.T("Wszyscy klienci")) x.Cells[0].AddParagraph(d.Device.Client).Format.Font.Color = Muted;
             x.Cells[1].AddParagraph($"{TypeName(d.Device.Type)} · {d.Device.Ip}");
             var s = x.Cells[2].AddParagraph(d.Sla is { } v ? $"{v:0.00} %" : "—");
             s.Format.Font.Bold = true; s.Format.Font.Color = d.Sla is >= 99.9 ? Green : d.Sla is >= 99 ? Amber : d.Sla == null ? Muted : Red;
@@ -131,26 +134,26 @@ public static class ReportGenerator
             x.Cells[6].AddParagraph(d.Alerts.ToString());
         }
 
-        Heading(sec, "Incydenty");
-        if (r.Incidents.Count == 0) Note(sec, "Brak awarii i ostrzeżeń w tym okresie.");
+        Heading(sec, L.T("Incydenty"));
+        if (r.Incidents.Count == 0) Note(sec, L.T("Brak awarii i ostrzeżeń w tym okresie."));
         else
         {
-            var it = Table(sec, ("Początek", 2.8), ("Urządzenie", 3.3), ("Zdarzenie", 7.4), ("Czas trwania", 3.4));
+            var it = Table(sec, (L.T("Początek"), 2.8), (L.T("Urządzenie"), 3.3), (L.T("Zdarzenie"), 7.4), (L.T("Czas trwania"), 3.4));
             foreach (var i in r.Incidents.OrderBy(i => i.Start).Take(300))
             {
                 var x = it.AddRow();
                 x.Cells[0].AddParagraph(i.Start.ToString("dd.MM HH:mm"));
                 x.Cells[1].AddParagraph(i.Host);
                 var m = x.Cells[2].AddParagraph(i.Message); m.Format.Font.Color = i.Severity == StatusKind.Down ? Red : Ink;
-                x.Cells[3].AddParagraph(i.Duration is { } dd ? Dur(dd) : "trwa / brak rozwiązania");
+                x.Cells[3].AddParagraph(i.Duration is { } dd ? Dur(dd) : L.T("trwa / brak rozwiązania"));
             }
-            if (r.Incidents.Count > 300) Note(sec, $"… oraz {r.Incidents.Count - 300} kolejnych (pełna lista: Rackline → Zdarzenia → Eksport CSV).");
+            if (r.Incidents.Count > 300) Note(sec, L.T($"… oraz {r.Incidents.Count - 300} kolejnych (pełna lista: Rackline → Zdarzenia → Eksport CSV)."));
         }
 
         if (r.Wan.Count > 0)
         {
-            Heading(sec, "Łącze internetowe (WAN)");
-            var wt = Table(sec, ("Router", 4.0), ("Średnio ↓ / ↑", 3.8), ("Szczyt ↓ / ↑", 3.8), ("Przesłano ↓ / ↑", 5.3));
+            Heading(sec, L.T("Łącze internetowe (WAN)"));
+            var wt = Table(sec, ("Router", 4.0), (L.T("Średnio ↓ / ↑"), 3.8), (L.T("Szczyt ↓ / ↑"), 3.8), (L.T("Przesłano ↓ / ↑"), 5.3));
             foreach (var w in r.Wan)
             {
                 var x = wt.AddRow();
@@ -161,11 +164,11 @@ public static class ReportGenerator
             }
         }
 
-        Heading(sec, "Kopie konfiguracji");
-        if (r.Backups.Count == 0) Note(sec, "Brak kopii w tym okresie (kopie wymagają loginu SSH urządzenia i uruchomionego Rackline).");
+        Heading(sec, L.T("Kopie konfiguracji"));
+        if (r.Backups.Count == 0) Note(sec, L.T("Brak kopii w tym okresie (kopie wymagają loginu SSH urządzenia i uruchomionego Rackline)."));
         else
         {
-            var bt = Table(sec, ("Urządzenie", 5.0), ("Udane", 2.4), ("Nieudane", 2.4), ("Zmiany konfiguracji", 3.6), ("Ostatnia kopia", 3.5));
+            var bt = Table(sec, (L.T("Urządzenie"), 5.0), (L.T("Udane"), 2.4), (L.T("Nieudane"), 2.4), (L.T("Zmiany konfiguracji"), 3.6), (L.T("Ostatnia kopia"), 3.5));
             foreach (var b in r.Backups)
             {
                 var x = bt.AddRow();
@@ -207,7 +210,7 @@ public static class ReportGenerator
         return t;
     }
 
-    private static string TypeName(DeviceType t) => t switch { DeviceType.Router => "Router", DeviceType.Switch => "Switch", DeviceType.AccessPoint => "Access point", DeviceType.Ups => "UPS", DeviceType.Storage => "NAS / macierz", DeviceType.Hypervisor => "Hiperwizor", DeviceType.Service => "Usługa", _ => "Serwer" };
+    private static string TypeName(DeviceType t) => t switch { DeviceType.Router => "Router", DeviceType.Switch => "Switch", DeviceType.AccessPoint => "Access point", DeviceType.Ups => "UPS", DeviceType.Storage => L.T("NAS / macierz"), DeviceType.Hypervisor => L.T("Hiperwizor"), DeviceType.Service => L.T("Usługa"), _ => L.T("Serwer") };
     private static string Mbps(double bps) => (bps / 1e6).ToString(bps < 10e6 ? "0.0" : "0", Pl) + " Mb/s";
     private static string Dur(TimeSpan d) => d.TotalDays >= 1 ? $"{(int)d.TotalDays} d {d.Hours} h" : d.TotalHours >= 1 ? $"{(int)d.TotalHours} h {d.Minutes} min" : $"{Math.Max(1, (int)Math.Round(d.TotalMinutes))} min";
 }

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Rackline.Services.Ports;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services.MikroTik;
 
@@ -38,13 +39,13 @@ public static class Dhcp
     public static RosOp AddStatic(string address, string mac, string server, string comment, IEnumerable<DhcpLease> existing)
     {
         address = address.Trim();
-        if (!RosValidate.IsIPv4(address)) throw new ArgumentException($"Nieprawidłowy adres IPv4: „{address}”.");
-        var m = NormalizeMac(mac) ?? throw new ArgumentException($"Nieprawidłowy adres MAC: „{mac}” — podaj np. AA:BB:CC:DD:EE:FF.");
+        if (!RosValidate.IsIPv4(address)) throw new ArgumentException(L.T($"Nieprawidłowy adres IPv4: „{address}”."));
+        var m = NormalizeMac(mac) ?? throw new ArgumentException(L.T($"Nieprawidłowy adres MAC: „{mac}” — podaj np. AA:BB:CC:DD:EE:FF."));
         var statics = existing.Where(l => !l.Dynamic).ToList();
         if (statics.FirstOrDefault(l => l.Address == address) is { } a)
-            throw new ArgumentException($"Adres {address} ma już stałą dzierżawę ({(a.HostName.Length > 0 ? a.HostName : a.Mac)}).");
+            throw new ArgumentException(L.T($"Adres {address} ma już stałą dzierżawę ({(a.HostName.Length > 0 ? a.HostName : a.Mac)})."));
         if (statics.FirstOrDefault(l => string.Equals(l.Mac, m, StringComparison.OrdinalIgnoreCase)) is { } b)
-            throw new ArgumentException($"Urządzenie o MAC {m} ma już stałą dzierżawę ({b.Address}).");
+            throw new ArgumentException(L.T($"Urządzenie o MAC {m} ma już stałą dzierżawę ({b.Address})."));
         server = server.Trim();
         return new RosOp($"{Leases}/add", RosValidate.Args(("address", address), ("mac-address", m),
             ("server", server is "" or "wszystkie" ? "" : RosValidate.Interface(server)), ("comment", RosValidate.Comment(comment))));

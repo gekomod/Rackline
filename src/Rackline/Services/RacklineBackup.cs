@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using Rackline.Data;
 using Rackline.Models;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services;
 
@@ -88,9 +89,9 @@ public static class RacklineBackup
     public static Manifest ReadManifest(string zipPath)
     {
         using var zip = ZipFile.OpenRead(zipPath);
-        var e = zip.GetEntry("manifest.json") ?? throw new InvalidDataException("To nie jest kopia Rackline (brak manifest.json).");
+        var e = zip.GetEntry("manifest.json") ?? throw new InvalidDataException(L.T("To nie jest kopia Rackline (brak manifest.json)."));
         using var r = new StreamReader(e.Open());
-        return JsonSerializer.Deserialize<Manifest>(r.ReadToEnd()) ?? throw new InvalidDataException("Uszkodzony manifest kopii.");
+        return JsonSerializer.Deserialize<Manifest>(r.ReadToEnd()) ?? throw new InvalidDataException(L.T("Uszkodzony manifest kopii."));
     }
 
     // ── Restore ────────────────────────────────────────────────
@@ -100,14 +101,14 @@ public static class RacklineBackup
     {
         var m = ReadManifest(zipPath);
         using var zip = ZipFile.OpenRead(zipPath);
-        var dbEntry = zip.GetEntry("database.json") ?? throw new InvalidDataException("Kopia nie zawiera bazy danych.");
+        var dbEntry = zip.GetEntry("database.json") ?? throw new InvalidDataException(L.T("Kopia nie zawiera bazy danych."));
         JsonNode json;
         using (var r = new StreamReader(dbEntry.Open())) json = JsonNode.Parse(r.ReadToEnd())!;
 
         var lost = 0;
         if (m.Encrypted)
         {
-            if (string.IsNullOrEmpty(password)) throw new UnauthorizedAccessException("Kopia jest zaszyfrowana — podaj hasło kopii.");
+            if (string.IsNullOrEmpty(password)) throw new UnauthorizedAccessException(L.T("Kopia jest zaszyfrowana — podaj hasło kopii."));
             var key = Rfc2898DeriveBytes.Pbkdf2(password, Convert.FromBase64String(m.Salt!), Iterations, HashAlgorithmName.SHA256, 32);
             Transform(json, v => v.StartsWith(Prefix) ? Secrets.Protect(Open(key, v)) : v);   // throws on a wrong password
         }
@@ -116,7 +117,7 @@ public static class RacklineBackup
             // DPAPI secrets from another account / computer cannot be read — drop them instead of keeping garbage.
             Transform(json, v => { if (Secrets.Unprotect(v).Length > 0) return v; lost++; return null; });
         }
-        var db = json.Deserialize<AppDatabase>() ?? throw new InvalidDataException("Nie udało się odczytać bazy z kopii.");
+        var db = json.Deserialize<AppDatabase>() ?? throw new InvalidDataException(L.T("Nie udało się odczytać bazy z kopii."));
 
         var pending = Path.Combine(dataDirectory, PendingFolder);
         if (Directory.Exists(pending)) Directory.Delete(pending, true);
@@ -130,7 +131,7 @@ public static class RacklineBackup
             e.ExtractToFile(target);
         }
         File.WriteAllText(Path.Combine(pending, "info.txt"), $"{Path.GetFileName(zipPath)}|{m.Created:dd.MM.yyyy HH:mm}|{lost}");
-        return lost > 0 ? $"Uwaga: {lost} haseł z kopii bez hasła pochodzi z innego konta Windows — trzeba je wpisać ponownie." : "";
+        return lost > 0 ? L.T($"Uwaga: {lost} haseł z kopii bez hasła pochodzi z innego konta Windows — trzeba je wpisać ponownie.") : "";
     }
 
     /// <summary>Called at start-up before the databases are opened. Current data is kept in a "przed-przywroceniem" folder.</summary>
@@ -150,10 +151,10 @@ public static class RacklineBackup
         var db = JsonSerializer.Deserialize<AppDatabase>(File.ReadAllText(Path.Combine(pending, "database.json")))!;
         var store = new LocalStore(dataDirectory);
         store.ReplaceWith(db);
-        var info = File.Exists(Path.Combine(pending, "info.txt")) ? File.ReadAllText(Path.Combine(pending, "info.txt")).Split('|') : new[] { "kopia", "", "0" };
+        var info = File.Exists(Path.Combine(pending, "info.txt")) ? File.ReadAllText(Path.Combine(pending, "info.txt")).Split('|') : new[] { L.T("kopia"), "", "0" };
         Directory.Delete(pending, true);
-        return $"Przywrócono kopię {info[0]} z {info[1]}. Poprzednie dane zachowano w folderze {Path.GetFileName(keep)}."
-               + (info.Length > 2 && info[2] != "0" ? $" {info[2]} haseł trzeba wpisać ponownie (kopia bez hasła z innego konta Windows)." : "");
+        return L.T($"Przywrócono kopię {info[0]} z {info[1]}. Poprzednie dane zachowano w folderze {Path.GetFileName(keep)}.")
+               + (info.Length > 2 && info[2] != "0" ? L.T($" {info[2]} haseł trzeba wpisać ponownie (kopia bez hasła z innego konta Windows).") : "");
     }
 
     // ── helpers ────────────────────────────────────────────────
@@ -198,7 +199,7 @@ public static class RacklineBackup
         var nonce = raw[..12]; var tag = raw[12..28]; var cipher = raw[28..];
         var plain = new byte[cipher.Length];
         try { using var aes = new AesGcm(key, 16); aes.Decrypt(nonce, cipher, tag, plain); }
-        catch (CryptographicException) { throw new UnauthorizedAccessException("Nieprawidłowe hasło kopii."); }
+        catch (CryptographicException) { throw new UnauthorizedAccessException(L.T("Nieprawidłowe hasło kopii.")); }
         return Encoding.UTF8.GetString(plain);
     }
 }

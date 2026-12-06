@@ -331,6 +331,24 @@ Zakładki **Skrypty**, **CAPsMAN** i **Kontenery** — te same warunki co 3.13 /
 - Kod: `Services/MikroTik/` (`Scripts`, `Capsman`, `Containers`), widok `ViewModels/MikroTikSystem.cs` i `Views/MikroTikSystemView.xaml`,
   testy `tests/Rackline.Tests/MikroTikPart3Tests.cs`.
 
+## Język interfejsu (3.17)
+
+Interfejs po polsku i po angielsku. Ustawienia → Ogólne → „Język · Language”: Automatycznie (polski dla polskiego Windows,
+inaczej angielski), Polski albo English; zmiana działa po ponownym uruchomieniu.
+
+- Źródłem jest polski tekst w kodzie — on jest kluczem. Tłumaczenia: `src/Rackline/Assets/i18n/<język>/*.json`
+  (`"tekst polski": "tłumaczenie"`), osadzone w exe i scalane; brak klucza = tekst polski.
+- C#: `L.T("Zapisz")` albo `L.T($"Usunięto trasę {dst}")` — klucz `"Usunięto trasę {0}"` (dziury jako `{0}`, `{1}`…,
+  tłumaczenie ma te same znaczniki). `Fmt.Pl(n, jeden, kilka, wiele)` po angielsku zwraca tłumaczenie `jeden` albo `wiele`.
+- XAML: dosłowne teksty nie wymagają zmian — `XamlTranslator` tłumaczy przy załadowaniu `TextBlock.Text` / `Run`, `Tag`
+  (podpowiedź pola) i `ToolTip` TextBox oraz `Window.Title`; tekstowa zawartość przycisków, zakładek i list idzie przez
+  domyślny szablon `string` z `TrConverter`. Identyfikatory porównywane w kodzie (nazwy zakładek, opcje wyboru) zostają po
+  polsku w view modelach — tłumaczone tylko na ekranie (`{Binding X, Converter={StaticResource Tr}}`).
+- Nie tłumaczymy: poleceń wysyłanych do urządzeń, wartości zapisywanych w bazie, stałych i etykiet `case`.
+  Dane przykładowe powstają w języku Windows.
+- Test `Every_interface_text_has_an_english_translation` pilnuje, że każdy tekst z `L.T` / `Fmt.Pl` i każdy dosłowny tekst
+  XAML ma tłumaczenie; `I18N_REPORT=<plik>` zapisuje braki i polskie literały spoza `L.T` per plik.
+
 ## Firmware serwerów Dell / HPE (3.14)
 
 Zakładka **Firmware** serwera z loginem kontrolera Redfish (iDRAC, iLO, Lenovo XCC, Supermicro). Lista komponentów z

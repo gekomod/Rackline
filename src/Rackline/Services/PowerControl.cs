@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.Text;
+using Rackline.Infrastructure;
 using Rackline.Models;
 using Renci.SshNet;
 
@@ -40,9 +41,9 @@ public static class PowerControl
         var wol = WakeOnLan.MacFor(db, d) is { } mac ? $"Wake-on-LAN ({mac.ToUpperInvariant()})" : "";
         return KindOf(d, cred) switch
         {
-            Kind.Bmc => new PowerPlan("kontroler iDRAC / iLO (Redfish)", "kontroler (Redfish)", "kontroler (Redfish)", true),
+            Kind.Bmc => new PowerPlan(L.T("kontroler iDRAC / iLO (Redfish)"), L.T("kontroler (Redfish)"), L.T("kontroler (Redfish)"), true),
             Kind.MikroTik => new PowerPlan(wol, d.Access == "rest" ? "REST API (/system reboot)" : "SSH (/system reboot)", d.Access == "rest" ? "REST API (/system shutdown)" : "SSH (/system shutdown)", false),
-            Kind.Xiaomi => new PowerPlan(wol, "API panelu Xiaomi", "API panelu Xiaomi", false),
+            Kind.Xiaomi => new PowerPlan(wol, L.T("API panelu Xiaomi"), L.T("API panelu Xiaomi"), false),
             Kind.LinuxOrWindows => new PowerPlan(wol, "SSH (shutdown -r / shutdown /r)", "SSH (shutdown -h / shutdown /s)", false),
             Kind.SwitchCli => new PowerPlan(wol, "SSH (reload)", "", false),
             _ => new PowerPlan(wol, "", "", false),
@@ -56,9 +57,9 @@ public static class PowerControl
         var kind = KindOf(d, cred);
         if (action == PowerAction.On && kind != Kind.Bmc)
         {
-            var mac = WakeOnLan.MacFor(db, d) ?? throw new InvalidOperationException("Nieznany adres MAC — włączenie możliwe tylko przez Wake-on-LAN albo kontroler iDRAC/iLO.");
+            var mac = WakeOnLan.MacFor(db, d) ?? throw new InvalidOperationException(L.T("Nieznany adres MAC — włączenie możliwe tylko przez Wake-on-LAN albo kontroler iDRAC/iLO."));
             var n = await WakeOnLan.SendAsync(mac, d.Ip);
-            return $"Wysłano Wake-on-LAN do {mac.ToUpperInvariant()} ({n} pakietów). Urządzenie musi mieć włączone WoL w BIOS / karcie sieciowej.";
+            return L.T($"Wysłano Wake-on-LAN do {mac.ToUpperInvariant()} ({n} pakietów). Urządzenie musi mieć włączone WoL w BIOS / karcie sieciowej.");
         }
         switch (kind)
         {
@@ -66,29 +67,29 @@ public static class PowerControl
             {
                 using var rf = new Redfish(d, cred!, onCert);
                 var sys = await rf.SystemAsync();
-                string Pick(params string[] prefs) => prefs.FirstOrDefault(sys.ResetTypes.Contains) ?? throw new RestException("Kontroler nie obsługuje tej operacji (" + string.Join(", ", sys.ResetTypes) + ").");
+                string Pick(params string[] prefs) => prefs.FirstOrDefault(sys.ResetTypes.Contains) ?? throw new RestException(L.T($"Kontroler nie obsługuje tej operacji ({string.Join(", ", sys.ResetTypes)})."));
                 var type = action switch
                 {
-                    PowerAction.On => sys.PowerState == "On" ? throw new RestException("Serwer jest już włączony.") : Pick("On", "PushPowerButton", "ForceOn"),
+                    PowerAction.On => sys.PowerState == "On" ? throw new RestException(L.T("Serwer jest już włączony.")) : Pick("On", "PushPowerButton", "ForceOn"),
                     PowerAction.Restart => force ? Pick("ForceRestart", "PowerCycle", "GracefulRestart") : Pick("GracefulRestart", "ForceRestart", "PowerCycle"),
                     _ => force ? Pick("ForceOff", "GracefulShutdown") : Pick("GracefulShutdown", "PushPowerButton", "ForceOff"),
                 };
                 await rf.ResetAsync(sys, type);
-                return $"Kontroler przyjął polecenie {type} ({Redfish.Label(type)}).";
+                return L.T($"Kontroler przyjął polecenie {type} ({Redfish.Label(type)}).");
             }
             case Kind.MikroTik:
                 if (action == PowerAction.Restart) await MikroTikUpdates.RebootAsync(d, cred!, onCert, onHostKey, ct);
                 else await ShutdownMikroTik(d, cred!, onCert, onHostKey, ct);
-                return action == PowerAction.Restart ? "Router uruchamia się ponownie (zwykle 1–2 min)." : "Router wyłącza się — włączysz go ponownie przyciskiem zasilania lub odłączając zasilanie.";
+                return action == PowerAction.Restart ? L.T("Router uruchamia się ponownie (zwykle 1–2 min).") : L.T("Router wyłącza się — włączysz go ponownie przyciskiem zasilania lub odłączając zasilanie.");
             case Kind.Xiaomi:
                 await XiaomiRouter.SystemActionAsync(d.Ip, Secrets.Unprotect(cred!.PasswordEnc), action == PowerAction.Restart ? "reboot" : "shutdown", ct);
-                return action == PowerAction.Restart ? "Router Xiaomi uruchamia się ponownie (ok. 2 min)." : "Router Xiaomi wyłącza się.";
+                return action == PowerAction.Restart ? L.T("Router Xiaomi uruchamia się ponownie (ok. 2 min).") : L.T("Router Xiaomi wyłącza się.");
             case Kind.LinuxOrWindows:
                 return await Task.Run(() => SshServer(d, cred!, action, onHostKey), ct);
             case Kind.SwitchCli when action == PowerAction.Restart:
                 return await Task.Run(() => SwitchReload(d, cred!, onHostKey), ct);
             default:
-                throw new InvalidOperationException("Brak sposobu wykonania tej operacji dla urządzenia (podaj login i hasło w edycji urządzenia).");
+                throw new InvalidOperationException(L.T("Brak sposobu wykonania tej operacji dla urządzenia (podaj login i hasło w edycji urządzenia)."));
         }
     }
 
@@ -131,8 +132,8 @@ public static class PowerControl
                     using var win = client.CreateCommand(action == PowerAction.Restart ? "shutdown /r /t 5 /c \"Rackline\"" : "shutdown /s /t 5 /c \"Rackline\"");
                     win.CommandTimeout = TimeSpan.FromSeconds(15);
                     win.Execute();
-                    if (win.ExitStatus is { } ec && ec != 0) throw new InvalidOperationException("Windows odrzucił polecenie: " + (win.Error + win.Result).Trim());
-                    return action == PowerAction.Restart ? "Windows uruchomi się ponownie za 5 s." : "Windows wyłączy się za 5 s.";
+                    if (win.ExitStatus is { } ec && ec != 0) throw new InvalidOperationException(L.T($"Windows odrzucił polecenie: {(win.Error + win.Result).Trim()}"));
+                    return action == PowerAction.Restart ? L.T("Windows uruchomi się ponownie za 5 s.") : L.T("Windows wyłączy się za 5 s.");
                 }
             }
             var verb = action == PowerAction.Restart ? "-r" : "-h";
@@ -151,13 +152,13 @@ public static class PowerControl
             var err = (cmd.Error ?? "").Trim();
             if (cmd.ExitStatus is { } code && code != 0)
                 throw new InvalidOperationException(err.Contains("password") || err.Contains("sudoers") || err.Contains("not allowed")
-                    ? $"Użytkownik {cred.Username} nie może wykonać shutdown przez sudo. Dodaj w /etc/sudoers.d/rackline: {cred.Username} ALL=(root) NOPASSWD: /usr/sbin/shutdown"
-                    : "Serwer odrzucił polecenie: " + (err.Length > 0 ? err : $"kod {code}"));
+                    ? L.T($"Użytkownik {cred.Username} nie może wykonać shutdown przez sudo. Dodaj w /etc/sudoers.d/rackline: {cred.Username} ALL=(root) NOPASSWD: /usr/sbin/shutdown")
+                    : L.T($"Serwer odrzucił polecenie: {(err.Length > 0 ? err : L.T($"kod {code}"))}"));
             return Done(action);
         }
         finally { try { client.Disconnect(); } catch (Exception) { } }
 
-        static string Done(PowerAction a) => a == PowerAction.Restart ? "Serwer uruchamia się ponownie." : "Serwer wyłącza się — włączysz go Wake-on-LAN albo przyciskiem.";
+        static string Done(PowerAction a) => a == PowerAction.Restart ? L.T("Serwer uruchamia się ponownie.") : L.T("Serwer wyłącza się — włączysz go Wake-on-LAN albo przyciskiem.");
     }
 
     /// <summary>Switch CLI (Allied Telesis AW+, Cisco IOS, Aruba): "reload" and confirm the prompt.</summary>
@@ -179,12 +180,12 @@ public static class PowerControl
         shell.WriteLine("reload");
         var prompt = Read(2500);
         if (prompt.Contains("Invalid", StringComparison.OrdinalIgnoreCase) || prompt.Contains("% ", StringComparison.Ordinal) && !prompt.Contains("confirm") && !prompt.Contains("y/n"))
-            throw new InvalidOperationException("Przełącznik odrzucił „reload”: " + prompt.Trim().Split('\n').Last());
+            throw new InvalidOperationException(L.T($"Przełącznik odrzucił „reload”: {prompt.Trim().Split('\n').Last()}"));
         // AW+: "reboot system? (y/n):", Cisco: "Proceed with reload? [confirm]", Aruba: "Continue (y/n)?"
         if (prompt.Contains("modified", StringComparison.OrdinalIgnoreCase) && prompt.Contains("save", StringComparison.OrdinalIgnoreCase)) { shell.WriteLine("n"); prompt = Read(2000); }
         shell.WriteLine(prompt.Contains("[confirm]") ? "" : "y");
         Read(1500);
         try { client.Disconnect(); } catch (Exception) { }
-        return "Przełącznik uruchamia się ponownie (zwykle 2–5 min).";
+        return L.T("Przełącznik uruchamia się ponownie (zwykle 2–5 min).");
     }
 }

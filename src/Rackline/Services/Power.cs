@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Services;
@@ -27,7 +28,7 @@ public static class WakeOnLan
     public static byte[] MagicPacket(string mac)
     {
         var bytes = mac.Split(':', '-').Select(h => Convert.ToByte(h, 16)).ToArray();
-        if (bytes.Length != 6) throw new ArgumentException("Nieprawidłowy adres MAC.");
+        if (bytes.Length != 6) throw new ArgumentException(L.T("Nieprawidłowy adres MAC."));
         var packet = new byte[102];
         for (var i = 0; i < 6; i++) packet[i] = 0xFF;
         for (var r = 0; r < 16; r++) Array.Copy(bytes, 0, packet, 6 + r * 6, 6);
@@ -97,13 +98,13 @@ public sealed partial class Redfish : IDisposable
         HttpResponseMessage resp;
         try { resp = await _http.GetAsync(_base + path); }
         catch (HttpRequestException ex) when (ex.InnerException is System.Security.Authentication.AuthenticationException)
-        { throw new RestException("Certyfikat kontrolera (iDRAC/iLO) zmienił się — sprawdź urządzenie i zresetuj zapamiętany certyfikat w edycji.", ex) { Unreachable = true }; }
+        { throw new RestException(L.T("Certyfikat kontrolera (iDRAC/iLO) zmienił się — sprawdź urządzenie i zresetuj zapamiętany certyfikat w edycji."), ex) { Unreachable = true }; }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-        { throw new RestException("Kontroler nie odpowiada przez HTTPS (Redfish): " + ex.Message, ex) { Unreachable = true }; }
+        { throw new RestException(L.T($"Kontroler nie odpowiada przez HTTPS (Redfish): {ex.Message}"), ex) { Unreachable = true }; }
         using (resp)
         {
-            if (resp.StatusCode == HttpStatusCode.Unauthorized) throw new RestException("Redfish: nieprawidłowy login lub hasło kontrolera (iDRAC/iLO).") { AuthFailed = true };
-            if (!resp.IsSuccessStatusCode) throw new RestException($"Redfish: HTTP {(int)resp.StatusCode} dla {path} (Redfish wyłączony albo starsza wersja firmware).");
+            if (resp.StatusCode == HttpStatusCode.Unauthorized) throw new RestException(L.T("Redfish: nieprawidłowy login lub hasło kontrolera (iDRAC/iLO).")) { AuthFailed = true };
+            if (!resp.IsSuccessStatusCode) throw new RestException(L.T($"Redfish: HTTP {(int)resp.StatusCode} dla {path} (Redfish wyłączony albo starsza wersja firmware)."));
             return JsonDocument.Parse(await resp.Content.ReadAsStringAsync()).RootElement.Clone();
         }
     }
@@ -114,7 +115,7 @@ public sealed partial class Redfish : IDisposable
     {
         var systems = await Get("/redfish/v1/Systems");
         var path = systems.TryGetProperty("Members", out var m) && m.ValueKind == JsonValueKind.Array && m.GetArrayLength() > 0 ? S(m[0], "@odata.id") : "";
-        if (path.Length == 0) throw new RestException("Redfish: brak systemu w /redfish/v1/Systems.");
+        if (path.Length == 0) throw new RestException(L.T("Redfish: brak systemu w /redfish/v1/Systems."));
         var sys = await Get(path);
         var types = new List<string>();
         var target = path + "/Actions/ComputerSystem.Reset";
@@ -130,7 +131,7 @@ public sealed partial class Redfish : IDisposable
 
     public async Task ResetAsync(SystemInfo sys, string resetType)
     {
-        if (!sys.ResetTypes.Contains(resetType)) throw new RestException($"Kontroler nie obsługuje operacji {resetType}.");
+        if (!sys.ResetTypes.Contains(resetType)) throw new RestException(L.T($"Kontroler nie obsługuje operacji {resetType}."));
         var body = new StringContent(JsonSerializer.Serialize(new { ResetType = resetType }), Encoding.UTF8, "application/json");
         HttpResponseMessage resp;
         try { resp = await _http.PostAsync(_base + sys.ResetTarget, body); }
@@ -139,18 +140,18 @@ public sealed partial class Redfish : IDisposable
             if (!resp.IsSuccessStatusCode)
             {
                 var text = await resp.Content.ReadAsStringAsync();
-                throw new RestException($"Redfish odrzucił {resetType}: HTTP {(int)resp.StatusCode}{(text.Contains("Message") ? " — " + System.Text.RegularExpressions.Regex.Match(text, "\"Message\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value : "")}");
+                throw new RestException(L.T($"Redfish odrzucił {resetType}: HTTP {(int)resp.StatusCode}{(text.Contains("Message") ? " — " + System.Text.RegularExpressions.Regex.Match(text, "\"Message\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value : "")}"));
             }
     }
 
     public static string Label(string resetType) => resetType switch
     {
-        "On" => "Włącz", "GracefulShutdown" => "Wyłącz (łagodnie, przez system)", "ForceOff" => "Wyłącz natychmiast (odcięcie zasilania)",
-        "GracefulRestart" => "Uruchom ponownie (łagodnie)", "ForceRestart" => "Uruchom ponownie natychmiast (reset)", "PowerCycle" => "Cykl zasilania",
-        "Nmi" => "Przerwanie NMI (diagnostyka)", "PushPowerButton" => "Naciśnij przycisk zasilania", "ForceOn" => "Wymuś włączenie", _ => resetType,
+        "On" => L.T("Włącz"), "GracefulShutdown" => L.T("Wyłącz (łagodnie, przez system)"), "ForceOff" => L.T("Wyłącz natychmiast (odcięcie zasilania)"),
+        "GracefulRestart" => L.T("Uruchom ponownie (łagodnie)"), "ForceRestart" => L.T("Uruchom ponownie natychmiast (reset)"), "PowerCycle" => L.T("Cykl zasilania"),
+        "Nmi" => L.T("Przerwanie NMI (diagnostyka)"), "PushPowerButton" => L.T("Naciśnij przycisk zasilania"), "ForceOn" => L.T("Wymuś włączenie"), _ => resetType,
     };
 
-    public static string StateLabel(string s) => s switch { "On" => "włączony", "Off" => "wyłączony", "PoweringOn" => "włączanie…", "PoweringOff" => "wyłączanie…", "" => "nieznany", _ => s };
+    public static string StateLabel(string s) => s switch { "On" => L.T("włączony"), "Off" => L.T("wyłączony"), "PoweringOn" => L.T("włączanie…"), "PoweringOff" => L.T("wyłączanie…"), "" => L.T("nieznany"), _ => s };
 
     /// <summary>Device looks like a server management controller (iDRAC / iLO / BMC).</summary>
     public static bool Supported(Device d) => !d.IsDemo && d.Type == DeviceType.Server && d.Access is "snmp" or "ping" && (d.Live?.HardwareStatus != null

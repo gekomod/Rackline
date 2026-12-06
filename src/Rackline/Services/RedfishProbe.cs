@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net.Http;
 using System.Text.Json;
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Services;
@@ -142,14 +143,14 @@ public static partial class RedfishProbe
             var outW = N(ps, "LastPowerOutputWatts") ?? N(ps, "PowerOutputWatts");
             var inV = N(ps, "LineInputVoltage");
             var cap = N(ps, "PowerCapacityWatts");
-            var name = S(ps, "Name") is { Length: > 0 } n && !n.Equals("HpeServerPowerSupply", StringComparison.OrdinalIgnoreCase) && !n.StartsWith("Hp", StringComparison.Ordinal) ? n : $"Zasilacz {bay}";
+            var name = S(ps, "Name") is { Length: > 0 } n && !n.Equals("HpeServerPowerSupply", StringComparison.OrdinalIgnoreCase) && !n.StartsWith("Hp", StringComparison.Ordinal) ? n : L.T($"Zasilacz {bay}");
             psus.Add(new HwComponent
             {
                 Kind = "psu", Name = name,
                 Value = outW is > 0 ? $"{outW:0} W" : "—",
                 Detail = string.Join(" · ", new[]
                 {
-                    inV is > 0 ? $"wejście {inV:0} V" : "", cap is > 0 ? $"maks. {cap:0} W" : "", S(ps, "Model"), S(ps, "FirmwareVersion") is { Length: > 0 } fw ? "FW " + fw : "",
+                    inV is > 0 ? L.T($"wejście {inV:0} V") : "", cap is > 0 ? L.T($"maks. {cap:0} W") : "", S(ps, "Model"), S(ps, "FirmwareVersion") is { Length: > 0 } fw ? "FW " + fw : "",
                 }.Where(x => x.Length > 0)),
                 Number = outW, Number2 = inV is > 0 ? inV : null, Max = cap is > 0 ? cap : null,
                 Status = Health(st) ?? "unknown",
@@ -171,7 +172,7 @@ public static partial class RedfishProbe
             volts.Add(new HwComponent
             {
                 Kind = "volt", Name = S(v, "Name"), Value = $"{rv:0.###} V", Number = rv, Max = crit,
-                Detail = (N(v, "LowerThresholdCritical"), crit) is ({ } lo, { } hi) ? $"zakres {lo:0.##}–{hi:0.##} V" : "",
+                Detail = (N(v, "LowerThresholdCritical"), crit) is ({ } lo, { } hi) ? L.T($"zakres {lo:0.##}–{hi:0.##} V") : "",
                 Status = Health(Obj(v, "Status")) ?? "unknown",
             });
         }
@@ -197,7 +198,7 @@ public static partial class RedfishProbe
             {
                 Kind = "temp", Name = S(s, "Name") is { Length: > 0 } n ? n : S(s, "PhysicalContext"),
                 Value = $"{c:0.#} °C", Number = c, Max = crit, Number2 = crit,
-                Detail = string.Join(" · ", new[] { crit is { } cr ? $"próg {cr:0} °C" : "", Context(S(s, "PhysicalContext")) }.Where(x => x.Length > 0)),
+                Detail = string.Join(" · ", new[] { crit is { } cr ? L.T($"próg {cr:0} °C") : "", Context(S(s, "PhysicalContext")) }.Where(x => x.Length > 0)),
                 Status = Health(Obj(s, "Status")) ?? "unknown",
             });
         }
@@ -228,8 +229,8 @@ public static partial class RedfishProbe
 
     private static string Context(string pc) => pc switch
     {
-        "Intake" => "wlot powietrza", "Exhaust" => "wylot", "CPU" => "procesor", "SystemBoard" => "płyta główna", "PowerSupply" => "zasilacz",
-        "Memory" => "pamięć", "StorageDevice" => "dysk", "NetworkingDevice" => "karta sieciowa", "Backplane" => "backplane", _ => "",
+        "Intake" => L.T("wlot powietrza"), "Exhaust" => L.T("wylot"), "CPU" => L.T("procesor"), "SystemBoard" => L.T("płyta główna"), "PowerSupply" => L.T("zasilacz"),
+        "Memory" => L.T("pamięć"), "StorageDevice" => L.T("dysk"), "NetworkingDevice" => L.T("karta sieciowa"), "Backplane" => "backplane", _ => "",
     };
 
     // ── Network adapters ───────────────────────────────────────
@@ -303,10 +304,10 @@ public static partial class RedfishProbe
             foreach (var e in await Members(rf, eth, 4))
             {
                 if (Obj(e, "InterfaceEnabled") is { ValueKind: JsonValueKind.False }) continue;
-                var name = S(e, "Name") is { Length: > 0 } n ? n : "port kontrolera";
+                var name = S(e, "Name") is { Length: > 0 } n ? n : L.T("port kontrolera");
                 if (name.Contains("Manager", StringComparison.OrdinalIgnoreCase) || name.Contains("iLO", StringComparison.OrdinalIgnoreCase) || name.Contains("iDRAC", StringComparison.OrdinalIgnoreCase))
-                    name = name.Replace("Manager Dedicated Network Interface", "dedykowany").Replace("Manager Shared Network Interface", "współdzielony");
-                nics.Add(Nic($"Kontroler (iLO/iDRAC) · {name}", S(e, "MACAddress"), N(e, "SpeedMbps"), S(e, "LinkStatus"), Ips(e), Health(Obj(e, "Status")), S(e, "HostName")));
+                    name = name.Replace("Manager Dedicated Network Interface", L.T("dedykowany")).Replace("Manager Shared Network Interface", L.T("współdzielony"));
+                nics.Add(Nic(L.T($"Kontroler (iLO/iDRAC) · {name}"), S(e, "MACAddress"), N(e, "SpeedMbps"), S(e, "LinkStatus"), Ips(e), Health(Obj(e, "Status")), S(e, "HostName")));
             }
         }
         catch (RestException ex) when (!ex.Unreachable && !ex.AuthFailed) { }
@@ -321,7 +322,7 @@ public static partial class RedfishProbe
         {
             Kind = "nic", Name = name,
             Value = mac.Length > 0 ? mac.ToUpperInvariant() : "—",
-            Detail = string.Join(" · ", new[] { up ? "link" : down ? "brak linku" : "", speed, ips, extra }.Where(x => x.Length > 0)),
+            Detail = string.Join(" · ", new[] { up ? "link" : down ? L.T("brak linku") : "", speed, ips, extra }.Where(x => x.Length > 0)),
             Number = up ? 1 : down ? 0 : null, Number2 = speedMbps is > 0 ? speedMbps : null,
             // A port without link is normal (unused port) — shown as "unknown"/grey, not as a problem.
             Status = health is "warn" or "critical" ? health : up ? "ok" : "unknown",

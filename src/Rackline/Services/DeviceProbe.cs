@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Lextm.SharpSnmpLib;
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Services;
@@ -38,7 +39,7 @@ public static partial class DeviceProbe
         try { sysVars = snmp.Walk(SysGroup); }
         catch (Lextm.SharpSnmpLib.Messaging.TimeoutException) { sysVars = snmp.Walk(SysGroup); }
         var sys = sysVars.Where(v => v.IsValue()).GroupBy(v => v.Id.ToString()).ToDictionary(g => g.Key, g => g.First());
-        if (sys.Count == 0) throw new SnmpAccessException("SNMP odpowiada, ale nie udostępnia danych systemu — sprawdź widok MIB (view) przypisany do community / grupy użytkownika.");
+        if (sys.Count == 0) throw new SnmpAccessException(L.T("SNMP odpowiada, ale nie udostępnia danych systemu — sprawdź widok MIB (view) przypisany do community / grupy użytkownika."));
         var live = new DeviceLive
         {
             Time = now,
@@ -143,7 +144,7 @@ public static partial class DeviceProbe
             live.Hardware.Add(new HwComponent
             {
                 Kind = "psu", Name = Txt(r, 8).Replace(" Status", ""), Value = Num(r, 6) > 0 ? $"{Num(r, 6) / 10:0} W" : "—",
-                Detail = Num(r, 9) > 0 ? $"wejście {Num(r, 9)} V" : "", Status = DellStatus(Num(r, 5)),
+                Detail = Num(r, 9) > 0 ? L.T($"wejście {Num(r, 9)} V") : "", Status = DellStatus(Num(r, 5)),
             });
         foreach (var (_, r) in Table(snmp, IdracPower, 6, 7))
             if (Num(r, 7) == 26) { live.PowerW = Num(r, 6); break; }   // type 26 = system board power consumption (W)
@@ -165,7 +166,7 @@ public static partial class DeviceProbe
                 live.Hardware.Add(new HwComponent
                 {
                     Kind = "cpu", Name = Txt(r, 26).Replace("CPU.Socket.", "CPU "), Value = Txt(r, 23).Replace("(R)", "").Replace("  ", " "),
-                    Detail = $"{Num(r, 17)} rdzeni / {Num(r, 19)} wątków · {Num(r, 12)} MHz", Number = Num(r, 17), Status = DellStatus(Num(r, 5)),
+                    Detail = L.T($"{Num(r, 17)} rdzeni / {Num(r, 19)} wątków · {Num(r, 12)} MHz"), Number = Num(r, 17), Status = DellStatus(Num(r, 5)),
                 });
             foreach (var (_, r) in Table(snmp, P + "1100.50.1", 5, 8, 14, 15, 21, 22))
             {
@@ -180,7 +181,7 @@ public static partial class DeviceProbe
             foreach (var (_, r) in Table(snmp, "1.3.6.1.4.1.674.10892.5.5.1.20.130.4.1", 2, 3, 4, 6, 11, 24, 55))
             {
                 var gb = Num(r, 11) / 1024.0;
-                var state = Num(r, 4) switch { 2 => "gotowy", 3 => "online", 4 => "obcy", 5 => "offline", 6 => "zablokowany", 7 => "awaria", 8 => "non-RAID", 9 => "usunięty", 10 => "tylko odczyt", _ => "nieznany" };
+                var state = Num(r, 4) switch { 2 => L.T("gotowy"), 3 => "online", 4 => L.T("obcy"), 5 => "offline", 6 => L.T("zablokowany"), 7 => L.T("awaria"), 8 => "non-RAID", 9 => L.T("usunięty"), 10 => L.T("tylko odczyt"), _ => L.T("nieznany") };
                 live.Hardware.Add(new HwComponent
                 {
                     Kind = "disk", Name = Txt(r, 55) is { Length: > 0 } dn ? dn : Txt(r, 2),
@@ -229,11 +230,11 @@ public static partial class DeviceProbe
         foreach (var (idx, r) in Table(snmp, "1.3.6.1.4.1.232.6.2.6.8.1", 3, 4, 5, 6))
         {
             if (Num(r, 4) <= 0) continue;
-            var loc = Num(r, 3) is var l && l > 0 && l < HpLocale.Length ? HpLocale[l] : "czujnik";
+            var loc = Num(r, 3) is var l && l > 0 && l < HpLocale.Length ? L.T(HpLocale[l]) : L.T("czujnik");
             live.Hardware.Add(new HwComponent
             {
                 Kind = "temp", Name = $"{loc} {idx.Split('.').Last()}", Value = $"{Num(r, 4)} °C", Number = Num(r, 4),
-                Detail = Num(r, 5) > 0 ? $"próg {Num(r, 5)} °C" : "", Status = HpCondition(Num(r, 6)),
+                Detail = Num(r, 5) > 0 ? L.T($"próg {Num(r, 5)} °C") : "", Status = HpCondition(Num(r, 6)),
             });
         }
         // cpqHeFltTolFanTable: .3 locale, .4 present (3), .6 speed (2 normal, 3 high), .9 condition, .12 % speed
@@ -242,8 +243,8 @@ public static partial class DeviceProbe
             if (Has(r, 4) && Num(r, 4) != 3) continue;
             live.Hardware.Add(new HwComponent
             {
-                Kind = "fan", Name = $"Wentylator {idx.Split('.').Last()}",
-                Value = Num(r, 12) > 0 ? $"{Num(r, 12)} %" : Num(r, 6) == 3 ? "wysokie obroty" : "normalne obroty",
+                Kind = "fan", Name = L.T($"Wentylator {idx.Split('.').Last()}"),
+                Value = Num(r, 12) > 0 ? $"{Num(r, 12)} %" : Num(r, 6) == 3 ? L.T("wysokie obroty") : L.T("normalne obroty"),
                 Number = Num(r, 12) > 0 ? Num(r, 12) : null, Status = HpCondition(Num(r, 9)),
             });
         }
@@ -251,8 +252,8 @@ public static partial class DeviceProbe
         foreach (var (_, r) in Table(snmp, "1.3.6.1.4.1.232.6.2.9.3.1", 2, 4, 7, 8))
             live.Hardware.Add(new HwComponent
             {
-                Kind = "psu", Name = $"Zasilacz {Num(r, 2)}", Value = Num(r, 7) > 0 ? $"{Num(r, 7)} W" : "—",
-                Detail = Num(r, 8) > 0 ? $"maks. {Num(r, 8)} W" : "", Number = Num(r, 7), Status = HpCondition(Num(r, 4)),
+                Kind = "psu", Name = L.T($"Zasilacz {Num(r, 2)}"), Value = Num(r, 7) > 0 ? $"{Num(r, 7)} W" : "—",
+                Detail = Num(r, 8) > 0 ? L.T($"maks. {Num(r, 8)} W") : "", Number = Num(r, 7), Status = HpCondition(Num(r, 4)),
             });
         var psuW = live.Hardware.Where(h => h.Kind == "psu").Sum(h => h.Number ?? 0);
         if (psuW > 0) live.PowerW = psuW;
@@ -275,7 +276,7 @@ public static partial class DeviceProbe
                 live.Hardware.Add(new HwComponent
                 {
                     Kind = "cpu", Name = $"CPU {idx.Split('.').Last()}", Value = Txt(r, 3),
-                    Detail = string.Join(" · ", new[] { Num(r, 15) > 0 ? $"{Num(r, 15)} rdzeni" + (Num(r, 25) > 0 ? $" / {Num(r, 25)} wątków" : "") : "", Num(r, 4) > 0 ? $"{Num(r, 4)} MHz" : "" }.Where(x => x.Length > 0)),
+                    Detail = string.Join(" · ", new[] { Num(r, 15) > 0 ? L.T($"{Num(r, 15)} rdzeni") + (Num(r, 25) > 0 ? L.T($" / {Num(r, 25)} wątków") : "") : "", Num(r, 4) > 0 ? $"{Num(r, 4)} MHz" : "" }.Where(x => x.Length > 0)),
                     Number = Num(r, 15), Status = Num(r, 6) switch { 2 => "ok", 3 => "warn", 4 => "critical", _ => "unknown" },
                 });
             // cpqHeResMem2ModuleTable: .6 size KB, .13 location, .19 status (2 notPresent), .20 condition
@@ -296,9 +297,9 @@ public static partial class DeviceProbe
                 var link = Num(r, 14) switch { 2 => true, 4 => false, _ => (bool?)null };
                 live.Hardware.Add(new HwComponent
                 {
-                    Kind = "nic", Name = Num(r, 5) > 0 ? $"Karta w slocie {Num(r, 5)} · port {Num(r, 10)}" : $"Karta wbudowana · port {(Num(r, 10) > 0 ? Num(r, 10) : idx.Split('.').Last())}",
+                    Kind = "nic", Name = Num(r, 5) > 0 ? L.T($"Karta w slocie {Num(r, 5)} · port {Num(r, 10)}") : L.T($"Karta wbudowana · port {(Num(r, 10) > 0 ? Num(r, 10).ToString() : idx.Split('.').Last())}"),
                     Value = mac.Length > 0 ? mac : "—",
-                    Detail = string.Join(" · ", new[] { link == true ? "link" : link == false ? "brak linku" : "", speed > 0 ? (speed >= 1000 ? $"{speed / 1000:0.#} Gb/s" : $"{speed:0} Mb/s") : "", Num(r, 11) == 3 ? "full duplex" : Num(r, 11) == 2 ? "half duplex" : "" }.Where(x => x.Length > 0)),
+                    Detail = string.Join(" · ", new[] { link == true ? "link" : link == false ? L.T("brak linku") : "", speed > 0 ? (speed >= 1000 ? $"{speed / 1000:0.#} Gb/s" : $"{speed:0} Mb/s") : "", Num(r, 11) == 3 ? "full duplex" : Num(r, 11) == 2 ? "half duplex" : "" }.Where(x => x.Length > 0)),
                     Number = link switch { true => 1, false => 0, _ => null }, Number2 = speed > 0 ? speed : null,
                     Status = Num(r, 12) switch { 3 => "warn", 4 => "critical", _ => link == true ? "ok" : "unknown" },
                 });
@@ -310,7 +311,7 @@ public static partial class DeviceProbe
                 var gb = Num(r, 45) / 1024.0;
                 live.Hardware.Add(new HwComponent
                 {
-                    Kind = "disk", Name = Txt(r, 64) is { Length: > 0 } loc ? loc : $"Dysk {idx}", Value = gb >= 1000 ? $"{gb / 1024:0.##} TB" : gb > 0 ? $"{gb:0} GB" : "—",
+                    Kind = "disk", Name = Txt(r, 64) is { Length: > 0 } loc ? loc : L.T($"Dysk {idx}"), Value = gb >= 1000 ? $"{gb / 1024:0.##} TB" : gb > 0 ? $"{gb:0} GB" : "—",
                     Detail = Txt(r, 3), Number = gb, Status = Num(r, 6) switch { 2 => "ok", 3 => "critical", 4 => "warn", _ => "unknown" },
                 });
             }

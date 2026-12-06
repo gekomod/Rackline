@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using Lextm.SharpSnmpLib;
 using Lextm.SharpSnmpLib.Messaging;
 using Lextm.SharpSnmpLib.Security;
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Services;
@@ -44,7 +45,7 @@ public sealed class SnmpSession
         else if (write)
         {
             var community = Secrets.Unprotect(cred?.WriteCommunityEnc);
-            if (community.Length == 0) throw new InvalidOperationException("Brak community z zapisem — ustaw je w danych logowania.");
+            if (community.Length == 0) throw new InvalidOperationException(L.T("Brak community z zapisem — ustaw je w danych logowania."));
             _community = new OctetString(community);
         }
         else
@@ -101,16 +102,16 @@ public sealed class SnmpSession
             0, 1, new List<Variable> { new(new ObjectIdentifier(oid)) }, _privacy!, Messenger.MaxMessageSize, _report!);
         ISnmpMessage reply;
         try { reply = request.GetResponse(_timeout, _endpoint); }
-        catch (DecryptionException) { throw new SnmpAccessException("SNMP v3: błąd odszyfrowania odpowiedzi — sprawdź hasło i protokół szyfrowania (AES/DES)."); }
+        catch (DecryptionException) { throw new SnmpAccessException(L.T("SNMP v3: błąd odszyfrowania odpowiedzi — sprawdź hasło i protokół szyfrowania (AES/DES).")); }
         if (reply is not ReportMessage) return;
         var oids = string.Join(" ", reply.Variables().Select(v => v.Id.ToString()));
         throw new SnmpAccessException("SNMP v3: " + (
-            oids.Contains("1.3.6.1.6.3.15.1.1.3") ? "nieznany użytkownik — sprawdź nazwę użytkownika (np. show snmp user)."
-            : oids.Contains("1.3.6.1.6.3.15.1.1.5") ? "błędne hasło uwierzytelniania lub protokół (SHA / SHA256 / MD5)."
-            : oids.Contains("1.3.6.1.6.3.15.1.1.6") ? "błąd odszyfrowania — sprawdź hasło i protokół szyfrowania (AES / DES)."
-            : oids.Contains("1.3.6.1.6.3.15.1.1.1") ? "nieobsługiwany poziom bezpieczeństwa — sprawdź, czy użytkownik wymaga szyfrowania (priv)."
-            : oids.Contains("1.3.6.1.6.3.15.1.1.2") ? "niezgodność czasu silnika SNMP — spróbuj ponownie."
-            : "urządzenie odrzuciło zapytanie (" + oids + ")."));
+            oids.Contains("1.3.6.1.6.3.15.1.1.3") ? L.T("nieznany użytkownik — sprawdź nazwę użytkownika (np. show snmp user).")
+            : oids.Contains("1.3.6.1.6.3.15.1.1.5") ? L.T("błędne hasło uwierzytelniania lub protokół (SHA / SHA256 / MD5).")
+            : oids.Contains("1.3.6.1.6.3.15.1.1.6") ? L.T("błąd odszyfrowania — sprawdź hasło i protokół szyfrowania (AES / DES).")
+            : oids.Contains("1.3.6.1.6.3.15.1.1.1") ? L.T("nieobsługiwany poziom bezpieczeństwa — sprawdź, czy użytkownik wymaga szyfrowania (priv).")
+            : oids.Contains("1.3.6.1.6.3.15.1.1.2") ? L.T("niezgodność czasu silnika SNMP — spróbuj ponownie.")
+            : L.T($"urządzenie odrzuciło zapytanie ({oids}).")));
     }
 
     private List<Variable> WalkCore(string oid)
@@ -166,7 +167,7 @@ public sealed class SnmpSession
             status = reply.Pdu().ErrorStatus.ToErrorCode();
             if (status == ErrorCode.NoError) return;
         }
-        throw new SnmpWriteException($"Switch odmówił zapisu ({status}) — ustaw community z zapisem / użytkownika SNMPv3 z prawem zapisu.");
+        throw new SnmpWriteException(L.T($"Switch odmówił zapisu ({status}) — ustaw community z zapisem / użytkownika SNMPv3 z prawem zapisu."));
     }
 }
 

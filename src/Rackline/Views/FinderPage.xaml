@@ -45,13 +45,13 @@
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="170"/><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="260"/>
                                                         </Grid.ColumnDefinitions>
-                                                        <TextBlock Text="{Binding Where}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis">
+                                                        <TextBlock Text="{Binding Where, Converter={StaticResource Tr}}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis">
                                                             <TextBlock.Style>
                                                                 <Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding Current}" Value="False"><Setter Property="Opacity" Value="0.55"/></DataTrigger></Style.Triggers></Style>
                                                             </TextBlock.Style>
                                                         </TextBlock>
                                                         <TextBlock Grid.Column="1" Text="{Binding Port}" FontFamily="{StaticResource FontMono}" FontSize="12"/>
-                                                        <TextBlock Grid.Column="2" Text="{Binding How}" Foreground="{DynamicResource Text3}" TextWrapping="Wrap" Margin="0,0,10,0"/>
+                                                        <TextBlock Grid.Column="2" Text="{Binding HowText}" Foreground="{DynamicResource Text3}" TextWrapping="Wrap" Margin="0,0,10,0"/>
                                                         <TextBlock Grid.Column="3" Text="{Binding Seen}" Style="{StaticResource Hint}"/>
                                                     </Grid>
                                                 </Border>

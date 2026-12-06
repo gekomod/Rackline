@@ -1,4 +1,5 @@
 using System.Net.NetworkInformation;
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Services;
@@ -18,15 +19,15 @@ public static class ManagementPort
         var result = new List<(string IfName, string Reason)>();
         void Add(string name, string reason) { if (!result.Any(r => r.IfName == name)) result.Add((name, reason)); }
         if (live.WanName is { Length: > 0 } wan && live.Interfaces.Any(i => i.Name == wan))
-            Add(wan, "port WAN / uplink");
+            Add(wan, L.T("port WAN / uplink"));
         var macs = localMacs.Select(m => m.ToLowerInvariant()).ToHashSet();
         var found = false;
         foreach (var f in live.Fdb.Where(f => macs.Contains(f.Mac.ToLowerInvariant())))
             if (live.Interfaces.FirstOrDefault(i => i.Index == f.IfIndex) is { IsPhysical: true } port)
-            { Add(port.Name, "przez ten port łączy się Rackline"); found = true; }
+            { Add(port.Name, L.T("przez ten port łączy się Rackline")); found = true; }
         if (!found)
             foreach (var i in live.Interfaces.Where(i => i.IsPhysical && i.OperUp))
-                Add(i.Name, "nie ustalono, którym portem łączy się Rackline — może to być ten");
+                Add(i.Name, L.T("nie ustalono, którym portem łączy się Rackline — może to być ten"));
         return result;
     }
 

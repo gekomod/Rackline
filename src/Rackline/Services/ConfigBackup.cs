@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.RegularExpressions;
 using Rackline.Models;
 using Renci.SshNet;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services;
 
@@ -40,7 +41,7 @@ public static class ConfigBackup
             var result = cmd.Execute();
             if (string.IsNullOrWhiteSpace(result))
                 return new Outcome(false, Count(root, device.Host), null,
-                    string.IsNullOrWhiteSpace(cmd.Error) ? $"Urządzenie nie zwróciło konfiguracji (kod wyjścia {cmd.ExitStatus?.ToString() ?? "?"})." : "Błąd polecenia: " + cmd.Error.Trim())
+                    string.IsNullOrWhiteSpace(cmd.Error) ? L.T($"Urządzenie nie zwróciło konfiguracji (kod wyjścia {cmd.ExitStatus?.ToString() ?? "?"}).") : L.T($"Błąd polecenia: {cmd.Error.Trim()}"))
                 { Command = command };
             text = Normalize(result);
             client.Disconnect();
@@ -100,7 +101,7 @@ public static class ConfigBackup
     {
         var name = Path.GetFileNameWithoutExtension(file);
         return DateTime.TryParseExact(name, "yyyyMMdd-HHmmss", null, System.Globalization.DateTimeStyles.None, out var t)
-            ? (t.Date == DateTime.Today ? $"dziś {t:HH:mm}" : t.Date == DateTime.Today.AddDays(-1) ? $"wczoraj {t:HH:mm}" : $"{t:dd.MM HH:mm}")
+            ? (t.Date == DateTime.Today ? L.T($"dziś {t:HH:mm}") : t.Date == DateTime.Today.AddDays(-1) ? L.T($"wczoraj {t:HH:mm}") : $"{t:dd.MM HH:mm}")
             : name;
     }
 

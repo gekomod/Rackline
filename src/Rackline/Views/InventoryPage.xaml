@@ -51,7 +51,7 @@
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="110"/><ColumnDefinition Width="*"/><ColumnDefinition Width="150"/><ColumnDefinition Width="110"/><ColumnDefinition Width="120"/><ColumnDefinition Width="110"/><ColumnDefinition Width="70"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{Binding Kind}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding Kind, Converter={StaticResource Tr}}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
                                         <StackPanel Grid.Column="1" Margin="0,0,12,0" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                                             <TextBlock Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis">
@@ -120,7 +120,7 @@
                                                     <Run Text="{Binding Model, Mode=OneWay}" Foreground="{DynamicResource Text3}"/><Run Text="  "/><Run Text="{Binding Detail, Mode=OneWay}" Foreground="{DynamicResource Muted}" FontSize="12"/>
                                                 </TextBlock>
                                                 <TextBlock Grid.Column="2" Text="{Binding Version}" FontFamily="{StaticResource FontMono}" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                                <c:StatusPill Grid.Column="3" Kind="{Binding Status}" Text="{Binding StatusText}" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                                                <c:StatusPill Grid.Column="3" Kind="{Binding Status}" Text="{Binding StatusText, Converter={StaticResource Tr}}" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                                             </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>

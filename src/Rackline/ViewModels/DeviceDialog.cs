@@ -86,12 +86,12 @@ public sealed class DeviceDialogViewModel : ObservableObject
             _existing.HostKey = null;
             _existing.CertThumbprint = null;
             _shell.Save();
-            _shell.ShowToast("Zapomniano klucz SSH i certyfikat — zostaną zapisane przy następnym połączeniu.");
+            _shell.ShowToast(L.T("Zapomniano klucz SSH i certyfikat — zostaną zapisane przy następnym połączeniu."));
         }, () => _existing != null);
     }
 
-    public string Title => _existing == null ? "Dodaj urządzenie" : $"Edytuj {_existing.Host}";
-    public string SubmitText => _existing == null ? "Dodaj urządzenie" : "Zapisz";
+    public string Title => _existing == null ? L.T("Dodaj urządzenie") : L.T($"Edytuj {_existing.Host}");
+    public string SubmitText => _existing == null ? L.T("Dodaj urządzenie") : L.T("Zapisz");
     public bool IsEdit => _existing != null;
 
     public string Name { get => _name; set => Set(ref _name, value); }
@@ -120,9 +120,9 @@ public sealed class DeviceDialogViewModel : ObservableObject
     public bool IsHv => DeviceProfiles.Get(Profile).Access == "hv";
     public bool ShowLogin => !IsCheck;
     public bool ShowDetect => !IsCheck && !IsHv;
-    public string AddressLabel => IsHttp ? "Adres strony (URL)" : IsDns ? "Serwer DNS (adres IP)" : "Adres IP lub nazwa DNS";
-    public string AddressTag => IsHttp ? "np. https://firma.pl/logowanie" : IsDns ? "np. 192.168.1.10 albo 1.1.1.1" : "np. 192.168.88.1";
-    public string RestPortLabel => IsHv ? "Port API" : "Port REST";
+    public string AddressLabel => IsHttp ? L.T("Adres strony (URL)") : IsDns ? L.T("Serwer DNS (adres IP)") : L.T("Adres IP lub nazwa DNS");
+    public string AddressTag => IsHttp ? L.T("np. https://firma.pl/logowanie") : IsDns ? L.T("np. 192.168.1.10 albo 1.1.1.1") : L.T("np. 192.168.88.1");
+    public string RestPortLabel => IsHv ? L.T("Port API") : L.T("Port REST");
     public string CheckPort { get; set; }
     public string CheckName { get; set; }
     public string CheckExpect { get; set; }
@@ -134,11 +134,11 @@ public sealed class DeviceDialogViewModel : ObservableObject
     public string ProfileHint => DeviceProfiles.Get(Profile).Hint;
     public string LoginLabel => DeviceProfiles.Get(Profile).Access switch
     {
-        "rest" => "Login i hasło (wymagane dla REST API)",
-        "ssh" => "Login i hasło SSH (wymagane — z nich odczytywane są dane)",
-        "xiaomi" => "Hasło administratora routera (login: admin — jak do panelu WWW)",
-        "hv" => DeviceProfiles.HvKind(Profile) == "hyperv" ? "Konto administratora hosta Hyper-V (DOMENA\\użytkownik) i hasło" : "Login i hasło API hiperwizora (wystarczy tylko do odczytu)",
-        _ => "Login i hasło (SSH: konsola i kopie konfiguracji)",
+        "rest" => L.T("Login i hasło (wymagane dla REST API)"),
+        "ssh" => L.T("Login i hasło SSH (wymagane — z nich odczytywane są dane)"),
+        "xiaomi" => L.T("Hasło administratora routera (login: admin — jak do panelu WWW)"),
+        "hv" => DeviceProfiles.HvKind(Profile) == "hyperv" ? L.T("Konto administratora hosta Hyper-V (DOMENA\\użytkownik) i hasło") : L.T("Login i hasło API hiperwizora (wystarczy tylko do odczytu)"),
+        _ => L.T("Login i hasło (SSH: konsola i kopie konfiguracji)"),
     };
     public bool ShowSnmp => DeviceProfiles.Get(Profile).Access is "snmp" or "auto";
     public bool ShowRest => DeviceProfiles.Get(Profile).Access is "rest" or "auto";
@@ -150,8 +150,8 @@ public sealed class DeviceDialogViewModel : ObservableObject
     public string WriteCommunity { get; set; } = "";
     /// <summary>Cisco enable password; empty = keep the stored one.</summary>
     public string EnablePassword { get; set; } = "";
-    public string WriteCommunityHint => HasStoredWriteCommunity ? "zapisane — pozostaw puste, aby nie zmieniać" : "opcjonalnie — do zmiany portów (Allied Telesis)";
-    public string EnableHint => HasStoredEnable ? "zapisane — pozostaw puste, aby nie zmieniać" : "opcjonalnie — Cisco, gdy login nie daje od razu pełnych uprawnień";
+    public string WriteCommunityHint => HasStoredWriteCommunity ? L.T("zapisane — pozostaw puste, aby nie zmieniać") : L.T("opcjonalnie — do zmiany portów (Allied Telesis)");
+    public string EnableHint => HasStoredEnable ? L.T("zapisane — pozostaw puste, aby nie zmieniać") : L.T("opcjonalnie — Cisco, gdy login nie daje od razu pełnych uprawnień");
     public bool HasStoredWriteCommunity { get; }
     public bool HasStoredEnable { get; }
 
@@ -169,12 +169,12 @@ public sealed class DeviceDialogViewModel : ObservableObject
     public string PrivPassword { get => _privPassword; set => _privPassword = value; }
     public bool HasStoredAuth { get; }
     public bool HasStoredPriv { get; }
-    public string AuthHint => HasStoredAuth ? "zapisane — puste = bez zmian" : "min. 8 znaków";
-    public string PrivHint => HasStoredPriv ? "zapisane — puste = bez zmian" : "min. 8 znaków";
+    public string AuthHint => HasStoredAuth ? L.T("zapisane — puste = bez zmian") : L.T("min. 8 znaków");
+    public string PrivHint => HasStoredPriv ? L.T("zapisane — puste = bez zmian") : L.T("min. 8 znaków");
     public bool HasStoredPassword { get; }
     public bool HasStoredCommunity { get; }
-    public string PasswordHint => HasStoredPassword ? "zapisane — pozostaw puste, aby nie zmieniać" : "";
-    public string CommunityHint => HasStoredCommunity ? "zapisane — pozostaw puste, aby nie zmieniać" : "puste = public";
+    public string PasswordHint => HasStoredPassword ? L.T("zapisane — pozostaw puste, aby nie zmieniać") : "";
+    public string CommunityHint => HasStoredCommunity ? L.T("zapisane — pozostaw puste, aby nie zmieniać") : L.T("puste = public");
 
     public IReadOnlyList<string> VaultOptions { get; }
     public string Vault { get => _vault; set => Set(ref _vault, value); }
@@ -248,10 +248,10 @@ public sealed class DeviceDialogViewModel : ObservableObject
     {
         Error = null;
         var host = Address.Trim();
-        if (host.Length == 0) { Error = "Podaj adres IP lub nazwę DNS."; return; }
+        if (host.Length == 0) { Error = L.T("Podaj adres IP lub nazwę DNS."); return; }
         Detecting = true;
         Results.Clear();
-        Summary = "Sprawdzanie: ping, REST API, SSH, Winbox, SNMP…";
+        Summary = L.T("Sprawdzanie: ping, REST API, SSH, Winbox, SNMP…");
         try
         {
             var (user, pass) = Login();
@@ -269,9 +269,9 @@ public sealed class DeviceDialogViewModel : ObservableObject
             if (Name.Trim().Length == 0) Name = _caps.Identity ?? _caps.SysName?.Split('.')[0] ?? "";
             if (Model.Trim().Length == 0 && _caps.Board is { Length: > 0 } b) Model = "MikroTik " + b;
             Summary = !_caps.Ping && !_caps.Ssh && !_caps.Snmp && !_caps.Rest && !_caps.Winbox
-                ? "Urządzenie nie odpowiada na żadną metodę — sprawdź adres i zaporę."
-                : $"{(Profile == suggestion.Label ? "Ustawiono" : "Sugerowany")} typ: {suggestion.Label}." + (_caps.RestAuthFailed ? " REST API odpowiada, ale login lub hasło są błędne." : "")
-                  + (_caps.IsMikroTik && !_caps.Rest && Username.Length == 0 ? " Podaj login i hasło, aby korzystać z REST API." : "");
+                ? L.T("Urządzenie nie odpowiada na żadną metodę — sprawdź adres i zaporę.")
+                : (Profile == suggestion.Label ? L.T($"Ustawiono typ: {L.T(suggestion.Label)}.") : L.T($"Sugerowany typ: {L.T(suggestion.Label)}.")) + (_caps.RestAuthFailed ? L.T(" REST API odpowiada, ale login lub hasło są błędne.") : "")
+                  + (_caps.IsMikroTik && !_caps.Rest && Username.Length == 0 ? L.T(" Podaj login i hasło, aby korzystać z REST API.") : "");
         }
         finally { Detecting = false; }
     }
@@ -286,58 +286,58 @@ public sealed class DeviceDialogViewModel : ObservableObject
         if (IsHttp)
         {
             if (!host.Contains("://")) host = "https://" + host;
-            if (!Uri.TryCreate(host, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) { Error = "Podaj pełny adres strony, np. https://firma.pl"; return; }
+            if (!Uri.TryCreate(host, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) { Error = L.T("Podaj pełny adres strony, np. https://firma.pl"); return; }
             url = u.ToString();
             host = u.Host;
         }
-        if (host.Length == 0 || host.Contains(' ')) { Error = IsDns ? "Podaj adres serwera DNS." : "Podaj adres IP lub nazwę DNS."; return; }
+        if (host.Length == 0 || host.Contains(' ')) { Error = IsDns ? L.T("Podaj adres serwera DNS.") : L.T("Podaj adres IP lub nazwę DNS."); return; }
         int checkPort = 0, slowMs = 0, timeoutS = 10;
-        if (IsTcp && (!int.TryParse(CheckPort.Trim(), out checkPort) || checkPort is < 1 or > 65535)) { Error = "Podaj port TCP do sprawdzenia (1–65535)."; return; }
-        if (IsDns && CheckName.Trim().Length == 0) { Error = "Podaj nazwę, o którą ma pytać test DNS (np. firma.pl)."; return; }
-        if (IsCheck && (!int.TryParse(CheckSlow.Trim().Length == 0 ? "0" : CheckSlow.Trim(), out slowMs) || slowMs < 0)) { Error = "Próg wolnej odpowiedzi: liczba milisekund (0 = wyłączony)."; return; }
-        if (IsCheck && (!int.TryParse(CheckTimeout.Trim(), out timeoutS) || timeoutS is < 1 or > 60)) { Error = "Limit czasu: 1–60 sekund."; return; }
+        if (IsTcp && (!int.TryParse(CheckPort.Trim(), out checkPort) || checkPort is < 1 or > 65535)) { Error = L.T("Podaj port TCP do sprawdzenia (1–65535)."); return; }
+        if (IsDns && CheckName.Trim().Length == 0) { Error = L.T("Podaj nazwę, o którą ma pytać test DNS (np. firma.pl)."); return; }
+        if (IsCheck && (!int.TryParse(CheckSlow.Trim().Length == 0 ? "0" : CheckSlow.Trim(), out slowMs) || slowMs < 0)) { Error = L.T("Próg wolnej odpowiedzi: liczba milisekund (0 = wyłączony)."); return; }
+        if (IsCheck && (!int.TryParse(CheckTimeout.Trim(), out timeoutS) || timeoutS is < 1 or > 60)) { Error = L.T("Limit czasu: 1–60 sekund."); return; }
         DateTime? warranty = null;
         if (Warranty.Trim().Length > 0)
         {
             if (!DateTime.TryParseExact(Warranty.Trim(), new[] { "dd.MM.yyyy", "d.M.yyyy", "yyyy-MM-dd" }, System.Globalization.CultureInfo.GetCultureInfo("pl-PL"), System.Globalization.DateTimeStyles.None, out var w))
-            { Error = "Gwarancja: data w formacie dd.mm.rrrr."; ShowAdvanced = true; return; }
+            { Error = L.T("Gwarancja: data w formacie dd.mm.rrrr."); ShowAdvanced = true; return; }
             warranty = w;
         }
         if ((Profile == DeviceProfiles.Auto || Profile == DeviceProfiles.MikroTikRest) && (_caps == null || _caps.Ip != host)) await DetectAsync(applyProfile: false);
-        if (IsHv && Login().Item1.Length == 0 && DeviceProfiles.HvKind(Profile) != "hyperv") { Error = "Podaj login i hasło (albo token API) hiperwizora."; return; }
+        if (IsHv && Login().Item1.Length == 0 && DeviceProfiles.HvKind(Profile) != "hyperv") { Error = L.T("Podaj login i hasło (albo token API) hiperwizora."); return; }
         var profile = DeviceProfiles.Get(Profile == DeviceProfiles.Auto ? (_caps?.Suggest().Label ?? DeviceProfiles.PingOnly) : Profile);
 
         var name = Name.Trim().Length > 0 ? Name.Trim() : IsCheck ? (IsDns ? $"DNS {CheckName.Trim()}" : IsTcp ? $"{host}:{checkPort}" : host) : _caps?.Identity ?? _caps?.SysName?.Split('.')[0] ?? host;
-        if (_db.Devices.Any(d => d != _existing && d.Host.Equals(name, StringComparison.OrdinalIgnoreCase))) { Error = "Urządzenie o tej nazwie już istnieje."; return; }
-        if (!int.TryParse(SshPort, out var sshPort) || sshPort is < 1 or > 65535) { Error = "Nieprawidłowy port SSH."; return; }
-        if (!int.TryParse(SnmpPort, out var snmpPort) || snmpPort is < 1 or > 65535) { Error = "Nieprawidłowy port SNMP."; return; }
-        if (!int.TryParse(RestPort, out var restPort) || restPort is < 1 or > 65535) { Error = "Nieprawidłowy port REST."; return; }
+        if (_db.Devices.Any(d => d != _existing && d.Host.Equals(name, StringComparison.OrdinalIgnoreCase))) { Error = L.T("Urządzenie o tej nazwie już istnieje."); return; }
+        if (!int.TryParse(SshPort, out var sshPort) || sshPort is < 1 or > 65535) { Error = L.T("Nieprawidłowy port SSH."); return; }
+        if (!int.TryParse(SnmpPort, out var snmpPort) || snmpPort is < 1 or > 65535) { Error = L.T("Nieprawidłowy port SNMP."); return; }
+        if (!int.TryParse(RestPort, out var restPort) || restPort is < 1 or > 65535) { Error = L.T("Nieprawidłowy port REST."); return; }
         var (user, pass) = Login();
-        if (profile.Access == "rest" && (user.Length == 0 || pass.Length == 0)) { Error = "Dla MikroTik REST API podaj login i hasło."; return; }
-        if (profile.Access == "ssh" && user.Length == 0) { Error = "Dla odczytu przez SSH podaj login i hasło."; return; }
-        if (profile.Access == "xiaomi" && pass.Length == 0) { Error = "Podaj hasło administratora routera Xiaomi."; return; }
+        if (profile.Access == "rest" && (user.Length == 0 || pass.Length == 0)) { Error = L.T("Dla MikroTik REST API podaj login i hasło."); return; }
+        if (profile.Access == "ssh" && user.Length == 0) { Error = L.T("Dla odczytu przez SSH podaj login i hasło."); return; }
+        if (profile.Access == "xiaomi" && pass.Length == 0) { Error = L.T("Podaj hasło administratora routera Xiaomi."); return; }
         if (profile.Access == "xiaomi" && Username.Trim().Length == 0) Username = "admin";
         if (profile.Access == "snmp" && Vault == NoVault && IsV3)
         {
-            if (V3User.Trim().Length == 0) { Error = "Podaj nazwę użytkownika SNMP v3."; return; }
-            if (V3Auth != "none" && AuthPassword.Length is > 0 and < 8) { Error = "Hasło uwierzytelniania SNMP v3 musi mieć co najmniej 8 znaków."; return; }
-            if (V3Auth != "none" && V3Priv != "none" && PrivPassword.Length is > 0 and < 8) { Error = "Hasło szyfrowania SNMP v3 musi mieć co najmniej 8 znaków."; return; }
-            if (V3Auth != "none" && AuthPassword.Length == 0 && !HasStoredAuth) { Error = "Podaj hasło uwierzytelniania SNMP v3."; return; }
-            if (V3Auth != "none" && V3Priv != "none" && PrivPassword.Length == 0 && !HasStoredPriv) { Error = "Podaj hasło szyfrowania SNMP v3."; return; }
+            if (V3User.Trim().Length == 0) { Error = L.T("Podaj nazwę użytkownika SNMP v3."); return; }
+            if (V3Auth != "none" && AuthPassword.Length is > 0 and < 8) { Error = L.T("Hasło uwierzytelniania SNMP v3 musi mieć co najmniej 8 znaków."); return; }
+            if (V3Auth != "none" && V3Priv != "none" && PrivPassword.Length is > 0 and < 8) { Error = L.T("Hasło szyfrowania SNMP v3 musi mieć co najmniej 8 znaków."); return; }
+            if (V3Auth != "none" && AuthPassword.Length == 0 && !HasStoredAuth) { Error = L.T("Podaj hasło uwierzytelniania SNMP v3."); return; }
+            if (V3Auth != "none" && V3Priv != "none" && PrivPassword.Length == 0 && !HasStoredPriv) { Error = L.T("Podaj hasło szyfrowania SNMP v3."); return; }
         }
         if (profile.Access == "rest" && _caps is { Rest: false } c && !_restWarned)
         {
             _restWarned = true;
-            Error = (c.RestAuthFailed ? "REST API odpowiada, ale login lub hasło są błędne (albo użytkownik nie ma uprawnienia rest-api/api)."
-                    : c.Vendor is { } v && v != "MikroTik" ? $"To urządzenie wygląda na {v}, nie MikroTik — REST API nie odpowiada. Wybierz inny typ (np. Switch + SNMP)."
-                    : "REST API nie odpowiada na porcie 443 (www-ssl) ani 80 (www). Włącz na routerze: /ip service enable www")
-                  + " Kliknij ponownie, aby mimo to zapisać.";
+            Error = (c.RestAuthFailed ? L.T("REST API odpowiada, ale login lub hasło są błędne (albo użytkownik nie ma uprawnienia rest-api/api).")
+                    : c.Vendor is { } v && v != "MikroTik" ? L.T($"To urządzenie wygląda na {v}, nie MikroTik — REST API nie odpowiada. Wybierz inny typ (np. Switch + SNMP).")
+                    : L.T("REST API nie odpowiada na porcie 443 (www-ssl) ani 80 (www). Włącz na routerze: /ip service enable www"))
+                  + L.T(" Kliknij ponownie, aby mimo to zapisać.");
             return;
         }
 
         if (!SettingsViewModel.TryThreshold(ThCpu, 100, out var thCpu) || !SettingsViewModel.TryThreshold(ThMem, 100, out var thMem) || !SettingsViewModel.TryThreshold(ThDisk, 100, out var thDisk)
             || !SettingsViewModel.TryThreshold(ThTemp, 150, out var thTemp) || !SettingsViewModel.TryThreshold(ThWan, 100000, out var thWan))
-        { Error = "Progi alertów: podaj liczby (procenty 0–100, temperatura 0–150 °C) albo zostaw puste."; ShowAdvanced = true; return; }
+        { Error = L.T("Progi alertów: podaj liczby (procenty 0–100, temperatura 0–150 °C) albo zostaw puste."); ShowAdvanced = true; return; }
         var d = _existing ?? new Device { Status = StatusKind.Ok, LastBackup = "—", Uptime = "—" };
         var thresholds = new AlertThresholds { Cpu = thCpu, Memory = thMem, Disk = thDisk, Temperature = thTemp, WanMbps = thWan };
         d.Thresholds = thresholds.IsEmpty ? null : thresholds;
@@ -414,12 +414,12 @@ public sealed class DeviceDialogViewModel : ObservableObject
         if (_existing == null && Licensing.CheckDevices(_db) is { } over) { _shell.ShowToast(over, true); return; }
         if (_existing == null) _db.Devices.Add(d);
         _db.Discovered.RemoveAll(x => x.Ip == d.Ip);
-        ServiceHub.Current.Event(d, "inventory", StatusKind.Info, _existing == null ? $"Dodano urządzenie ({profile.Label})" : "Zmieniono ustawienia urządzenia",
-            $"{d.Ip} · {profile.Label} · użytkownik Rackline: {_shell.User.Name}");
+        ServiceHub.Current.Event(d, "inventory", StatusKind.Info, _existing == null ? L.T($"Dodano urządzenie ({L.T(profile.Label)})") : L.T("Zmieniono ustawienia urządzenia"),
+            L.T($"{d.Ip} · {L.T(profile.Label)} · użytkownik Rackline: {_shell.User.Name}"));
         _shell.Save();
         _shell.CloseDialog();
         _ = ServiceHub.Current.Poller.PollAsync(new[] { d });
         _shell.Navigate("device", d);
-        _shell.ShowToast(_existing == null ? $"Dodano {d.Host} ({profile.Label}) — trwa pierwszy odczyt" : $"Zapisano {d.Host}");
+        _shell.ShowToast(_existing == null ? L.T($"Dodano {d.Host} ({L.T(profile.Label)}) — trwa pierwszy odczyt") : L.T($"Zapisano {d.Host}"));
     }
 }

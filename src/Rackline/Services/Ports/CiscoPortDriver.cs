@@ -1,3 +1,4 @@
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Services.Ports;
@@ -20,11 +21,11 @@ public sealed class CiscoPortDriver : IPortDriver
         shell.WriteLine("enable");
         var reply = shell.Read(800);
         if (!reply.Contains("assword", StringComparison.Ordinal)) return;
-        if (string.IsNullOrEmpty(password)) throw new InvalidOperationException("Switch wymaga hasła enable — podaj hasło enable w danych logowania.");
+        if (string.IsNullOrEmpty(password)) throw new InvalidOperationException(L.T("Switch wymaga hasła enable — podaj hasło enable w danych logowania."));
         shell.WriteLine(password);
         reply = shell.Read(800);
         if (reply.Contains("% Bad", StringComparison.OrdinalIgnoreCase) || reply.Contains("denied", StringComparison.OrdinalIgnoreCase) || reply.Contains("assword", StringComparison.Ordinal))
-            throw new InvalidOperationException("Switch odrzucił hasło enable.");
+            throw new InvalidOperationException(L.T("Switch odrzucił hasło enable."));
     }
 
     /// <summary>Runs the configuration lines and, only when all were accepted, saves the configuration.</summary>
@@ -36,17 +37,17 @@ public sealed class CiscoPortDriver : IPortDriver
         catch (InvalidOperationException ex)
         {
             try { shell.WriteLine("end"); shell.Read(400); } catch (Exception) { }
-            throw new InvalidOperationException(ex.Message + " Wcześniejsze linie tej zmiany mogły zostać zastosowane (niezapisane) — sprawdź port; restart switcha przywróci zapisaną konfigurację.", ex);
+            throw new InvalidOperationException(ex.Message + " " + L.T("Wcześniejsze linie tej zmiany mogły zostać zastosowane (niezapisane) — sprawdź port; restart switcha przywróci zapisaną konfigurację."), ex);
         }
         string saved;
         try { saved = SwitchCli.Run(shell, CiscoPortPlan.Save(d), SwitchCli.IsError, 2500); }
         catch (InvalidOperationException ex)
         {
-            return new PortApplyResult(false, "Zmieniono (niezapisane na stałe)", new[] { "Zmiana działa, ale nie jest zapisana w startup-config — zginie po restarcie switcha.", ex.Message });
+            return new PortApplyResult(false, L.T("Zmieniono (niezapisane na stałe)"), new[] { L.T("Zmiana działa, ale nie jest zapisana w startup-config — zginie po restarcie switcha."), ex.Message });
         }
         return AlliedPortDriver.SaveConfirmed(saved)
-            ? new PortApplyResult(true, "Zmieniono i zapisano", Array.Empty<string>())
-            : new PortApplyResult(false, "Zmieniono (niezapisane na stałe)", new[] { "Zmiana działa, ale switch nie potwierdził zapisu startup-config — zginie po restarcie." });
+            ? new PortApplyResult(true, L.T("Zmieniono i zapisano"), Array.Empty<string>())
+            : new PortApplyResult(false, L.T("Zmieniono (niezapisane na stałe)"), new[] { L.T("Zmiana działa, ale switch nie potwierdził zapisu startup-config — zginie po restarcie.") });
     }
 
     private static CiscoDialect DialectOf(PortContext ctx, ICliShell shell)
@@ -65,7 +66,7 @@ public sealed class CiscoPortDriver : IPortDriver
         if (d == CiscoDialect.SmallBusiness) SwitchCli.Run(shell, new[] { "terminal datadump" }, _ => false, 400);
         var cli = CiscoPortPlan.CliName(ifName);
         var run = SwitchCli.Run(shell, new[] { "show running-config interface " + cli }, _ => false, 1200);
-        if (SwitchCli.IsError(run)) throw new InvalidOperationException($"Switch nie zna interfejsu „{cli}”.");
+        if (SwitchCli.IsError(run)) throw new InvalidOperationException(L.T($"Switch nie zna interfejsu „{cli}”."));
         var poe = CiscoPortPlan.ParsePoe(SwitchCli.Run(shell, new[] { "show power inline " + cli }, _ => false, 1000));
         var vlans = CiscoPortPlan.ParseVlans(SwitchCli.Run(shell, new[] { "show vlan brief" }, _ => false, 1200));
         var cfg = CiscoPortPlan.ParseInterface(run, d) with { PoeOn = poe };
