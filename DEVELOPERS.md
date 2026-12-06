@@ -281,6 +281,42 @@ albo polecenia CLI przez SSH (`print terse show-ids`, `set`, `add`, `remove`, `m
 - Kod: `Services/MikroTik/` (`RouterOsClient`, `Firewall`, `Dhcp`, `WireGuard`, `RosValidate`), widok `ViewModels/MikroTikNetwork.cs`
   i `Views/MikroTikNetworkView.xaml`, testy `tests/Rackline.Tests/MikroTikNetworkTests.cs`.
 
+## Firmware serwerów Dell / HPE (3.14)
+
+Zakładka **Firmware** serwera z loginem kontrolera Redfish (iDRAC, iLO, Lenovo XCC, Supermicro). Lista komponentów z
+`UpdateService/FirmwareInventory` porównana z katalogiem producenta; instalacja przez Redfish wymaga uprawnienia „Aktualizacje,
+zasilanie, porty i szablony”. Projekt: `docs/superpowers/specs/2026-12-06-server-firmware-design.md`.
+
+- **Katalogi** (pobierane przez Rackline, nie przez kontroler; cache `<folder danych>\catalog`, odświeżane po 7 dniach lub przyciskiem
+  „Odśwież”, bez sieci — ostatnia kopia z ostrzeżeniem):
+  - Dell `downloads.dell.com/catalog/Catalog.xml.gz` — dopasowanie po `SystemID` (Oem.Dell.DellSystem) lub nazwie modelu, potem po
+    `componentID` z identyfikatora inwentarza (`Installed-159-…`). Model bez BIOS-u w katalogu (np. R730, 13G) = „producent nie publikuje”.
+    Brane są tylko pakiety `.EXE` typu BIOS / FRMW przypisane do modeli (bez aplikacji i narzędzi ogólnych).
+  - HPE `downloads.linux.hpe.com/SDR/repo/fwpp-gen10|11|12/current/fwrepodata/fwrepo.json` — tylko `.fwpkg`, dopasowanie po GUID-ach
+    `Oem.Hpe.Targets` i rodzinie ROM („U30”, także pakiety kilku rodzin „U54/U46”); ROM bez rozpoznanej rodziny nie dostaje pakietu.
+    Gen9 i starsze: brak repozytorium `.fwpkg` — iLO 4 (bez `UpdateService`) pokazuje wersje z `{system}/FirmwareInventory` (format OEM).
+  - Starszej wersji niż zainstalowana Rackline nie proponuje; wersji w innym formacie („A00”) nie porównuje („nie można porównać”).
+  - Uszkodzony katalog w cache = ostrzeżenie i usunięcie kopii.
+- **Instalacja** — sposób wybierany według `UpdateService`:
+  - `MultipartHttpPushUri` (iDRAC9 4.x+, iLO 6…): części `UpdateParameters` (`@Redfish.OperationApplyTime` = `OnReset` domyślnie albo
+    `Immediate`) i `UpdateFile`. Nagłówki multipart pisane ręcznie (nazwy w cudzysłowie, bez `filename*`, granica bez cudzysłowu) —
+    `MultipartFormDataContent` z .NET pisze je inaczej i część BMC to odrzuca.
+  - Dell `HttpPushUri` (iDRAC8, iDRAC9 < 4.00): `ETag` kolekcji → upload z `If-Match` → `SimpleUpdate` z `ImageURI` „Available-…”;
+    gdy `SimpleUpdate` się nie uda, wpis „Available-…” jest usuwany (`DELETE`). Odpowiedź 4xx/5xx na `$expand` = odczyt bez `$expand`.
+  - Pozostałe (iLO 4, iLO 5 z `/cgi-bin/uploadFile`): bez instalacji z Rackline — „Pobierz pakiet” i „Panel kontrolera”.
+  - Pakiet z katalogu jest pobierany przez HTTPS i sprawdzany (rozmiar, SHA-256 lub MD5, nagłówek MZ / PK) przed wysłaniem;
+    pakiet `.exe` bez sumy w katalogu nie jest instalowany. Każde pobranie trafia do własnego podfolderu `<folder danych>\firmware`,
+    stare (> 1 dzień) są sprzątane. „Wgraj z pliku…” przyjmuje własny pakiet (.exe, .fwpkg, .bin, .signed.flash, .pldm, .d9; do 2 GB) — podpis sprawdza kontroler.
+  - Zadanie (DMTF Task lub Dell Job) jest śledzone co 5 s do 60 min (licznik i zegar); restart kontrolera w trakcie jest tolerowany
+    (brak połączenia, 503, 401, strona HTML), „Scheduled” trwające 6 odczytów = zaplanowane na restart serwera. Id zadania z treści
+    odpowiedzi ma pierwszeństwo przed `Location` wskazującym TaskMonitor; TaskMonitor odpowiadający 2xx bez stanu = zakończone.
+    „Completed” przy `OnReset` z niezmienioną wersją = zaplanowane. Przycisk „Uruchom serwer ponownie” używa tylko `GracefulRestart`
+    (kontroler bez tej opcji — komunikat, bez twardego resetu). Jedna instalacja naraz na serwer; zdarzenia `action` z nazwą
+    użytkownika (start i wynik).
+- Kod: `Services/Firmware/` (`FirmwareCatalog`, `FirmwareMatch`, `FirmwareService`, `FirmwareStore`, `RedfishHttp`), widok
+  `ViewModels/ServerFirmware.cs` i `Views/ServerFirmwareView.xaml`, testy `tests/Rackline.Tests/FirmwareTests.cs` i `FirmwareEdgeTests.cs` (atrapy `FakeRedfish`,
+  `FakeHttpFiles`).
+
 ## Budowanie
 
 Wymagany tylko **.NET 8 SDK** (WiX i biblioteki pobierają się z NuGet):

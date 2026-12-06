@@ -61,7 +61,7 @@ public static class WakeOnLan
 /// standard Redfish API: read the power state and run ComputerSystem.Reset (On, GracefulShutdown, ForceOff,
 /// GracefulRestart, ForceRestart). HTTPS certificate is pinned on first use like the MikroTik REST API.
 /// </summary>
-public sealed class Redfish : IDisposable
+public sealed partial class Redfish : IDisposable
 {
     private readonly HttpClient _http;
     private readonly string _base;

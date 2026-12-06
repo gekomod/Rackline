@@ -25,6 +25,12 @@ public partial class MikroTikNetworkView : UserControl
     public MikroTikNetworkView() => InitializeComponent();
 }
 
+/// <summary>Server firmware tab of the device page (3.14).</summary>
+public partial class ServerFirmwareView : UserControl
+{
+    public ServerFirmwareView() => InitializeComponent();
+}
+
 public partial class FormDialog : UserControl
 {
     private bool _focused;

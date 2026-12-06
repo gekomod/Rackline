@@ -1,0 +1,109 @@
+<UserControl x:Class="Rackline.Views.ServerFirmwareView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 3.14: server firmware (Dell / HPE through Redfish). DataContext = ServerFirmwareViewModel. -->
+    <UserControl.Resources>
+        <Style x:Key="RowBorder" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{DynamicResource Divider}"/>
+            <Setter Property="BorderThickness" Value="0,1,0,0"/>
+            <Setter Property="Padding" Value="18,9"/>
+        </Style>
+        <Style x:Key="RowLink" TargetType="Button" BasedOn="{StaticResource BtnLink}">
+            <Setter Property="Margin" Value="12,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel>
+        <Border Background="{DynamicResource DangerBg}" CornerRadius="10" Padding="12,10" Margin="0,0,0,12" Visibility="{Binding Error, Converter={StaticResource NullVis}}">
+            <TextBlock Text="{Binding Error}" Foreground="{DynamicResource RedText}" TextWrapping="Wrap"/>
+        </Border>
+        <TextBlock Text="{Binding Message}" Foreground="{DynamicResource PrimaryHover}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="2,0,0,12" Visibility="{Binding Message, Converter={StaticResource NullVis}}"/>
+        <Border Background="{DynamicResource WarnBg}" CornerRadius="10" Padding="12,10" Margin="0,0,0,12" Visibility="{Binding Warning, Converter={StaticResource NullVis}}">
+            <TextBlock Text="{Binding Warning}" Foreground="{DynamicResource WarnText}" TextWrapping="Wrap"/>
+        </Border>
+
+        <Border Style="{StaticResource Card}">
+            <StackPanel Grid.IsSharedSizeScope="True">
+                <WrapPanel Margin="18,14,18,4">
+                    <StackPanel Margin="0,0,24,10" MaxWidth="560" HorizontalAlignment="Left">
+                        <TextBlock Text="{Binding Title}" Style="{StaticResource CardTitle}"/>
+                        <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,2,0,0">
+                            <Run Text="{Binding ControllerText, Mode=OneWay}"/><Run Text="   "/><Run Text="{Binding CatalogText, Mode=OneWay}"/>
+                        </TextBlock>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10" VerticalAlignment="Top">
+                        <Button Style="{StaticResource BtnBase}" Content="Odśwież" Command="{Binding RefreshCommand}" ToolTip="Ponownie odczytuje kontroler i pobiera aktualny katalog producenta"/>
+                        <Button Style="{StaticResource BtnBase}" Content="Uruchom serwer ponownie" Margin="8,0,0,0" Command="{Binding RestartCommand}" Visibility="{Binding CanRestart, Converter={StaticResource BoolVis}}"/>
+                        <Button Style="{StaticResource BtnBase}" Content="Panel kontrolera" Margin="8,0,0,0" Command="{Binding OpenPanelCommand}"/>
+                        <Button Style="{StaticResource BtnPrimary}" Content="Wgraj z pliku…" Margin="8,0,0,0" Command="{Binding InstallFileCommand}" Visibility="{Binding CanInstall, Converter={StaticResource BoolVis}}"/>
+                    </StackPanel>
+                </WrapPanel>
+                <Border Style="{StaticResource TableHeader}" Padding="18,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.6*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="1.6*"/><ColumnDefinition Width="Auto" SharedSizeGroup="FwActions"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Komponent" Style="{StaticResource TableHead}" Margin="0,0,12,0"/>
+                        <TextBlock Grid.Column="1" Text="Zainstalowana" Style="{StaticResource TableHead}" Margin="0,0,12,0"/>
+                        <TextBlock Grid.Column="2" Text="U producenta" Style="{StaticResource TableHead}"/>
+                    </Grid>
+                </Border>
+                <TextBlock Text="Kontroler nie zwrócił listy firmware." Style="{StaticResource Caption}" Margin="18,14" Visibility="{Binding HasRows, Converter={StaticResource BoolVis}, ConverterParameter=invert}"/>
+                <ItemsControl ItemsSource="{Binding Rows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource RowBorder}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.6*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="1.6*"/><ColumnDefinition Width="Auto" SharedSizeGroup="FwActions"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Installed}" Style="{StaticResource Mono}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <WrapPanel>
+                                            <TextBlock Text="{Binding Available}" Style="{StaticResource Mono}" Margin="0,0,8,2" VerticalAlignment="Center" Visibility="{Binding Available, Converter={StaticResource NullVis}}"/>
+                                            <Border CornerRadius="8" Padding="8,2" Visibility="{Binding HasStatus, Converter={StaticResource BoolVis}}">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="{DynamicResource SegBg}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Tone}" Value="ok"><Setter Property="Background" Value="{DynamicResource GreenSoft}"/></DataTrigger>
+                                                            <DataTrigger Binding="{Binding Tone}" Value="warn"><Setter Property="Background" Value="{DynamicResource WarnBg}"/></DataTrigger>
+                                                            <DataTrigger Binding="{Binding Tone}" Value="bad"><Setter Property="Background" Value="{DynamicResource DangerBg}"/></DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock Text="{Binding Status}" FontSize="11.5" FontWeight="SemiBold">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{DynamicResource Text2}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Tone}" Value="ok"><Setter Property="Foreground" Value="{DynamicResource Green}"/></DataTrigger>
+                                                                <DataTrigger Binding="{Binding Tone}" Value="warn"><Setter Property="Foreground" Value="{DynamicResource WarnText}"/></DataTrigger>
+                                                                <DataTrigger Binding="{Binding Tone}" Value="bad"><Setter Property="Foreground" Value="{DynamicResource RedText}"/></DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Border>
+                                        </WrapPanel>
+                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap" Visibility="{Binding Detail, Converter={StaticResource NullVis}}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <Button Style="{StaticResource RowLink}" HorizontalAlignment="Right" Content="Zainstaluj" FontWeight="SemiBold" Command="{Binding InstallCommand}" Visibility="{Binding CanInstall, Converter={StaticResource BoolVis}}"/>
+                                        <Button Style="{StaticResource RowLink}" HorizontalAlignment="Right" Content="Pobierz pakiet" Command="{Binding DownloadCommand}" Visibility="{Binding CanDownload, Converter={StaticResource BoolVis}}"/>
+                                        <Button Style="{StaticResource RowLink}" HorizontalAlignment="Right" Margin="12,4,0,0" Content="Informacje" Command="{Binding InfoCommand}" Visibility="{Binding HasInfo, Converter={StaticResource BoolVis}}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="{Binding MethodText}" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="18,10,18,4" Visibility="{Binding MethodText, Converter={StaticResource NullVis}}"/>
+                <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="18,4,18,14"
+                           Text="Pakiety z katalogu są pobierane od producenta i sprawdzane (rozmiar, suma kontrolna) przed wysłaniem do kontrolera. Starszych wersji niż zainstalowane Rackline nie proponuje. Przed aktualizacją BIOS lub kontrolera RAID zrób kopię danych i zaplanuj okno serwisowe."/>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

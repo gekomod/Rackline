@@ -39,6 +39,7 @@
 - **Port configuration** — state, description, VLANs (access/trunk), PoE and speed for MikroTik, Allied Telesis and Cisco, with a change summary before applying.
 - **Linux updates over SSH** — list of pending apt / dnf / yum packages with security fixes marked, upgrade all or selected packages, reboot when required.
 - **MikroTik firewall, DHCP and WireGuard** — filter and NAT rules with counters, port forwarding, static DHCP leases, WireGuard clients with keys and a ready client config.
+- **Server firmware (Dell, HPE)** — component versions compared with the Dell catalog and the HPE repository, verified package download and install through Redfish (iDRAC8/9, iLO 6), own package upload.
 - **Network topology** — discovered from LLDP/CDP at layer 2 and 3.
 - **Alerts and on-call** — thresholds, maintenance windows, Teams / e-mail / SMS.
 - **Multi-client** — separate client environments, roles, credential vault, Microsoft Entra ID sign-in.
