@@ -94,28 +94,28 @@ public sealed class Scheduler
         var db = _store.Db;
         var s = db.Settings;
         var items = Items(db);
-        var keys = items.SelectMany(i => new[] { i.Key, i.Title }).ToHashSet();
+        var keys = items.Select(i => i.Key).ToHashSet();
         foreach (var i in items)
         {
             var host = i.Device ?? new Device { Host = i.Device?.Host ?? (i.Client.Length > 0 ? i.Client : "Terminy"), Client = i.Client };
             var days = i.DaysLeft;
             StatusKind? level = days is not { } dl ? null : dl <= s.DeadlineCriticalDays ? StatusKind.Down : dl <= s.DeadlineWarnDays ? StatusKind.Warn : null;
-            var open = db.Alerts.FirstOrDefault(a => !a.IsResolved && (a.Message.StartsWith(i.Key + " ·") || a.Message.StartsWith(i.Title + " ·")));
+            var open = db.Alerts.FirstOrDefault(a => !a.IsResolved && Alerts.Matches(a, i.Key + " ·"));
             if (level is { } lv)
             {
                 var text = $"{i.Title} · " + (days < 0 ? L.T($"wygasł {i.Expires:dd.MM.yyyy}") : days == 0 ? L.T("wygasa dziś") : days == 1 ? L.T($"wygasa za {days} dzień ({i.Expires:dd.MM.yyyy})") : L.T($"wygasa za {days} dni ({i.Expires:dd.MM.yyyy})"));
-                if (open == null) Alerts.Raise(db, host, lv, i.Title + " ·", text, $"{L.T(i.Kind)} {i.Name}: {text[(i.Title.Length + 3)..]}" + (i.Client.Length > 0 ? L.T($" · klient {i.Client}") : ""));
+                if (open == null) Alerts.Raise(db, host, lv, i.Key + " ·", text, $"{L.T(i.Kind)} {i.Name}: {text[(i.Title.Length + 3)..]}" + (i.Client.Length > 0 ? L.T($" · klient {i.Client}") : ""));
                 else if (open.Severity != lv || open.Message != text)
                 {
                     open.Message = text;
                     if (open.Severity != lv) { open.Severity = lv; open.Timeline.Add(new TimelineEntry { Time = Alerts.Now, Message = text, Kind = lv }); }
                 }
             }
-            else if (open != null) Alerts.Resolve(db, host.Host == open.Host ? host : new Device { Host = open.Host, Client = open.Client }, open.Message.StartsWith(i.Key + " ·") ? i.Key + " ·" : i.Title + " ·", L.T($"{L.T(i.Kind)} {i.Name}: nowy termin {i.Expires:dd.MM.yyyy}"));
+            else if (open != null) Alerts.Resolve(db, host.Host == open.Host ? host : new Device { Host = open.Host, Client = open.Client }, i.Key + " ·", L.T($"{L.T(i.Kind)} {i.Name}: nowy termin {i.Expires:dd.MM.yyyy}"));
         }
         // Entries deleted meanwhile: close their alerts.
-        foreach (var a in db.Alerts.Where(a => !a.IsResolved && (a.Message.StartsWith("Termin · ") || a.Message.StartsWith(L.T("Termin") + " · "))).ToList())
-            if (!keys.Any(k => a.Message.StartsWith(k + " ·")))
+        foreach (var a in db.Alerts.Where(a => !a.IsResolved && (a.Key ?? a.Message).StartsWith("Termin · ", StringComparison.Ordinal)).ToList())
+            if (!keys.Any(k => Alerts.Matches(a, k + " ·")))
             {
                 a.Severity = StatusKind.Ok; a.State = "Rozwiązany";
                 a.Timeline.Add(new TimelineEntry { Time = Alerts.Now, Message = L.T("Termin usunięty z listy"), Kind = StatusKind.Ok });

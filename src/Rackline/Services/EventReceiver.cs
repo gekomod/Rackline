@@ -238,10 +238,10 @@ public sealed class EventReceiver : IDisposable
             {
                 case "linkDown":
                     Record(source, "trap", StatusKind.Warn, L.T($"{port}: brak linku (linkDown)"), detail,
-                        alert: _ => (L.T($"Port {port} bez linku"), L.T($"Port {port} bez linku (trap)"), StatusKind.Warn));
+                        alert: _ => ($"Port {port} bez linku", L.T($"Port {port} bez linku (trap)"), StatusKind.Warn));
                     break;
                 case "linkUp":
-                    Record(source, "trap", StatusKind.Ok, L.T($"{port}: link aktywny (linkUp)"), detail, resolve: _ => (L.T($"Port {port} bez linku"), "linkUp"));
+                    Record(source, "trap", StatusKind.Ok, L.T($"{port}: link aktywny (linkUp)"), detail, resolve: _ => ($"Port {port} bez linku", "linkUp"));
                     break;
                 case "authenticationFailure":
                     Record(source, "trap", StatusKind.Warn, L.T("Nieudane uwierzytelnienie SNMP (zła community / użytkownik)"), detail);

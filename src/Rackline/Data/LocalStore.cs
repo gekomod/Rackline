@@ -125,6 +125,7 @@ public sealed class LocalStore
         {
             // One-time import of the JSON database used up to 3.2. The JSON file is kept (renamed) as a backup.
             Db = JsonSerializer.Deserialize<AppDatabase>(File.ReadAllText(LegacyJsonPath)) ?? SeedData.Create();
+            Db.Settings.Language = Rackline.Infrastructure.L.Polish;   // data from before 3.2: a Polish installation
             Migrate(save: false);
             Save();
             var verify = ReadSqlite(FilePath);
@@ -141,6 +142,16 @@ public sealed class LocalStore
         Provisioning.ApplyTo(Db); // administrator account chosen in the installer, if any
         Save();
         BackupIfDue();
+    }
+
+    /// <summary>Settings from the database. A database from before 3.17 has no language: it stays Polish (only a new
+    /// installation follows the Windows language).</summary>
+    public static AppSettings ReadSettings(string json)
+    {
+        var s = JsonSerializer.Deserialize<AppSettings>(json, Json) ?? new AppSettings();
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty(nameof(AppSettings.Language), out _)) s.Language = Rackline.Infrastructure.L.Polish;
+        return s;
     }
 
     private AppDatabase ReadSqlite(string path)
@@ -162,7 +173,7 @@ public sealed class LocalStore
             while (r.Read()) meta[r.GetString(0)] = r.GetString(1);
         }
         if (meta.TryGetValue("schema", out var schema) && int.TryParse(schema, out var sv)) db.SchemaVersion = sv;
-        if (meta.TryGetValue("settings", out var settings)) db.Settings = JsonSerializer.Deserialize<AppSettings>(settings, Json) ?? new AppSettings();
+        if (meta.TryGetValue("settings", out var settings)) db.Settings = ReadSettings(settings);
 
         _lastWritten.Clear();
         foreach (var t in Tables)
@@ -297,7 +308,7 @@ public sealed class LocalStore
     }
 
     /// <summary>Notice set by the start-up restore (shown once).</summary>
-    public void SetStartupNotice(string text) => StartupNotice = text;
+    public void SetStartupNotice(string text) { StartupNotice = text; StartupNoticeIsError = false; }
 
     /// <summary>Discards all local data and restores the sample data.</summary>
     public void Reset()

@@ -113,16 +113,18 @@ public static class Alerts
 
     /// <summary>Opens an alert unless one with the same key is already open for the host (or the device is in
     /// maintenance mode). Returns true when created.</summary>
-    /// <summary>3.17: alert texts are created in the interface language; an open alert matches its key in Polish or translated.</summary>
-    private static bool HasKey(Alert a, string key) => a.Message.StartsWith(key) || a.Message.StartsWith(L.T(key));
+    /// <summary>True when the alert was raised with this key. 3.17 stores the Polish key on the alert (its message is in the
+    /// interface language of that moment); older alerts match by message prefix, in Polish or any translation.</summary>
+    public static bool Matches(Alert a, string key) =>
+        a.Key is { Length: > 0 } k ? k == key : L.Forms(key).Any(f => a.Message.StartsWith(f, StringComparison.Ordinal));
 
     public static bool Raise(AppDatabase db, Device d, StatusKind severity, string key, string message, string detail)
     {
         if (d.InMaintenance && severity != StatusKind.Info) return false;
-        if (db.Alerts.Any(a => a.Host == d.Host && !a.IsResolved && HasKey(a, key))) return false;
+        if (db.Alerts.Any(a => a.Host == d.Host && !a.IsResolved && Matches(a, key))) return false;
         var alert = new Alert
         {
-            Time = Now, Severity = severity, Host = d.Host, Client = d.Client, Message = message, State = "Nowy",
+            Time = Now, Severity = severity, Host = d.Host, Client = d.Client, Message = message, Key = key, State = "Nowy",
             Location = d.Location.Length > 0 ? $"{d.Client} · {d.Location}" : d.Client,
         };
         alert.Timeline.Add(new TimelineEntry { Time = Now, Message = detail, Kind = severity });
@@ -133,7 +135,7 @@ public static class Alerts
 
     public static void Resolve(AppDatabase db, Device d, string key, string detail)
     {
-        foreach (var a in db.Alerts.Where(a => a.Host == d.Host && !a.IsResolved && HasKey(a, key)).ToList())
+        foreach (var a in db.Alerts.Where(a => a.Host == d.Host && !a.IsResolved && Matches(a, key)).ToList())
         {
             var was = a.Severity;
             a.Severity = StatusKind.Ok;
@@ -396,7 +398,7 @@ public sealed class PollingService : IDisposable
                 Alerts.Raise(db, d, StatusKind.Down, "Zasilanie z baterii UPS", L.T("Zasilanie z baterii UPS — brak prądu w sieci"),
                     L.T($"Bateria {ups.BatteryPercent:0}%") + (ups.RuntimeMin is { } rm ? L.T($", podtrzymanie ok. {Rackline.Infrastructure.Format.Minutes(rm)}") : ""));
             else if (ups.OnBattery == false) Alerts.Resolve(db, d, "Zasilanie z baterii UPS", L.T("Zasilanie sieciowe przywrócone"));
-            if (ups.BatteryPercent is < 30 || ups.RuntimeMin is < 5 || ups.Hardware.Any(h => h.Kind == "battery" && (h.Name == "Naładowanie" || h.Name == L.T("Naładowanie")) && h.Status == "critical"))
+            if (ups.BatteryPercent is < 30 || ups.RuntimeMin is < 5 || ups.Hardware.Any(h => h.Kind == "battery" && L.Forms("Naładowanie").Contains(h.Name) && h.Status == "critical"))
                 Alerts.Raise(db, d, StatusKind.Down, "Niski poziom baterii UPS", L.T($"Niski poziom baterii UPS ({ups.BatteryPercent:0}%)"),
                     ups.RuntimeMin is { } rm2 ? L.T($"Pozostało ok. {Rackline.Infrastructure.Format.Minutes(rm2)} pracy") : L.T("Bateria rozładowana"));
             else if (ups.BatteryPercent is >= 40) Alerts.Resolve(db, d, "Niski poziom baterii UPS", L.T($"Bateria {ups.BatteryPercent:0}%"));
@@ -559,7 +561,7 @@ public sealed class BackupService
         {
             entry.Status = StatusKind.Down;
             entry.Result = "Błąd";
-            d.LastBackup = L.T("Błąd") + " · " + now;
+            d.LastBackup = "Błąd · " + now;   // stored in Polish, translated on screen
             d.LastBackupFailed = true;
             Alerts.Raise(db, d, StatusKind.Warn, "Kopia konfiguracji nieudana", L.T("Kopia konfiguracji nieudana"), o.Error);
         }
@@ -568,7 +570,7 @@ public sealed class BackupService
             entry.Status = o.Changed ? StatusKind.Info : StatusKind.Ok;
             entry.Result = o.Changed ? "Zmiana" : o.Versions == 1 ? "Pierwsza kopia" : "Bez zmian";
             if (o.Diff != null) entry.Diff = o.Diff;
-            d.LastBackup = L.T("dziś") + " " + now;
+            d.LastBackup = "dziś " + now;
             d.LastBackupFailed = false;
             Alerts.Resolve(db, d, "Kopia konfiguracji nieudana", L.T("Kopia wykonana poprawnie"));
             if (o.Changed) Alerts.Raise(db, d, StatusKind.Info, "Wykryto zmianę konfiguracji", L.T("Wykryto zmianę konfiguracji"),

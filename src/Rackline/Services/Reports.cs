@@ -38,11 +38,11 @@ public static class ReportGenerator
 
         // Pair "X" with the following "X — rozwiązano" on the same host.
         // 3.17: event texts are written in the interface language, so accept the Polish and the translated suffix.
-        static string Resolved(string m) => L.T($"{m} — rozwiązano");
+        var suffixes = L.Forms("{0} — rozwiązano").Where(f => f.StartsWith("{0}")).Select(f => f[3..]).ToList();
         var incidents = new List<Incident>();
-        foreach (var e in events.Where(e => !e.Message.EndsWith(" — rozwiązano") && !e.Message.EndsWith(Resolved("")) && e.Severity is StatusKind.Down or StatusKind.Warn))
+        foreach (var e in events.Where(e => !suffixes.Any(s => e.Message.EndsWith(s, StringComparison.Ordinal)) && e.Severity is StatusKind.Down or StatusKind.Warn))
         {
-            var end = events.FirstOrDefault(r => r.Host == e.Host && r.Time >= e.Time && (r.Message == e.Message + " — rozwiązano" || r.Message == Resolved(e.Message)))?.Time;
+            var end = events.FirstOrDefault(r => r.Host == e.Host && r.Time >= e.Time && suffixes.Any(s => r.Message == e.Message + s))?.Time;
             incidents.Add(new Incident(e.Time, end, e.Host, e.Message, e.Severity));
         }
 

@@ -56,6 +56,21 @@ public static class L
         return map;
     }
 
+    private static readonly Dictionary<string, Dictionary<string, string>> _byLanguage = new();
+
+    /// <summary>The Polish text and its translation in every language — for matching texts that were stored in whatever
+    /// language was active when they were written (alerts, events).</summary>
+    public static IEnumerable<string> Forms(string key)
+    {
+        yield return key;
+        foreach (var lang in Languages.Where(l => l != Polish))
+        {
+            Dictionary<string, string> map;
+            lock (_byLanguage) { if (!_byLanguage.TryGetValue(lang, out map!)) _byLanguage[lang] = map = Load(lang); }
+            if (map.TryGetValue(key, out var t) && t != key) yield return t;
+        }
+    }
+
     /// <summary>For tests: use this dictionary as the current translation.</summary>
     public static void Use(string language, Dictionary<string, string> map) { Language = language; _map = map; }
 
@@ -121,12 +136,12 @@ public sealed class TrConverter : IValueConverter
 {
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value is string s ? Translate(s) : value;
 
-    /// <summary>The translation; stored times like "dziś 02:00" / "wczoraj 14:10" get their day word translated.</summary>
+    /// <summary>The translation; stored times like "dziś 02:00" / "wczoraj 14:10" / "Błąd · 02:05" get their first word translated.</summary>
     public static string Translate(string s)
     {
         if (L.TryTranslate(s, out var t)) return t;
         var space = s.IndexOf(' ');
-        return space > 0 && s[..space] is "dziś" or "wczoraj" ? L.T(s[..space]) + s[space..] : s;
+        return space > 0 && s[..space] is "dziś" or "wczoraj" or "Błąd" ? L.T(s[..space]) + s[space..] : s;
     }
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }
@@ -182,8 +197,10 @@ public static class XamlTranslator
 
     public static void Translate(TextBlock tb)
     {
+        // Bound / template-bound text is data, never a key — and touching its inlines would replace the binding.
+        if (DependencyPropertyHelper.GetValueSource(tb, TextBlock.TextProperty).IsExpression) return;
         // Several inlines (runs, bold, hyperlinks): translate each piece, the joined Text is not a key.
-        if ((tb.Inlines.Count > 1 || tb.Inlines.FirstInline is { } first && first is not Run) && BindingOperations.GetBindingExpression(tb, TextBlock.TextProperty) == null)
+        if (tb.Inlines.Count > 1 || tb.Inlines.FirstInline is { } first && first is not Run)
         {
             foreach (var inline in tb.Inlines.ToList()) TranslateInline(inline);
             return;
@@ -204,7 +221,8 @@ public static class XamlTranslator
     {
         switch (inline)
         {
-            case Run run when Literal(run, Run.TextProperty) && L.TryTranslate(run.Text, out var t):
+            // Runs written as element text have no local value: any run that is not bound is literal text.
+            case Run run when !DependencyPropertyHelper.GetValueSource(run, Run.TextProperty).IsExpression && L.TryTranslate(run.Text, out var t):
                 run.SetCurrentValue(Run.TextProperty, t);
                 break;
             case Span span:

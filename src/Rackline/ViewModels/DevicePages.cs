@@ -1290,7 +1290,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
         PortsTitle = L.T("Panel portów");
         Info = det?.Info ?? new List<KeyValue>
         {
-            new(L.T("Adres IP"), d.Ip), new(L.T("Model"), Or(d.Model)), new(L.T("System"), Or(d.System)), new(L.T("Klient"), d.Client), new(L.T("Uptime"), d.Uptime), new(L.T("Ostatnia kopia"), d.LastBackup),
+            new(L.T("Adres IP"), d.Ip), new(L.T("Model"), Or(d.Model)), new(L.T("System"), Or(d.System)), new(L.T("Klient"), d.Client), new(L.T("Uptime"), d.Uptime), new(L.T("Ostatnia kopia"), TrConverter.Translate(d.LastBackup)),
         };
         Info = Info.Append(new KeyValue(L.T("Dane"), L.T("przykładowe (projekt)"))).ToList();
         Events = det?.Events ?? new List<DeviceEvent>();
@@ -1442,7 +1442,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
         info.Add(new(L.T("Ostatni odczyt"), live != null ? live.Time.ToString("dd.MM HH:mm:ss") : "—"));
         if (ShowSshActions)
         {
-            info.Add(new(L.T("Ostatnia kopia"), d.LastBackup));
+            info.Add(new(L.T("Ostatnia kopia"), TrConverter.Translate(d.LastBackup)));
             info.Add(new(L.T("Klucz SSH"), d.HostKey != null ? d.HostKey[..Math.Min(20, d.HostKey.Length)] + "…" : L.T("nie zapisano")));
         }
         Info = info;
@@ -1598,7 +1598,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
                 gauges.Add(new HwGauge(L.T("Czas podtrzymania"), Rackline.Infrastructure.Format.Minutes(rm), L.T("przy obecnym obciążeniu"), Math.Min(1, rm / 60), -1,
                     rm < 5 ? StatusKind.Down : rm < 10 ? StatusKind.Warn : StatusKind.Ok));
             if (live.LoadPercent is { } lp)
-                gauges.Add(new HwGauge(L.T("Obciążenie"), $"{lp:0} %", hw.FirstOrDefault(h => h.Kind == "ups" && h.Name == "Napięcie wyjściowe")?.Value is { } ov ? L.T($"wyjście {ov}") : L.T("wyjście"), lp / 100, -1, Level(lp / 100, 0.75, 0.9)));
+                gauges.Add(new HwGauge(L.T("Obciążenie"), $"{lp:0} %", hw.FirstOrDefault(h => h.Kind == "ups" && L.Forms("Napięcie wyjściowe").Contains(h.Name))?.Value is { } ov ? L.T($"wyjście {ov}") : L.T("wyjście"), lp / 100, -1, Level(lp / 100, 0.75, 0.9)));
             if (live.InputVoltage is { } iv && iv > 0)
             {
                 var high = iv > 160;

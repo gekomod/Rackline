@@ -215,6 +215,8 @@ public sealed class Alert : ObservableObject
     public string Host { get; set; } = "";
     public string Client { get; set; } = "";
     public string Message { get; set; } = "";
+    /// <summary>3.17: the Polish key the alert was raised with (the message is in the interface language of that moment).</summary>
+    public string? Key { get; set; }
     public string State { get => _state; set => Set(ref _state, value); }
     public bool Muted { get => _muted; set => Set(ref _muted, value); }
     public string? Location { get; set; }
