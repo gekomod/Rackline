@@ -62,6 +62,11 @@ public static class Cli
             output.WriteLine(ex.Message);
             return 3;
         }
+        catch (DataInUseException ex)
+        {
+            output.WriteLine(ex.Message);
+            return 4;
+        }
     }
 
     private static int Health(TextWriter output, IConfiguration config)

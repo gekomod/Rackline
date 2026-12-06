@@ -102,6 +102,20 @@ public class MigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Account_with_the_published_default_password_is_not_moved_to_the_server()
+    {
+        var app = AppDb();
+        var (salt, hash) = PasswordHasher.Hash(SeedData.DefaultAdminPassword);
+        app.Users.Add(new User { Email = "a.kowalczyk@msp-serwis.pl", Name = "Anna", Role = "Administrator", State = "Aktywne", PasswordSalt = salt, PasswordHash = hash });
+        var r = await Migrate(Payload(app), _s.Engine.SetupCode);
+        Assert.Equal(System.Net.HttpStatusCode.OK, r.StatusCode);
+        var report = await r.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.DoesNotContain("a.kowalczyk@msp-serwis.pl", OnEngine(db => db.Users.Select(u => u.Email).ToList()));
+        Assert.Contains("admin@firma.pl", OnEngine(db => db.Users.Select(u => u.Email).ToList()));
+        Assert.Equal(new[] { "a.kowalczyk@msp-serwis.pl" }, report.GetProperty("defaultPasswordAccounts").EnumerateArray().Select(x => x.GetString()).ToArray());
+    }
+
+    [Fact]
     public async Task Second_migration_merges_and_reports_skipped()
     {
         await Migrate(Payload(AppDb()), _s.Engine.SetupCode);

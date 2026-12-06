@@ -433,7 +433,7 @@ public sealed class ShellViewModel : ObservableObject
         SelectClientCommand = new RelayCommand(p => { ClientMenuOpen = false; ClientFilter = (p as ClientOption)?.Name; });
         // Search box: MAC / IP → "Wyszukaj MAC / IP", anything else → device list filter.
         SearchCommand = new RelayCommand(() => { var q = Search.Trim(); Search = ""; Navigate(FinderViewModel.LooksLikeAddress(q) ? "finder" : "devices", q); });
-        LogoutCommand = new RelayCommand(() => Confirm(L.T("Wylogować się?"), L.T("Zostaniesz przeniesiony do ekranu logowania."), L.T("Wyloguj"), false, _main.Logout));
+        LogoutCommand = new RelayCommand(() => Confirm(L.T("Wylogować się?"), _main.Remote?.UnsentChangesWarning ?? L.T("Zostaniesz przeniesiony do ekranu logowania."), L.T("Wyloguj"), _main.Remote?.UnsentChangesWarning != null, _main.Logout));
         CloseDialogCommand = new RelayCommand(CloseDialog);
         ToggleThemeCommand = new RelayCommand(() =>
         {

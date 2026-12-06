@@ -47,7 +47,9 @@ cat <<EOF
 
 Rackline Server zainstalowany.
   Certyfikat i identyfikator:   rackline-server id
-  Pierwszy administrator:        rackline-server init-admin admin@firma.pl "Imię Nazwisko"
+  Pierwszy administrator:        systemctl stop rackline-server
+                                 rackline-server init-admin admin@firma.pl "Imię Nazwisko"
+                                 systemctl start rackline-server
   albo przenieś bazę z aplikacji (Ustawienia → Serwer Rackline) z kodem z /etc/rackline/setup.code
   Port: 8743 (HTTPS) — otwórz go w zaporze dla komputerów z aplikacją.
   Kopia: /var/lib/rackline (dane) i /etc/rackline (klucze) — przechowuj je OSOBNO.

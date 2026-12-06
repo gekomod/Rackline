@@ -8,6 +8,9 @@ public static class ServerStart
 {
     public const int KeysRefused = 3;
 
+    /// <summary>Windows event log source; registered by the installers (an unelevated service cannot create it).</summary>
+    public const string EventSource = "Rackline Server";
+
     public static int Refuse(KeyStoreException ex, TextWriter error)
     {
         error.WriteLine("Rackline Server did not start: " + ex.Message);

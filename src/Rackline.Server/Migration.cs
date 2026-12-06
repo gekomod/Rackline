@@ -11,7 +11,7 @@ namespace Rackline.Server;
 public sealed record MigrationConfig(string Host, string Name, string Text);
 public sealed record MigrationRequest(JsonElement Db, List<MigrationConfig>? Configs);
 
-public sealed record MigrationReport(Dictionary<string, int> Added, Dictionary<string, int> Skipped, int Configs, bool LicenseImported, string? LicenseNote, List<string> HypervWarnings);
+public sealed record MigrationReport(Dictionary<string, int> Added, Dictionary<string, int> Skipped, int Configs, bool LicenseImported, string? LicenseNote, List<string> HypervWarnings, List<string> DefaultPasswordAccounts);
 
 /// <summary>
 /// Moves an app's database to the server. The first migration (empty server) takes everything, settings included; later ones
@@ -22,8 +22,21 @@ public static class Migration
 {
     private static readonly string[] MergeTables = { "clients", "credentials", "devices", "users", "templates", "snippets", "deadlines", "reportschedules" };
 
+    /// <summary>Largest migration body: the database with every configuration backup of the app.</summary>
+    public const long MaxBody = 1024L * 1024 * 1024;
+
+    /// <summary>Kestrel refuses bodies over 30 MB by default; only this endpoint takes more.</summary>
+    public static void AllowLargeBody(IApplicationBuilder app) => app.Use((http, next) =>
+    {
+        if (HttpMethods.IsPost(http.Request.Method) && http.Request.Path.Equals("/api/migrate", StringComparison.OrdinalIgnoreCase)
+            && http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+            limit.MaxRequestBodySize = MaxBody;
+        return next(http);
+    });
+
     public static void Map(WebApplication app)
     {
+        AllowLargeBody(app);
         app.MapPost("/api/migrate", async (MigrationRequest req, HttpContext http, Engine e) =>
         {
             if (!await Authorized(http, e)) return Results.Json(new { error = L.T("Sesja wygasła — zaloguj się ponownie.") }, statusCode: 401);
@@ -56,6 +69,9 @@ public static class Migration
         // Sample data and accounts without a password (they could never sign in to the server) stay behind.
         incoming.Devices.RemoveAll(d => d.IsDemo);
         incoming.Users.RemoveAll(u => u.PasswordHash == null);
+        // An account still on the published sample password would be an open door on a network server.
+        var defaultPassword = incoming.Users.Where(u => PasswordHasher.Verify(SeedData.DefaultAdminPassword, u.PasswordSalt, u.PasswordHash)).Select(u => u.Email).ToList();
+        incoming.Users.RemoveAll(u => defaultPassword.Contains(u.Email));
         var hosts = incoming.Devices.Select(d => d.Host).ToHashSet();
         incoming.Alerts.RemoveAll(a => !hosts.Contains(a.Host));
         incoming.Backups.RemoveAll(b => !hosts.Contains(b.Host));
@@ -126,6 +142,6 @@ public static class Migration
             : incoming.Devices.Where(d => d.HvKind == "hyperv").Select(d => d.Host).ToList();
         Access.EnsureMatrix(db);
         e.Store.Save();
-        return (new MigrationReport(added, skipped, written, licenseImported, note, hyperv), null);
+        return (new MigrationReport(added, skipped, written, licenseImported, note, hyperv, defaultPassword), null);
     }
 }

@@ -84,7 +84,7 @@ public partial class App : Application
         Infrastructure.ThemeManager.Apply(settings.Theme);   // before any view is created
         MainWindow = new MainWindow { DataContext = Model };
         MainWindow.Closing += OnMainWindowClosing;
-        _tray = new TrayIcon(ShowMainWindow, ExitApplication);
+        _tray = new TrayIcon(ShowMainWindow, () => ExitApplication());
 
         // A second start (shortcut, autostart) brings the running window to front.
         var signal = _showSignal;
@@ -154,7 +154,7 @@ public partial class App : Application
     private void OnMainWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         var settings = Model.Store.Db.Settings;
-        if (Exiting || !settings.CloseToTray) { ExitApplication(); return; }
+        if (Exiting || !settings.CloseToTray) { if (!ExitApplication()) e.Cancel = true; return; }
         e.Cancel = true;
         MainWindow!.Hide();
         if (!settings.TrayHintShown)
@@ -165,11 +165,17 @@ public partial class App : Application
         }
     }
 
-    public void ExitApplication()
+    /// <returns>false when the user chose to stay (unsent changes for the server).</returns>
+    public bool ExitApplication()
     {
-        if (Exiting && MainWindow == null) return;
+        if (Exiting && MainWindow == null) return true;
+        // Offline changes for Rackline Server live only in this process: say so before they are dropped.
+        if (!Exiting && _remote?.UnsentChangesWarning is { } unsent
+            && MessageBox.Show(unsent + Infrastructure.L.T(" Zamknąć mimo to?"), "Rackline", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return false;
         Exiting = true;
         Shutdown();
+        return true;
     }
 
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)

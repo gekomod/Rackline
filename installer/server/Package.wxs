@@ -52,6 +52,8 @@
         <fw:FirewallException Id="FwHttps" Name="Rackline Server (HTTPS 8743)" Port="8743" Protocol="tcp" Scope="any" Profile="all" />
         <fw:FirewallException Id="FwSyslog" Name="Rackline Server (Syslog 514)" Port="514" Protocol="udp" Scope="any" Profile="all" />
         <fw:FirewallException Id="FwTraps" Name="Rackline Server (SNMP traps 162)" Port="162" Protocol="udp" Scope="any" Profile="all" />
+        <!-- Event log source of the service's log: the service account may not create it itself. -->
+        <util:EventSource Name="Rackline Server" Log="Application" EventMessageFile="[WindowsFolder]Microsoft.NET\Framework64\v4.0.30319\EventLogMessages.dll" />
         <!-- "rackline-server id / init-admin / recover" from any administrator console. -->
         <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="yes" />
       </Component>

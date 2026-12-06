@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,9 +15,12 @@ public sealed class TestServer : WebApplicationFactory<Program>
     public string DataDir => Path.Combine(Root, "data");
     public string KeyDir => Path.Combine(Root, "keys");
 
-    public TestServer(string? root = null)
+    private readonly Microsoft.Extensions.Logging.ILoggerProvider? _log;
+
+    public TestServer(string? root = null, Microsoft.Extensions.Logging.ILoggerProvider? log = null)
     {
         Root = root ?? Directory.CreateTempSubdirectory("rl-srv-").FullName;
+        _log = log;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -26,9 +30,26 @@ public sealed class TestServer : WebApplicationFactory<Program>
         builder.UseSetting("Rackline:Polling", "false");
         builder.UseSetting("Rackline:Receivers", "false");
         builder.UseSetting("Rackline:Port", "0");
+        if (_log != null) builder.ConfigureLogging(l => l.AddProvider(_log));
     }
 
     public Engine Engine => Services.GetRequiredService<Engine>();
+
+    /// <summary>Collects every log line the server writes (category, level, text).</summary>
+    public sealed class CapturedLog : Microsoft.Extensions.Logging.ILoggerProvider
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<(string Category, Microsoft.Extensions.Logging.LogLevel Level, string Text)> Lines { get; } = new();
+        public Microsoft.Extensions.Logging.ILogger CreateLogger(string category) => new Logger(this, category);
+        public void Dispose() { }
+
+        private sealed class Logger(CapturedLog owner, string category) : Microsoft.Extensions.Logging.ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel level) => true;
+            public void Log<TState>(Microsoft.Extensions.Logging.LogLevel level, Microsoft.Extensions.Logging.EventId id, TState state, Exception? ex, Func<TState, Exception?, string> format)
+                => owner.Lines.Enqueue((category, level, format(state, ex) + (ex == null ? "" : " | " + ex.Message)));
+        }
+    }
 
     public void DeleteFiles()
     {

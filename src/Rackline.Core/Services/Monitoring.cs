@@ -12,8 +12,10 @@ public sealed class ServiceHub : IDisposable
     public static ServiceHub Current { get; private set; } = null!;
 
     /// <param name="engine">False in an app connected to Rackline Server (3.18): the server runs the schedules.</param>
-    public ServiceHub(LocalStore store, IUiContext ui, bool engine = true)
+    /// <param name="fullBackups">The app's "Kopia Rackline" (plain JSON dump): never on Rackline Server, whose data is encrypted.</param>
+    public ServiceHub(LocalStore store, IUiContext ui, bool engine = true, bool fullBackups = true)
     {
+        _fullBackups = engine && fullBackups;
         Store = store;
         Metrics = new HistoryStore(store.Directory, store.Key);
         Backups = new BackupService(store, ui);
@@ -23,8 +25,8 @@ public sealed class ServiceHub : IDisposable
         Receiver = new EventReceiver(store, Metrics, ui);
         Scheduler = new Scheduler(store, Metrics, ui);
         _fullBackupTimer = ui.CreateTimer(TimeSpan.FromMinutes(20), () => FullBackupIfDueAsync());
-        if (engine) _fullBackupTimer.Start();
-        else Notifier.Detach();   // Rackline Server sends e-mail / webhook notifications; the app shows its toasts
+        if (_fullBackups) _fullBackupTimer.Start();
+        if (!engine) Notifier.Detach();   // Rackline Server sends e-mail / webhook notifications; the app shows its toasts
         _onAlert = (alert, device, detail, resolved) =>
         {
             try
@@ -42,6 +44,7 @@ public sealed class ServiceHub : IDisposable
     }
 
     private readonly Action<Alert, Device, string, bool> _onAlert;
+    private readonly bool _fullBackups;
     public Discovery Discovery { get; }
     public Notifier Notifier { get; }
     private readonly IUiTimer _fullBackupTimer;
@@ -51,7 +54,7 @@ public sealed class ServiceHub : IDisposable
     public async Task<string?> FullBackupIfDueAsync(bool force = false)
     {
         var s = Store.Db.Settings;
-        if (_fullBackupRunning || s.FullBackupFolder is not { Length: > 0 } folder) return null;
+        if (!_fullBackups || _fullBackupRunning || s.FullBackupFolder is not { Length: > 0 } folder) return null;
         if (!force && (!s.FullBackupDaily || s.LastFullBackup > DateTime.Now.AddHours(-23))) return null;
         _fullBackupRunning = true;
         try
@@ -205,7 +208,7 @@ public sealed class PollingService : IDisposable
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                System.Diagnostics.Debug.WriteLine(ex);
+                BackgroundErrors.Report(ex, "polling");
             }
             try { await _wake.WaitAsync(TimeSpan.FromSeconds(Math.Max(15, settings.PollIntervalSeconds)), _cts.Token); }
             catch (OperationCanceledException) { break; }

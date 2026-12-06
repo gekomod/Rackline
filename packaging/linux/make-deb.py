@@ -66,7 +66,7 @@ if [ "$1" = "configure" ]; then
         systemctl enable rackline-server >/dev/null 2>&1 || true
         systemctl restart rackline-server || true
     fi
-    echo "Rackline Server: 'rackline-server id' pokazuje certyfikat, 'rackline-server init-admin <e-mail>' zaklada administratora."
+    echo "Rackline Server: 'rackline-server id' pokazuje certyfikat, 'rackline-server init-admin <e-mail>' (przy zatrzymanej usludze: systemctl stop rackline-server) zaklada administratora."
 fi
 exit 0
 """

@@ -76,5 +76,12 @@
  "Klucz odzyskiwania — zapisz go teraz": "Recovery key — write it down now",
  "Pozwala odczytać dane po utracie folderu kluczy (np. przeniesienie na nowy serwer: rackline-server recover). Serwer pokazuje go tylko do potwierdzenia.": "Lets you read the data after losing the key folder (e.g. moving to a new server: rackline-server recover). The server shows it only until you confirm.",
  "Zapisałem klucz": "I have saved the key",
- "Widoczne dla administratorów.": "Visible to administrators."
+ "Widoczne dla administratorów.": "Visible to administrators.",
+ "\nNie przeniesiono kont z domyślnym hasłem ({0}) — dodaj je na serwerze z nowym hasłem.": "\nAccounts with the default password were not moved ({0}) — add them on the server with a new password.",
+ "Klucze danych nie otwierają bazy serwera (są z innej instalacji albo zostały zmienione). Dane pozostały bez zmian — przywróć folder kluczy lub użyj klucza odzyskiwania.": "The data keys do not open the server database (they are from another installation or were changed). The data is unchanged — restore the key folder or use the recovery key.",
+ "{0} {1} do serwera Rackline. Po zamknięciu programu albo wylogowaniu przepadną.": "{0} {1} Rackline Server. They are lost when you close the program or sign out.",
+ "zmiana nie dotarła": "change has not reached",
+ "zmian nie dotarło": "changes have not reached",
+ "Baza z kopiami konfiguracji jest za duża dla serwera ({0} MB). Usuń stare kopie konfiguracji i spróbuj ponownie.": "The database with configuration backups is too large for the server ({0} MB). Delete old configuration backups and try again.",
+ " Zamknąć mimo to?": " Close anyway?"
 }

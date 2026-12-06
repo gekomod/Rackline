@@ -19,9 +19,18 @@ public class RemoteBackendTests : IAsyncLifetime
     private sealed class SwitchHandler : DelegatingHandler
     {
         public bool Down { get; set; }
+        /// <summary>The server accepts the request and never answers.</summary>
+        public bool Hang { get; set; }
+        /// <summary>An answer that does not come from the Rackline server (a proxy, a limit), or null.</summary>
+        public Func<HttpRequestMessage, HttpResponseMessage?>? Answer { get; set; }
         public SwitchHandler(HttpMessageHandler inner) : base(inner) { }
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
-            Down ? throw new HttpRequestException("network down") : base.SendAsync(request, ct);
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (Down) throw new HttpRequestException("network down");
+            if (Hang) await Task.Delay(Timeout.Infinite, ct);
+            if (Answer?.Invoke(request) is { } answer) return answer;
+            return await base.SendAsync(request, ct);
+        }
     }
 
     public RemoteBackendTests()
@@ -128,6 +137,125 @@ public class RemoteBackendTests : IAsyncLifetime
         Assert.Equal("offline edit", OnServer(db => db.Devices.Single(d => d.Host == "sw-02").Location));
     }
 
+    /// <summary>A server restart: row versions start again from the restart time (as a new ServerSync does).</summary>
+    private void RestartServerSync()
+    {
+        Thread.Sleep(5);
+        _s.Engine.Thread.Invoke(() => typeof(Engine).GetProperty(nameof(Engine.Sync))!.SetValue(_s.Engine, new ServerSync(_s.Engine.Store)));
+    }
+
+    [Fact]
+    public async Task Offline_edits_survive_a_server_restart()
+    {
+        var conflicts = new List<RowChange>();
+        _client.Conflicts += c => conflicts.AddRange(c);
+        _net.Down = true;
+        await _ui.InvokeAsync(() =>
+        {
+            _client.Db.Devices.Single(d => d.Host == "sw-02").Location = "offline edit";
+            _client.Db.Devices.Add(new Device { Host = "sw-new", Ip = "10.0.0.9", Client = "Moja firma" });
+            _client.Save(_client.Db);
+        });
+        await _client.FlushAsync();
+        RestartServerSync();
+
+        _net.Down = false;
+        await _client.RetryAsync();
+        Assert.Equal(0, _client.PendingCount);
+        Assert.Equal("offline edit", OnServer(db => db.Devices.Single(d => d.Host == "sw-02").Location));
+        Assert.True(OnServer(db => db.Devices.Any(d => d.Host == "sw-new")));
+        Assert.Equal("offline edit", OnClient(db => db.Devices.Single(d => d.Host == "sw-02").Location));
+        Assert.Empty(conflicts);
+    }
+
+    [Fact]
+    public async Task Reads_for_the_screens_return_empty_at_once_while_the_server_is_unreachable()
+    {
+        _net.Down = true;
+        await _ui.InvokeAsync(() => { _client.Db.Devices.Single(d => d.Host == "sw-02").Location = "x"; _client.Save(_client.Db); });
+        await _client.FlushAsync();
+        Assert.False(_client.IsConnected);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Empty(_client.Events(DateTime.Now.AddDays(-1), DateTime.Now, null, null, null, null, 100));
+        Assert.Empty(_client.Range("sw-02", DateTime.Now.AddDays(-1), DateTime.Now));
+        Assert.Empty(_client.ConfigFiles("sw-02"));
+        Assert.Equal("", _client.ConfigText("sw-02", "a.cfg"));
+        Assert.Equal("", _client.UnprotectRemote("srv1:abc"));
+        Assert.Equal(0, _client.AvailabilityOf("sw-02", DateTime.Now.AddDays(-1), DateTime.Now).Total);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"took {watch.Elapsed}");
+    }
+
+    [Fact]
+    public void A_server_that_does_not_answer_holds_a_screen_read_for_seconds_not_half_a_minute()
+    {
+        _net.Hang = true;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Empty(_client.Events(DateTime.Now.AddDays(-1), DateTime.Now, null, null, null, null, 100));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(8), $"took {watch.Elapsed}");
+        _net.Hang = false;
+    }
+
+    [Fact]
+    public async Task Every_backup_log_entry_of_a_device_reaches_the_app()
+    {
+        _s.Engine.Thread.Invoke(() =>
+        {
+            var t = DateTime.Now;
+            _s.Engine.Store.Db.BackupLog.Add(new BackupLogEntry { Host = "sw-02", Time = t.AddMinutes(-2), Ok = true, Message = "pierwsza" });
+            _s.Engine.Store.Db.BackupLog.Add(new BackupLogEntry { Host = "sw-02", Time = t.AddMinutes(-1), Ok = false, Message = "druga" });
+            _s.Engine.Store.Save();
+        });
+        await _client.SyncAsync(full: true);
+        Assert.Equal(new[] { "pierwsza", "druga" }, OnClient(db => db.BackupLog.Where(b => b.Host == "sw-02").Select(b => b.Message).ToArray()));
+    }
+
+    [Fact]
+    public async Task Unsent_changes_are_named_before_leaving_and_the_warning_goes_once_they_are_sent()
+    {
+        Assert.Null(_client.UnsentChangesWarning);
+        _net.Down = true;
+        await _ui.InvokeAsync(() => { _client.Db.Devices.Single(d => d.Host == "sw-02").Location = "offline edit"; _client.Save(_client.Db); });
+        await _client.FlushAsync();
+        Assert.Contains("1", _client.UnsentChangesWarning);
+
+        _net.Down = false;
+        await _client.RetryAsync();
+        Assert.Null(_client.UnsentChangesWarning);
+    }
+
+    [Fact]
+    public async Task Offline_edit_of_a_row_changed_on_the_server_meanwhile_loses_and_is_reported()
+    {
+        var conflicts = new List<RowChange>();
+        _client.Conflicts += c => conflicts.AddRange(c);
+        _net.Down = true;
+        await _ui.InvokeAsync(() => { _client.Db.Devices.Single(d => d.Host == "sw-02").Location = "offline edit"; _client.Save(_client.Db); });
+        await _client.FlushAsync();
+        _s.Engine.Thread.Invoke(() => { _s.Engine.Store.Db.Devices.Single(d => d.Host == "sw-02").Location = "server edit"; _s.Engine.Store.Save(); });
+        RestartServerSync();
+
+        _net.Down = false;
+        await _client.RetryAsync();
+        Assert.Equal(0, _client.PendingCount);
+        Assert.Equal("server edit", OnServer(db => db.Devices.Single(d => d.Host == "sw-02").Location));
+        Assert.Equal("server edit", OnClient(db => db.Devices.Single(d => d.Host == "sw-02").Location));
+        Assert.Contains(conflicts, c => c.Key == "sw-02");
+    }
+
+    [Fact]
+    public async Task Save_right_after_a_server_restart_is_not_refused()
+    {
+        var conflicts = new List<RowChange>();
+        _client.Conflicts += c => conflicts.AddRange(c);
+        RestartServerSync();   // no notice reached the app yet: its versions are from before the restart
+        await _ui.InvokeAsync(() => { _client.Db.Devices.Single(d => d.Host == "sw-01").Ip = "10.0.0.21"; _client.Save(_client.Db); });
+        await _client.FlushAsync();
+        await Until(() => OnServer(db => db.Devices.Single(d => d.Host == "sw-01").Ip) == "10.0.0.21", "edit applied after the restart");
+        Assert.Empty(conflicts);
+        Assert.Equal(0, _client.PendingCount);
+    }
+
     [Fact]
     public async Task Secret_typed_in_app_is_encrypted_by_server_and_readable()
     {
@@ -160,6 +288,28 @@ public class RemoteBackendTests : IAsyncLifetime
         Assert.Equal(1, report.Value.GetProperty("configs").GetInt32());
         Assert.Equal("10.0.0.1", OnServer(db => db.Devices.Single(d => d.Host == "sw-01").Ip));
         await Until(() => OnClient(db => db.Devices.Any(d => d.Host == "nowy-01")), "moved device reaches the connected app");
+    }
+
+    [Fact]
+    public async Task A_database_with_40_MB_of_configuration_backups_moves_in_one_go()
+    {
+        var local = new AppDatabase();
+        local.Devices.Add(new Device { Host = "duzy-01", Ip = "10.1.0.2", Client = "Moja firma" });
+        var text = new string('x', 2 * 1024 * 1024);
+        var configs = Enumerable.Range(0, 20).Select(i => ("duzy-01", $"202612{i + 1:00}-020000.cfg", text)).ToArray();
+        var (report, error) = await _client.MigrateAsync(RemoteBackend.MigrationBody(local, configs), null);
+        Assert.Null(error);
+        Assert.Equal(20, report!.Value.GetProperty("configs").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_body_too_large_for_the_server_is_told_in_words_not_thrown()
+    {
+        _net.Answer = r => r.RequestUri!.AbsolutePath == "/api/migrate" ? new HttpResponseMessage(System.Net.HttpStatusCode.RequestEntityTooLarge) : null;
+        var (report, error) = await _client.MigrateAsync(RemoteBackend.MigrationBody(new AppDatabase(), Array.Empty<(string, string, string)>()), null);
+        _net.Answer = null;
+        Assert.Null(report);
+        Assert.Contains("za duż", error);
     }
 
     [Fact]

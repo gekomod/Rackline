@@ -373,7 +373,9 @@ pobiera bazę, wysyła zmienione wiersze i słucha powiadomień SignalR.
 
 Polecenia (`rackline-server …`; na Linuksie uruchamiane jako konto `rackline`): `version`, `id` (identyfikator
 instalacji i odcisk certyfikatu), `health` (0, gdy serwer odpowiada lokalnie), `init-admin <e-mail> [imię]` (hasło ze
-standardowego wejścia; zakłada konto albo ustawia nowe hasło — przy zatrzymanej usłudze), `recover <klucz odzyskiwania>`.
+standardowego wejścia; zakłada konto albo ustawia nowe hasło — tylko przy zatrzymanej usłudze, działający serwer trzyma
+blokadę `rackline.lock` i polecenie kończy się kodem 4; w Dockerze: `docker stop`, potem `docker run --rm -i` z tymi samymi
+wolumenami i poleceniem `init-admin`), `recover <klucz odzyskiwania>`.
 Port: `Rackline:Port` / zmienna `Rackline__Port` (domyślnie 8743). Ścieżki: `RACKLINE_DATA` / `RACKLINE_KEYS`.
 
 **Dane i klucze**

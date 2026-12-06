@@ -179,6 +179,8 @@ public sealed partial class SettingsViewModel
         else if (report.GetProperty("licenseImported").GetBoolean()) text += L.T("\nLicencja aplikacji działa teraz na serwerze.");
         var hv = report.GetProperty("hypervWarnings").EnumerateArray().Select(x => x.GetString()).ToList();
         if (hv.Count > 0) text += L.T($"\nHyper-V ({string.Join(", ", hv)}): monitoring wymaga serwera Rackline na Windows.");
+        var weak = report.TryGetProperty("defaultPasswordAccounts", out var dp) ? dp.EnumerateArray().Select(x => x.GetString()).ToList() : new();
+        if (weak.Count > 0) text += L.T($"\nNie przeniesiono kont z domyślnym hasłem ({string.Join(", ", weak)}) — dodaj je na serwerze z nowym hasłem.");
         return text;
     }
 }

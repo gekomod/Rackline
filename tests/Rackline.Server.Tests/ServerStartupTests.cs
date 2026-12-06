@@ -156,6 +156,25 @@ public class ServerStartupTests
     }
 
     [Fact]
+    public void Init_admin_refuses_while_the_server_runs_on_the_same_data()
+    {
+        using var s = new TestServer();
+        try
+        {
+            s.CreateClient();
+            var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Rackline:DataDir"] = s.DataDir, ["Rackline:KeyDir"] = s.KeyDir,
+            }).Build();
+            var output = new StringWriter();
+            Assert.Equal(4, Cli.Run(new[] { "init-admin", "nowy@firma.pl", "Nowy" }, new StringReader("bardzo-tajne\n"), output, config));
+            Assert.Contains("stop", output.ToString(), StringComparison.OrdinalIgnoreCase);
+            Assert.False(s.Engine.Thread.InvokeAsync(() => s.Engine.Store.Db.Users.Any(u => u.Email == "nowy@firma.pl")).Result);
+        }
+        finally { s.DeleteFiles(); }
+    }
+
+    [Fact]
     public void Cli_init_admin_and_id()
     {
         var root = Directory.CreateTempSubdirectory("rl-cli-").FullName;

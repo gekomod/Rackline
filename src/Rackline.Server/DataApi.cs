@@ -20,6 +20,26 @@ public static partial class DataApi
 
     private static IResult Error(int status, string message) => Results.Json(new { error = message }, statusCode: status);
 
+    /// <summary>
+    /// A cipher is decrypted only where it is stored and only for someone who may use it: a credential profile used by a
+    /// device of the user's clients (with Console, Change or Edit), or any profile and the settings' secrets (SMTP, Telegram,
+    /// Discord, backup password) with the Settings permission. A cipher found nowhere in the database is refused.
+    /// </summary>
+    public static bool MayReadSecret(AppDatabase db, User user, string? cipher)
+    {
+        if (string.IsNullOrEmpty(cipher)) return false;
+        var settings = Access.Has(db, user, Access.Settings);
+        var s = db.Settings;
+        if (cipher == s.FullBackupPasswordEnc || cipher == s.Notify.SmtpPasswordEnc || cipher == s.Notify.TelegramTokenEnc || cipher == s.Notify.DiscordWebhookEnc)
+            return settings;
+        var profiles = db.Credentials.Where(c => new[] { c.PasswordEnc, c.PassphraseEnc, c.CommunityEnc, c.WriteCommunityEnc, c.EnableEnc, c.V3AuthEnc, c.V3PrivEnc }.Contains(cipher)).Select(c => c.Id).ToHashSet();
+        if (profiles.Count == 0) return false;
+        if (settings) return true;
+        if (!new[] { Access.Console, Access.Change, Access.Edit }.Any(p => Access.Has(db, user, p))) return false;
+        var scope = Access.Clients(user);
+        return db.Devices.Any(d => d.CredentialId != null && profiles.Contains(d.CredentialId) && (scope == null || scope.Contains(d.Client)));
+    }
+
     public static void Map(WebApplication app)
     {
         var api = app.MapGroup("/api").RequireUser();
@@ -28,7 +48,7 @@ public static partial class DataApi
         api.MapPost("/secrets/unprotect", async (CipherRequest req, HttpContext http, Engine e) =>
         {
             var user = http.CurrentUser();
-            var allowed = await e.Thread.InvokeAsync(() => new[] { Access.Console, Access.Change, Access.Edit }.Any(p => Access.Has(e.Store.Db, user, p)));
+            var allowed = await e.Thread.InvokeAsync(() => MayReadSecret(e.Store.Db, user, req.Cipher));
             if (!allowed) return Error(403, L.T("Brak uprawnień do tej operacji."));
             var plain = Secrets.Unprotect(req.Cipher);
             e.Hub.Event(new Device { Host = "Rackline", Client = "" }, "audit", StatusKind.Info, L.T($"Odczyt sekretu przez {user.Email}"));

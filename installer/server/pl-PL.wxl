@@ -4,6 +4,6 @@
   <String Id="PackageDescription" Value="Rackline Server — wspólna, szyfrowana baza i silnik monitoringu dla aplikacji Rackline" />
   <String Id="ServiceDescription" Value="Wspólna baza Rackline (szyfrowana), odpytywanie urządzeń, kopie konfiguracji i powiadomienia. Port HTTPS 8743." />
   <String Id="Downgrade" Value="Zainstalowana jest już nowsza wersja Rackline Server. Instalacja zostanie przerwana." />
-  <String Id="Finished" Value="Usługa Rackline Server działa (port 8743). Dane: %ProgramData%\Rackline\Server — klucze w podfolderze keys, kopię kluczy przechowuj osobno. W konsoli administratora: rackline-server id (certyfikat), rackline-server init-admin e-mail (pierwsze konto) albo przenieś bazę z aplikacji: Ustawienia > Serwer Rackline." />
+  <String Id="Finished" Value="Usługa Rackline Server działa (port 8743). Dane: %ProgramData%\Rackline\Server — klucze w podfolderze keys, kopię kluczy przechowuj osobno. W konsoli administratora: rackline-server id (certyfikat), sc stop RacklineServer, rackline-server init-admin e-mail (pierwsze konto), sc start RacklineServer albo przenieś bazę z aplikacji: Ustawienia > Serwer Rackline." />
   <String Id="LicenseRtf" Value="..\License.rtf" />
 </WixLocalization>

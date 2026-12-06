@@ -39,6 +39,8 @@ public static class RacklineBackup
         var json = JsonSerializer.SerializeToNode(store.Db)!;
         if (key != null) Transform(json, v => Seal(key, Secrets.Unprotect(v)));
 
+        try
+        {
         using (var zip = ZipFile.Open(tmp, ZipArchiveMode.Create))
         {
             var manifest = new Manifest("Rackline", Infrastructure.AppInfo.Version, DateTime.Now, Environment.MachineName, Environment.UserName,
@@ -60,6 +62,13 @@ public static class RacklineBackup
             if (Directory.Exists(store.ConfigsDirectory))
                 foreach (var f in Directory.GetFiles(store.ConfigsDirectory, "*", SearchOption.AllDirectories))
                     zip.CreateEntryFromFile(f, "configs/" + Path.GetRelativePath(store.ConfigsDirectory, f).Replace('\\', '/'), CompressionLevel.Optimal);
+        }
+        }
+        catch
+        {
+            // A failed backup leaves nothing behind (Prune only removes finished .zip files).
+            try { File.Delete(tmp); } catch (IOException) { }
+            throw;
         }
         File.Move(tmp, path, overwrite: true);
         return path;

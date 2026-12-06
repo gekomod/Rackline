@@ -373,11 +373,10 @@ namespace RacklineSetup
             }
         }
 
-        /// <summary>Deletes the install folder (incl. Uninstall.exe) after this process exits.</summary>
+        /// <summary>After this process exits: deletes Uninstall.exe, and the install folder when nothing else is left in it.</summary>
         public static void ScheduleFolderRemoval(string folder)
         {
-            var cmd = $"/c ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"{folder}\"";
-            Process.Start(new ProcessStartInfo("cmd.exe", cmd) { CreateNoWindow = true, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden });
+            FolderRemoval.Schedule(folder);
         }
 
         /// <summary>Starts a program as the signed-in (non-elevated) user via Explorer.</summary>

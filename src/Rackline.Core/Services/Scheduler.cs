@@ -216,7 +216,7 @@ public sealed class Scheduler
     /// <summary>Called by the poller loop (about once a minute).</summary>
     public async Task TickAsync()
     {
-        try { await CheckDeadlinesAsync(); } catch (Exception ex) when (ex is not OperationCanceledException) { System.Diagnostics.Debug.WriteLine(ex); }
-        try { await RunReportsAsync(); } catch (Exception ex) when (ex is not OperationCanceledException) { System.Diagnostics.Debug.WriteLine(ex); }
+        try { await CheckDeadlinesAsync(); } catch (Exception ex) when (ex is not OperationCanceledException) { BackgroundErrors.Report(ex, "scheduler deadlines"); }
+        try { await RunReportsAsync(); } catch (Exception ex) when (ex is not OperationCanceledException) { BackgroundErrors.Report(ex, "scheduled reports"); }
     }
 }

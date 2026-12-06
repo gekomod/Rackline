@@ -192,6 +192,7 @@ namespace RacklineSetup
                 Sc($"create {ServiceName} binPath= \"{bin.Replace("\"", "\\\"")}\" start= delayed-auto obj= \"NT SERVICE\\{ServiceName}\" DisplayName= \"Rackline Server\"", true);
             Sc($"description {ServiceName} \"{Strings.T("comp_app_desc").Replace("\"", "'")}\"", false);
             Sc($"failure {ServiceName} reset= 86400 actions= restart/15000/restart/60000//0", false);
+            EventSource(true);
             step(i++, 2, Strings.T("m_registered"));
 
             // 5. Firewall
@@ -326,6 +327,19 @@ namespace RacklineSetup
             Run("netsh", $"advfirewall firewall add rule name=\"{FirewallRules[2]}\" dir=in action=allow protocol=UDP localport=162 program=\"{exe}\" profile=any", null, 15000);
         }
 
+        /// <summary>Event log source of the service's log (the service account may not create it). Best effort: logging is not worth a failed install.</summary>
+        private static void EventSource(bool add)
+        {
+            try
+            {
+                if (add && !System.Diagnostics.EventLog.SourceExists(EventLogSource)) System.Diagnostics.EventLog.CreateEventSource(EventLogSource, "Application");
+                else if (!add && System.Diagnostics.EventLog.SourceExists(EventLogSource)) System.Diagnostics.EventLog.DeleteEventSource(EventLogSource);
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException || ex is InvalidOperationException || ex is ArgumentException) { }
+        }
+
+        private const string EventLogSource = "Rackline Server";
+
         private static void TryDelete(string path)
         {
             try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
@@ -352,6 +366,7 @@ namespace RacklineSetup
             step(i, 1, "");
             Sc($"delete {ServiceName}", false);
             Firewall(null, false);
+            EventSource(false);
             step(i++, 2, "");
 
             step(i, 1, "");
@@ -374,8 +389,7 @@ namespace RacklineSetup
 
         public static void ScheduleFolderRemoval(string folder)
         {
-            var cmd = $"/c ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"{folder}\"";
-            Process.Start(new ProcessStartInfo("cmd.exe", cmd) { CreateNoWindow = true, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden });
+            FolderRemoval.Schedule(folder);
         }
 
         public static void LaunchUnelevated(string path)

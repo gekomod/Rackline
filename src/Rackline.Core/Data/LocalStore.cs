@@ -86,7 +86,7 @@ public sealed class LocalStore
         new("topology", db => db.Topology, typeof(TopologyNode), o => ((TopologyNode)o).Name),
         new("credentials", db => db.Credentials, typeof(CredentialProfile), o => ((CredentialProfile)o).Id),
         new("discovered", db => db.Discovered, typeof(DiscoveredDevice), o => ((DiscoveredDevice)o).Ip),
-        new("backuplog", db => db.BackupLog, typeof(BackupLogEntry), o => ((BackupLogEntry)o).Host),
+        new("backuplog", db => db.BackupLog, typeof(BackupLogEntry), o => { var b = (BackupLogEntry)o; return b.Host + "|" + b.Time.ToString("O"); }),   // a device has many entries
         new("templates", db => db.Templates, typeof(ScriptTemplate), o => ((ScriptTemplate)o).Name),
         new("deadlines", db => db.Deadlines, typeof(Deadline), o => ((Deadline)o).Id),
         new("reportschedules", db => db.ReportSchedules, typeof(ReportSchedule), o => ((ReportSchedule)o).Id),
@@ -127,6 +127,13 @@ public sealed class LocalStore
             }
             catch (Exception ex) when (ex is SqliteException or JsonException or InvalidDataException)
             {
+                // Encrypted (server) data that the key does not open: when no daily copy opens either, the key is wrong,
+                // not the file — refuse and touch nothing instead of starting over with an empty database.
+                if (_key != null && ex is SqliteException { SqliteErrorCode: 26 } && (NewestBackup() is not { } copy || !OpensWithKey(copy)))
+                {
+                    SqliteConnection.ClearAllPools();
+                    throw new Rackline.Services.KeyStoreException(L.T("Klucze danych nie otwierają bazy serwera (są z innej instalacji albo zostały zmienione). Dane pozostały bez zmian — przywróć folder kluczy lub użyj klucza odzyskiwania."));
+                }
                 // Keep the damaged file and fall back to the newest daily backup.
                 var corrupt = FilePath + $".uszkodzona-{DateTime.Now:yyyyMMdd-HHmmss}";
                 SqliteConnection.ClearAllPools();
@@ -321,6 +328,19 @@ public sealed class LocalStore
             using var dst = SqlCipher.Open(target, _key);
             src.BackupDatabase(dst);
         }
+    }
+
+    private bool OpensWithKey(string path)
+    {
+        try
+        {
+            using var c = SqlCipher.Open(path, _key, SqliteOpenMode.ReadOnly);
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "SELECT count(*) FROM sqlite_master;";
+            cmd.ExecuteScalar();
+            return true;
+        }
+        catch (SqliteException) { return false; }
     }
 
     private string? NewestBackup() =>

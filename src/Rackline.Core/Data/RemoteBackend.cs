@@ -64,6 +64,9 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
     public bool IsConnected => _connected;
     /// <summary>Rows changed in the app and not yet accepted by the server.</summary>
     public int PendingCount { get; private set; }
+    /// <summary>Text for the question before exit or logout while changes still wait (they live only in this app's memory); null when nothing waits.</summary>
+    public string? UnsentChangesWarning => PendingCount == 0 ? null
+        : L.T($"{PendingCount} {Rackline.ViewModels.Fmt.Pl(PendingCount, "zmiana nie dotarła", "zmiany nie dotarły", "zmian nie dotarło")} do serwera Rackline. Po zamknięciu programu albo wylogowaniu przepadną.");
 
     /// <summary>Connection or pending count changed (UI context).</summary>
     public event Action? StateChanged;
@@ -262,7 +265,7 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
                     if (!r.IsSuccessStatusCode)
                     {
                         // Refused (permissions, bad data): the server's state wins, the app's edit is dropped and reported.
-                        await QuietSyncAsync(full: true).ConfigureAwait(false);
+                        await QuietSyncAsync(full: true, force: batch.Select(c => (c.Table, c.Key)).ToHashSet()).ConfigureAwait(false);
                         await _ui.InvokeAsync(() => Conflicts?.Invoke(batch)).ConfigureAwait(false);
                         return;
                     }
@@ -276,8 +279,14 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
                     await QuietSyncAsync().ConfigureAwait(false);   // versions of the rows just sent, and the server's rows for the refused ones
                     if (refused.Count > 0)
                     {
-                        var lost = batch.Where(c => refused.Contains((c.Table, c.Key))).ToList();
-                        await _ui.InvokeAsync(() => Conflicts?.Invoke(lost)).ConfigureAwait(false);
+                        var (lost, retry) = await _ui.InvokeAsync(() =>
+                        {
+                            var still = Pending().Select(c => (c.Table, c.Key)).ToHashSet();
+                            var refusedRows = batch.Where(c => refused.Contains((c.Table, c.Key))).ToList();
+                            return (refusedRows.Where(c => !still.Contains((c.Table, c.Key))).ToList(), refusedRows.Any(c => still.Contains((c.Table, c.Key))));
+                        }).ConfigureAwait(false);
+                        if (lost.Count > 0) await _ui.InvokeAsync(() => Conflicts?.Invoke(lost)).ConfigureAwait(false);
+                        if (retry) { await _ui.InvokeAsync(() => _dirty = true).ConfigureAwait(false); }
                     }
                 }
                 if (!await _ui.InvokeAsync(() => _dirty).ConfigureAwait(false)) return;
@@ -309,7 +318,9 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
     // ── Rows from the server ───────────────────────────────────
 
     /// <summary>Applies the rows changed on the server since the last known version (a full reload when the log is too short).</summary>
-    public async Task SyncAsync(bool full = false)
+    public Task SyncAsync(bool full = false) => SyncAsync(full, null);
+
+    private async Task SyncAsync(bool full, ISet<(string, string)>? force)
     {
         await _syncGate.WaitAsync().ConfigureAwait(false);
         try
@@ -328,7 +339,7 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
             if (full)
             {
                 var snap = await _http.GetFromJsonAsync<JsonElement>("/api/db").ConfigureAwait(false);
-                await _ui.InvokeAsync(() => { SetConnected(true); ApplySnapshot(snap); }).ConfigureAwait(false);
+                await _ui.InvokeAsync(() => { SetConnected(true); ApplySnapshot(snap, force); }).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
@@ -339,9 +350,9 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
         finally { _syncGate.Release(); }
     }
 
-    private async Task QuietSyncAsync(bool full = false)
+    private async Task QuietSyncAsync(bool full = false, ISet<(string, string)>? force = null)
     {
-        try { await SyncAsync(full).ConfigureAwait(false); }
+        try { await SyncAsync(full, force).ConfigureAwait(false); }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { /* offline: the retry timer catches up */ }
     }
 
@@ -360,24 +371,57 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
         if (any) { SetPending(Pending().Count); DataChanged?.Invoke(); }
     }
 
-    /// <summary>Full reload into the same objects: rows the server no longer has are removed.</summary>
-    private void ApplySnapshot(JsonElement snap)
+    /// <summary>
+    /// Full reload into the same objects, merged three ways with the app's unsent edits: an edit whose server row still equals
+    /// the app's base is kept and sent again with the server's current version (after a server restart every version is new,
+    /// so versions alone cannot tell); an edit whose row changed on the server meanwhile loses to the server and is reported.
+    /// Rows in <paramref name="force"/> (refused by the server) always take the server's copy.
+    /// </summary>
+    private void ApplySnapshot(JsonElement snap, ISet<(string, string)>? force = null)
     {
+        var pending = Pending().ToDictionary(c => (c.Table, c.Key), c => c.Json);
+        var bases = _base.SelectMany(t => t.Value.Select(r => (Id: (t.Key, r.Key), r.Json))).GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.Last().Json);
+        var lost = new List<RowChange>();
         var tables = snap.GetProperty("tables");
         var seen = new HashSet<(string, string)>();
         foreach (var t in tables.EnumerateObject())
             foreach (var r in t.Value.EnumerateArray())
             {
                 var key = r.GetProperty("key").GetString()!;
-                seen.Add((t.Name, key));
-                ApplyRow(t.Name, key, r.GetProperty("data").GetRawText(), r.GetProperty("v").GetInt64());
+                var id = (t.Name, key);
+                seen.Add(id);
+                var data = r.GetProperty("data").GetRawText();
+                var version = r.GetProperty("v").GetInt64();
+                if (force?.Contains(id) != true && pending.TryGetValue(id, out var mine))
+                {
+                    if (bases.TryGetValue(id, out var was) && ClientForm(t.Name, key, data) == was) { _versions[id] = version; continue; }
+                    lost.Add(new RowChange(t.Name, key, mine));
+                }
+                ApplyRow(t.Name, key, data, version);
             }
         foreach (var t in LocalStore.Tables)
             foreach (var key in t.Get(Db).Cast<object>().Select(t.Key).Where(k => !seen.Contains((t.Name, k))).ToList())
+            {
+                var id = (t.Name, key);
+                var addedHere = !bases.ContainsKey(id) && pending.ContainsKey(id);
+                if (addedHere && force?.Contains(id) != true) continue;   // created in the app, not sent yet
+                if (pending.TryGetValue(id, out var mine) && !addedHere) lost.Add(new RowChange(t.Name, key, mine));
                 ApplyRow(t.Name, key, null, 0);
+            }
+        // Rows deleted in the app that the server no longer has either: nothing left to send.
+        foreach (var id in bases.Keys.Where(id => !seen.Contains(id)).ToList()) { _versions.Remove(id); SetBase(id.Item1, id.Item2, null); }
         _version = snap.GetProperty("version").GetInt64();
         SetPending(Pending().Count);
         DataChanged?.Invoke();
+        if (lost.Count > 0) Conflicts?.Invoke(lost);
+    }
+
+    /// <summary>A server row in the form the app keeps as its base (what <see cref="ApplyRow"/> would leave in the app).</summary>
+    private static string? ClientForm(string table, string key, string json)
+    {
+        var scratch = new AppDatabase();
+        RecordSync.Apply(scratch, new RowChange(table, key, json));
+        return RecordSync.RowJson(scratch, table, key);
     }
 
     private void ApplyRow(string table, string key, string? json, long version)
@@ -424,7 +468,25 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
 
     // ── Calls used by the app ──────────────────────────────────
 
-    private T Get<T>(string url) => Task.Run(async () => (await _http.GetFromJsonAsync<T>(url, Web).ConfigureAwait(false))!).GetAwaiter().GetResult();
+    /// <summary>These reads are made by screens on the UI thread: without a connection they answer empty at once, and a server
+    /// that does not answer holds the window for <see cref="ScreenReadTimeout"/> at most, never the client's 30 s.</summary>
+    private static readonly TimeSpan ScreenReadTimeout = TimeSpan.FromSeconds(5);
+
+    private T Blocking<T>(Func<CancellationToken, Task<T>> call, T empty)
+    {
+        if (!_connected) return empty;
+        try
+        {
+            return Task.Run(async () =>
+            {
+                using var cts = new CancellationTokenSource(ScreenReadTimeout);
+                return await call(cts.Token).ConfigureAwait(false);
+            }).GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or JsonException) { return empty; }
+    }
+
+    private T Get<T>(string url, T empty) => Blocking(async ct => (await _http.GetFromJsonAsync<T>(url, Web, ct).ConfigureAwait(false)) ?? empty, empty);
 
     private static string Q(DateTime t) => Uri.EscapeDataString(t.ToString("O"));
     private static string Q(string? s) => Uri.EscapeDataString(s ?? "");
@@ -432,24 +494,24 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
     private static string Opt(string name, string? value) => string.IsNullOrEmpty(value) ? "" : $"&{name}={Uri.EscapeDataString(value)}";
 
     /// <summary>A secret kept on the server, for a connection the app opens itself (logged on the server).</summary>
-    public string UnprotectRemote(string cipher) => Task.Run(async () =>
+    public string UnprotectRemote(string cipher) => Blocking(async ct =>
     {
-        using var r = await _http.PostAsJsonAsync("/api/secrets/unprotect", new { cipher }).ConfigureAwait(false);
+        using var r = await _http.PostAsJsonAsync("/api/secrets/unprotect", new { cipher }, ct).ConfigureAwait(false);
         if (!r.IsSuccessStatusCode) return "";
-        return (await r.Content.ReadFromJsonAsync<JsonElement>(Web).ConfigureAwait(false)).GetProperty("plain").GetString() ?? "";
-    }).GetAwaiter().GetResult();
+        return (await r.Content.ReadFromJsonAsync<JsonElement>(Web, ct).ConfigureAwait(false)).GetProperty("plain").GetString() ?? "";
+    }, "");
 
-    public List<MetricSample> Range(string host, DateTime from, DateTime to) => Get<List<MetricSample>>($"/api/history/range?host={Q(host)}&from={Q(from)}&to={Q(to)}");
-    public List<MetricSample> Query(string host, TimeSpan window, int maxPoints) => Get<List<MetricSample>>($"/api/history/query?host={Q(host)}&minutes={(int)Math.Ceiling(window.TotalMinutes)}&maxPoints={maxPoints}");
-    public Availability AvailabilityOf(string host, DateTime from, DateTime to) => Get<Availability>($"/api/history/availability?host={Q(host)}&from={Q(from)}&to={Q(to)}");
+    public List<MetricSample> Range(string host, DateTime from, DateTime to) => Get($"/api/history/range?host={Q(host)}&from={Q(from)}&to={Q(to)}", new List<MetricSample>());
+    public List<MetricSample> Query(string host, TimeSpan window, int maxPoints) => Get($"/api/history/query?host={Q(host)}&minutes={(int)Math.Ceiling(window.TotalMinutes)}&maxPoints={maxPoints}", new List<MetricSample>());
+    public Availability AvailabilityOf(string host, DateTime from, DateTime to) => Get($"/api/history/availability?host={Q(host)}&from={Q(from)}&to={Q(to)}", new Availability(0, 0));
     public List<EventEntry> Events(DateTime from, DateTime to, string? host, string? kind, string? client, string? search, int limit) =>
-        Get<List<EventEntry>>($"/api/history/events?from={Q(from)}&to={Q(to)}{Opt("host", host)}{Opt("kind", kind)}{Opt("client", client)}{Opt("search", search)}&limit={limit}");
+        Get($"/api/history/events?from={Q(from)}&to={Q(to)}{Opt("host", host)}{Opt("kind", kind)}{Opt("client", client)}{Opt("search", search)}&limit={limit}", new List<EventEntry>());
     public List<HistoryStore.Sighting> FindSightings(string? mac, string? ip, string? name, int limit) =>
-        Get<List<HistoryStore.Sighting>>($"/api/history/sightings?limit={limit}{Opt("mac", mac)}{Opt("ip", ip)}{Opt("name", name)}");
+        Get($"/api/history/sightings?limit={limit}{Opt("mac", mac)}{Opt("ip", ip)}{Opt("name", name)}", new List<HistoryStore.Sighting>());
 
     /// <summary>Configuration backups of a device on the server (name, size, time).</summary>
-    public List<RemoteConfigFile> ConfigFiles(string host) => Get<List<RemoteConfigFile>>($"/api/configs/{Uri.EscapeDataString(host)}");
-    public string ConfigText(string host, string name) => Task.Run(() => _http.GetStringAsync($"/api/configs/{Uri.EscapeDataString(host)}/{Uri.EscapeDataString(name)}")).GetAwaiter().GetResult();
+    public List<RemoteConfigFile> ConfigFiles(string host) => Get($"/api/configs/{Uri.EscapeDataString(host)}", new List<RemoteConfigFile>());
+    public string ConfigText(string host, string name) => Blocking(ct => _http.GetStringAsync($"/api/configs/{Uri.EscapeDataString(host)}/{Uri.EscapeDataString(name)}", ct), "");
 
     /// <summary>Any GET of the server API (license, security page).</summary>
     public Task<JsonElement> GetJsonAsync(string url) => _http.GetFromJsonAsync<JsonElement>(url, Web);
@@ -509,8 +571,12 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
         using var req = new HttpRequestMessage(HttpMethod.Post, "/api/migrate") { Content = new StringContent(payloadJson, System.Text.Encoding.UTF8, "application/json") };
         if (setupCode is { Length: > 0 }) req.Headers.Add("X-Rackline-Setup", setupCode.Trim());
         using var r = await _http.SendAsync(req).ConfigureAwait(false);
-        var body = await r.Content.ReadFromJsonAsync<JsonElement>(Web).ConfigureAwait(false);
-        if (r.IsSuccessStatusCode) return (body, null);
+        if (r.StatusCode == HttpStatusCode.RequestEntityTooLarge)
+            return (null, L.T($"Baza z kopiami konfiguracji jest za duża dla serwera ({payloadJson.Length / (1024 * 1024)} MB). Usuń stare kopie konfiguracji i spróbuj ponownie."));
+        JsonElement body;
+        try { body = await r.Content.ReadFromJsonAsync<JsonElement>(Web).ConfigureAwait(false); }
+        catch (JsonException) { body = default; }
+        if (r.IsSuccessStatusCode && body.ValueKind == JsonValueKind.Object) return (body, null);
         return (null, body.ValueKind == JsonValueKind.Object && body.TryGetProperty("error", out var e) ? e.GetString() : $"HTTP {(int)r.StatusCode}");
     }
 

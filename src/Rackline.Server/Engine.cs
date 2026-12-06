@@ -14,7 +14,11 @@ namespace Rackline.Server;
 /// </summary>
 public sealed class Engine : IDisposable
 {
+    /// <summary>Log category of the recovery key and the setup code: console / journald only, never the event log.</summary>
+    public const string SecretsLogCategory = "Rackline.Server.Secrets";
     private readonly ILogger _log;
+    private readonly ILogger _secretLog;
+    private readonly Action<Exception, string> _backgroundSink;
     private readonly IConfiguration _config;
 
     public ServerPaths Paths { get; }
@@ -33,10 +37,12 @@ public sealed class Engine : IDisposable
     private IHubContext<RacklineHub>? _clients;
     internal byte[] DataKey { get; }
 
-    public Engine(IConfiguration config, ILogger<Engine> log)
+    public Engine(IConfiguration config, ILogger<Engine> log, ILogger? secretLog = null)
     {
         _config = config;
         _log = log;
+        _secretLog = secretLog ?? log;
+        _backgroundSink = (ex, where) => _log.LogError(ex, "Background work failed: {Where}", where);
         Paths = ServerPaths.From(config);
         Directory.CreateDirectory(Paths.DataDir);
         var keys = Paths.Keys();
@@ -46,7 +52,7 @@ public sealed class Engine : IDisposable
         if (opened.NewRecoveryKey is { } recovery)
         {
             PendingRecoveryKey = recovery;
-            _log.LogWarning("Rackline Server: new encrypted database. RECOVERY KEY (shown once, write it down — needed to move or restore the server): {RecoveryKey}", recovery);
+            _secretLog.LogWarning("Rackline Server: new encrypted database. RECOVERY KEY (shown once, write it down — needed to move or restore the server): {RecoveryKey}", recovery);
         }
 
         Secrets.Protector = _protector = new AesGcmProtector(Derive("secrets"));
@@ -64,6 +70,7 @@ public sealed class Engine : IDisposable
     private readonly byte[] _fileKey;
     private readonly ILicenseHost _licenseHost;
     private int _disposed;
+    private FileStream? _lock;
 
     private byte[] Derive(string purpose) => HKDF.DeriveKey(HashAlgorithmName.SHA256, DataKey, 32, null, System.Text.Encoding.ASCII.GetBytes("rackline-" + purpose));
 
@@ -81,8 +88,18 @@ public sealed class Engine : IDisposable
     /// <summary>Opens the database on the engine thread (no services) — for the command line and for start.</summary>
     public LocalStore OpenStore()
     {
+        // One engine per data folder: a second one (init-admin next to the running service) would write over its changes.
+        // Write access shared with no one, read shared (a virus scanner reading the file does not count as a second engine).
+        for (var attempt = 0; _lock == null; attempt++)
+        {
+            try { _lock = new FileStream(Path.Combine(Paths.DataDir, "rackline.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read); }
+            catch (IOException) when (attempt < 10) { System.Threading.Thread.Sleep(200); }
+            catch (IOException) { throw new DataInUseException(Paths.DataDir); }
+        }
         var store = new LocalStore(Paths.DataDir, DataKey) { CreateNew = NewServerDatabase };
         store.Load();
+        // The role table must be the real permissions (as the app does at sign-in), or only Administrator could do anything.
+        if (Access.EnsureMatrix(store.Db)) store.Save();
         return store;
     }
 
@@ -91,8 +108,9 @@ public sealed class Engine : IDisposable
         await Thread.InvokeAsync(() =>
         {
             Store = OpenStore();
+            BackgroundErrors.Sink = _backgroundSink;
             L.SetLanguage(Store.Db.Settings.Language);
-            Hub = new ServiceHub(Store, Thread);
+            Hub = new ServiceHub(Store, Thread, fullBackups: false);
             Sync = new ServerSync(Store);
             Store.Saved += () => { UpdateSetupCode(); if (Sync.Detect()) Send("changed", Sync.Version); };
             UpdateSetupCode();
@@ -121,7 +139,7 @@ public sealed class Engine : IDisposable
         var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
         if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         using (var w = new StreamWriter(new FileStream(SetupCodeFile, options))) w.Write(SetupCode);
-        _log.LogWarning("Rackline Server has no account yet. Setup code for moving the app's database here: {SetupCode} (also in {File}); or run: rackline-server init-admin <e-mail>", SetupCode, SetupCodeFile);
+        _secretLog.LogWarning("Rackline Server has no account yet. Setup code for moving the app's database here: {SetupCode} (also in {File}); or run: rackline-server init-admin <e-mail>", SetupCode, SetupCodeFile);
     }
 
     /// <summary>Connects the engine to the apps' notification hub (after the web host is built).</summary>
@@ -145,11 +163,20 @@ public sealed class Engine : IDisposable
         try { if (Hub != null) Thread.Invoke(() => Hub.Dispose()); }
         catch (Exception ex) { _log.LogError(ex, "Stopping the engine"); }
         Thread.Dispose();
+        _lock?.Dispose();
         // Process-wide settings go back only if they are still this engine's (a newer engine may already have set its own).
         if (ReferenceEquals(Secrets.Protector, _protector)) Secrets.Protector = new DpapiUserProtector();
         if (ReferenceEquals(FileVault.Key, _fileKey)) FileVault.Key = null;
+        if (ReferenceEquals(BackgroundErrors.Sink, _backgroundSink)) BackgroundErrors.Sink = null;
         if (ReferenceEquals(Licensing.Host, _licenseHost)) Licensing.Host = new RegistryLicenseHost();
     }
+}
+
+/// <summary>Another engine (the running service) holds the data folder.</summary>
+public sealed class DataInUseException : Exception
+{
+    public DataInUseException(string dataDir)
+        : base($"Rackline Server is running on {dataDir}. Stop the service first (Windows: sc stop RacklineServer, Linux: systemctl stop rackline-server), then run the command again.") { }
 }
 
 /// <summary>Starts the engine with the host and stops it with the host.</summary>

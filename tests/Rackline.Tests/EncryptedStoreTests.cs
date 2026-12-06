@@ -61,6 +61,28 @@ public class EncryptedStoreTests : IDisposable
     }
 
     [Fact]
+    public void Keys_of_another_installation_refuse_to_open_and_leave_the_data_untouched()
+    {
+        var s = new LocalStore(_dir, Key);
+        s.Load();
+        s.Db.Devices.Add(Dev("enc-01"));
+        s.Save();
+        SqliteConnection.ClearAllPools();
+        var before = File.ReadAllBytes(s.FilePath);
+        var files = Directory.GetFiles(_dir, "*", SearchOption.AllDirectories).OrderBy(f => f).ToArray();
+
+        var other = new LocalStore(_dir, Enumerable.Range(100, 32).Select(i => (byte)i).ToArray());
+        Assert.Throws<KeyStoreException>(other.Load);
+
+        SqliteConnection.ClearAllPools();
+        Assert.Equal(files, Directory.GetFiles(_dir, "*", SearchOption.AllDirectories).OrderBy(f => f).ToArray());
+        Assert.Equal(before, File.ReadAllBytes(s.FilePath));
+        var again = new LocalStore(_dir, Key);
+        again.Load();
+        Assert.Contains(again.Db.Devices, d => d.Host == "enc-01");
+    }
+
+    [Fact]
     public void Keyed_daily_backup_is_encrypted_with_same_key()
     {
         var s = new LocalStore(_dir, Key);
