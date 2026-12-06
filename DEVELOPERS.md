@@ -346,6 +346,10 @@ inaczej angielski), Polski albo English; zmiana działa po ponownym uruchomieniu
   polsku w view modelach — tłumaczone tylko na ekranie (`{Binding X, Converter={StaticResource Tr}}`).
 - Nie tłumaczymy: poleceń wysyłanych do urządzeń, wartości zapisywanych w bazie, stałych i etykiet `case`.
   Dane przykładowe powstają w języku Windows.
+- Baza sprzed 3.17 (brak klucza `Language` w ustawieniach) zostaje po polsku; tylko nowa instalacja idzie za Windows.
+- Alert zapisuje polski klucz (`Alert.Key`) — dopasowanie Raise / Resolve nie zależy od języka komunikatu; starsze alerty
+  bez klucza: prefiks komunikatu po polsku lub w dowolnym tłumaczeniu (`L.Forms`). Wartości porównywane w kodzie
+  (`LastBackup` „dziś 02:00”, nazwy komponentów) zapisujemy po polsku, tłumaczymy na ekranie (`TrConverter.Translate`).
 - Test `Every_interface_text_has_an_english_translation` pilnuje, że każdy tekst z `L.T` / `Fmt.Pl` i każdy dosłowny tekst
   XAML ma tłumaczenie; `I18N_REPORT=<plik>` zapisuje braki i polskie literały spoza `L.T` per plik.
 
