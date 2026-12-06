@@ -144,7 +144,7 @@ public sealed class FakeRedfish : IDisposable
             if (path.EndsWith("/Actions/ComputerSystem.Reset"))
             {
                 Resets.Add(new StreamReader(c.Request.InputStream).ReadToEnd());
-                Json(c, "{}", 204);
+                Json(c, "{}", 200);
                 return true;
             }
             if (path == MultipartUri || path == PushUri)

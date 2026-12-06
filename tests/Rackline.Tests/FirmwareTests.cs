@@ -81,6 +81,13 @@ public class DellCatalogTests
     }
 
     [Fact]
+    public void Base_location_with_scheme_is_kept()
+    {
+        var xml = Xml.Replace("baseLocation=\"downloads.dell.com\"", "baseLocation=\"http://localhost:8080\"");
+        Assert.StartsWith("http://localhost:8080/FOLDER15148387M/", DellCatalog.Parse(Gz(xml), "0716", null).Packages[0].Url);
+    }
+
+    [Fact]
     public void Model_name_is_used_when_system_id_is_unknown()
         => Assert.Equal(3, DellCatalog.Parse(Gz(Xml), systemId: null, model: "PowerEdge R640").Packages.Count);
 
@@ -447,4 +454,10 @@ public class FirmwareDownloadTests : IDisposable
     [Theory, InlineData("BIOS_R3PGY_WN64_2.29.3.EXE", true), InlineData("U30_2.42.fwpkg", true), InlineData("ilo5_242.bin", true), InlineData("bios.signed.flash", true),
      InlineData("raid.pldm", true), InlineData("notes.pdf", false), InlineData("setup.msi", false)]
     public void Own_file_extension_is_checked(string name, bool ok) => Assert.Equal(ok, FirmwareDownload.IsPackageFile(name));
+}
+
+public class FirmwareTextTests
+{
+    [Theory, InlineData(1, "1 komponent"), InlineData(3, "3 komponenty"), InlineData(5, "5 komponentów"), InlineData(12, "12 komponentów"), InlineData(22, "22 komponenty"), InlineData(0, "0 komponentów")]
+    public void Polish_plural(int n, string expected) => Assert.Equal(expected, Rackline.ViewModels.ServerFirmwareViewModel.Plural(n, "komponent", "komponenty", "komponentów"));
 }

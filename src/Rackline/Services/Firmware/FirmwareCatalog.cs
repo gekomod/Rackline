@@ -71,7 +71,7 @@ public static class DellCatalog
                 DateTime.TryParse((string?)c.Attribute("releaseDate"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var rd) ? rd.Date : null,
                 crit,
                 string.Equals((string?)c.Attribute("rebootRequired"), "true", StringComparison.OrdinalIgnoreCase),
-                $"https://{baseLocation}/{path.TrimStart('/')}",
+                $"{(baseLocation.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? baseLocation.TrimEnd('/') : "https://" + baseLocation)}/{path.TrimStart('/')}",
                 hashAlg is null or "SHA256" && (string?)c.Attribute("hash") is { Length: 64 } h ? h.ToLowerInvariant() : null,
                 (string?)c.Attribute("hashMD5") is { Length: 32 } md5 ? md5.ToLowerInvariant() : null,
                 long.TryParse((string?)c.Attribute("size"), out var size) ? size : 0,

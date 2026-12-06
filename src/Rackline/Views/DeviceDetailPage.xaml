@@ -373,6 +373,11 @@
                 <v:MikroTikNetworkView DataContext="{Binding Net}"/>
             </ScrollViewer>
 
+            <!-- Server firmware: Dell / HPE through Redfish (3.14) -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,0,-14,0" Padding="0,0,14,0" Visibility="{Binding IsFirmware, Converter={StaticResource BoolVis}}">
+                <v:ServerFirmwareView DataContext="{Binding Firmware}"/>
+            </ScrollViewer>
+
             <!-- Updates tab (MikroTik RouterOS / Linux apt, dnf) -->
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,0,-14,0" Padding="0,0,14,0" Visibility="{Binding IsUpdates, Converter={StaticResource BoolVis}}">
                 <StackPanel>

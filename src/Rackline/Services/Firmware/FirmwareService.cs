@@ -44,9 +44,21 @@ public sealed class FirmwareService : IFirmwareService
     }
     private static string? Link(JsonElement e, string n) => S(O(e, n), "@odata.id") is { Length: > 0 } l ? l : null;
 
+    /// <summary>Reads get 30 s even though the client allows an hour for package uploads.</summary>
+    public static TimeSpan ReadTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
+    private static async Task<Redfish.Response> Read(Redfish rf, string path, CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(ReadTimeout);
+        try { return await rf.SendAsync(HttpMethod.Get, path, null, cts.Token); }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        { throw new RestException($"Kontroler nie odpowiedział w {ReadTimeout.TotalSeconds:0} s (Redfish).", ex) { Unreachable = true }; }
+    }
+
     private static async Task<JsonElement> Get(Redfish rf, string path, CancellationToken ct)
     {
-        var r = await rf.SendAsync(HttpMethod.Get, path, null, ct);
+        var r = await Read(rf, path, ct);
         if (!r.Ok) throw new RestException($"Redfish: {Redfish.ErrorText(r)} dla {path}.");
         return r.Json;
     }
@@ -126,7 +138,7 @@ public sealed class FirmwareService : IFirmwareService
             return TaskOf(r) ?? throw new RestException("Kontroler przyjął pakiet, ale nie podał zadania do śledzenia — sprawdź kolejkę zadań w panelu.");
         }
         // Dell: upload into the inventory ("Available-…"), then install it with SimpleUpdate.
-        var inv = await rf.SendAsync(HttpMethod.Get, c.UploadUri, null, ct);
+        var inv = await Read(rf, c.UploadUri, ct);
         if (!inv.Ok || inv.ETag is not { Length: > 0 } etag) throw new RestException($"iDRAC nie podał znacznika ETag do wgrania pakietu ({Redfish.ErrorText(inv)}).");
         using (var form = new MultipartFormDataContent())
         {
@@ -151,7 +163,7 @@ public sealed class FirmwareService : IFirmwareService
     public async Task<FwTaskStatus> TaskAsync(string path, CancellationToken ct)
     {
         using var rf = _open();
-        var r = await rf.SendAsync(HttpMethod.Get, path, null, ct);
+        var r = await Read(rf, path, ct);
         if (r.Status == HttpStatusCode.NotFound) throw new FileNotFoundException("Zadanie zniknęło z kontrolera.", path);
         if (!r.Ok) throw new RestException($"Redfish: {Redfish.ErrorText(r)} dla {path}.");
         return Parse(r.Json);

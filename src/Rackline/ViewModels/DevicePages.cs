@@ -664,7 +664,8 @@ public sealed class DeviceDetailViewModel : PageViewModel
     public string Headline { get; private set; } = "";
     public Geometry TypeIcon => Res.Geo(DeviceDetailViewModel.IconKey(Device.Type));
     public IReadOnlyList<string> Tabs { get; private set; } = new[] { "Przegląd", "Interfejsy", "Sąsiedzi", "Zdarzenia" };
-    public string Tab { get => _tab; set { if (Set(ref _tab, value)) { OnPropertyChanged(nameof(IsOverview)); OnPropertyChanged(nameof(IsInterfaces)); OnPropertyChanged(nameof(IsEvents)); OnPropertyChanged(nameof(IsNeighbors)); OnPropertyChanged(nameof(IsHardware)); OnPropertyChanged(nameof(IsClients)); OnPropertyChanged(nameof(IsUpdates)); OnPropertyChanged(nameof(IsNet));
+    public string Tab { get => _tab; set { if (Set(ref _tab, value)) { OnPropertyChanged(nameof(IsOverview)); OnPropertyChanged(nameof(IsInterfaces)); OnPropertyChanged(nameof(IsEvents)); OnPropertyChanged(nameof(IsNeighbors)); OnPropertyChanged(nameof(IsHardware)); OnPropertyChanged(nameof(IsClients)); OnPropertyChanged(nameof(IsUpdates)); OnPropertyChanged(nameof(IsNet)); OnPropertyChanged(nameof(IsFirmware));
+                if (IsFirmware) Firmware?.Show();
                 if (value == "Aktualizacje" && _upd == null && _lin == null && !UpdBusy) _ = CheckUpdatesAsync(true);
                 if (IsNet) Net?.Show(value); } } }
 
@@ -674,6 +675,17 @@ public sealed class DeviceDetailViewModel : PageViewModel
         ? new MikroTikNetViewModel(Shell, Device, () => Hub.CredentialFor(Device) is { Username.Length: > 0 } c ? new Services.MikroTik.RouterOsClient(Device, c, OnCert, OnHostKey) : null)
         : null;
     public bool IsNet => MikroTikNetViewModel.TabNames.Contains(Tab);
+
+    // ── Server firmware: Dell / HPE through Redfish (3.14) ──
+    private static readonly System.Net.Http.HttpClient VendorHttp = Services.Firmware.FirmwareCatalogStore.NewClient();
+    private ServerFirmwareViewModel? _firmware;
+    public ServerFirmwareViewModel? Firmware => _firmware ??= ServerFirmwareViewModel.Supported(Device, Hub.CredentialFor(Device))
+        ? new ServerFirmwareViewModel(Shell, Device,
+            () => Hub.CredentialFor(Device) is { Username.Length: > 0, PasswordEnc: not null } c
+                ? new Services.Firmware.FirmwareService(() => new Redfish(Device, c, OnCert, timeoutSeconds: 3600)) : null,
+            new Services.Firmware.FirmwareCatalogStore(Store.Directory, VendorHttp), VendorHttp, System.IO.Path.Combine(Store.Directory, "firmware"))
+        : null;
+    public bool IsFirmware => Tab == ServerFirmwareViewModel.TabName;
     public bool IsHardware => Tab == HwTab;
     /// <summary>Name of the tab with components: hardware, UPS, disks of a NAS, virtualisation.</summary>
     public string HwTab => Device.Access == "hv" ? "Wirtualizacja" : Device.Type == DeviceType.Ups ? "UPS" : Device.Type == DeviceType.Storage ? "Dyski i RAID" : "Sprzęt";
@@ -1452,6 +1464,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
         if (live?.Clients.Count > 0) tabs.Add("Klienci");
         if ((MikroTikUpdates.Supported(Device) || LinuxUpdates.Supported(Device)) && Shell.CanChange) tabs.Add("Aktualizacje");
         if (MikroTikNetViewModel.Supported(Device) && Shell.CanChange) tabs.AddRange(MikroTikNetViewModel.TabNames);
+        if (ServerFirmwareViewModel.Supported(Device, Hub.CredentialFor(Device))) tabs.Add(ServerFirmwareViewModel.TabName);
         if (IsNetworkDevice || live?.Interfaces.Count > 0) tabs.Add("Interfejsy");
         if (IsNetworkDevice || live?.Neighbors.Count > 0) tabs.Add("Sąsiedzi");
         tabs.Add("Zdarzenia");
