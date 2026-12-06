@@ -664,10 +664,11 @@ public sealed class DeviceDetailViewModel : PageViewModel
     public string Headline { get; private set; } = "";
     public Geometry TypeIcon => Res.Geo(DeviceDetailViewModel.IconKey(Device.Type));
     public IReadOnlyList<string> Tabs { get; private set; } = new[] { "Przegląd", "Interfejsy", "Sąsiedzi", "Zdarzenia" };
-    public string Tab { get => _tab; set { if (Set(ref _tab, value)) { OnPropertyChanged(nameof(IsOverview)); OnPropertyChanged(nameof(IsInterfaces)); OnPropertyChanged(nameof(IsEvents)); OnPropertyChanged(nameof(IsNeighbors)); OnPropertyChanged(nameof(IsHardware)); OnPropertyChanged(nameof(IsClients)); OnPropertyChanged(nameof(IsUpdates)); OnPropertyChanged(nameof(IsNet)); OnPropertyChanged(nameof(IsFirmware));
+    public string Tab { get => _tab; set { if (Set(ref _tab, value)) { OnPropertyChanged(nameof(IsOverview)); OnPropertyChanged(nameof(IsInterfaces)); OnPropertyChanged(nameof(IsEvents)); OnPropertyChanged(nameof(IsNeighbors)); OnPropertyChanged(nameof(IsHardware)); OnPropertyChanged(nameof(IsClients)); OnPropertyChanged(nameof(IsUpdates)); OnPropertyChanged(nameof(IsNet)); OnPropertyChanged(nameof(IsFirmware)); OnPropertyChanged(nameof(IsMtTools));
                 if (IsFirmware) Firmware?.Show();
                 if (value == "Aktualizacje" && _upd == null && _lin == null && !UpdBusy) _ = CheckUpdatesAsync(true);
-                if (IsNet) Net?.Show(value); } } }
+                if (IsNet) Net?.Show(value);
+                if (IsMtTools) MtTools?.Show(value); } } }
 
     // ── MikroTik: firewall / NAT, DHCP, WireGuard (3.13) ──
     private MikroTikNetViewModel? _net;
@@ -675,6 +676,13 @@ public sealed class DeviceDetailViewModel : PageViewModel
         ? new MikroTikNetViewModel(Shell, Device, () => Hub.CredentialFor(Device) is { Username.Length: > 0 } c ? new Services.MikroTik.RouterOsClient(Device, c, OnCert, OnHostKey) : null)
         : null;
     public bool IsNet => MikroTikNetViewModel.TabNames.Contains(Tab);
+
+    // ── MikroTik: routing, queues, diagnostic tools (3.15) ──
+    private MikroTikToolsViewModel? _mtTools;
+    public MikroTikToolsViewModel? MtTools => _mtTools ??= MikroTikToolsViewModel.Supported(Device)
+        ? new MikroTikToolsViewModel(Shell, Device, () => Hub.CredentialFor(Device) is { Username.Length: > 0 } c ? new Services.MikroTik.RouterOsClient(Device, c, OnCert, OnHostKey) : null)
+        : null;
+    public bool IsMtTools => MikroTikToolsViewModel.TabNames.Contains(Tab);
 
     // ── Server firmware: Dell / HPE through Redfish (3.14) ──
     private static readonly System.Net.Http.HttpClient VendorHttp = Services.Firmware.FirmwareCatalogStore.NewClient();
@@ -1464,6 +1472,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
         if (live?.Clients.Count > 0) tabs.Add("Klienci");
         if ((MikroTikUpdates.Supported(Device) || LinuxUpdates.Supported(Device)) && Shell.CanChange) tabs.Add("Aktualizacje");
         if (MikroTikNetViewModel.Supported(Device) && Shell.CanChange) tabs.AddRange(MikroTikNetViewModel.TabNames);
+        if (MikroTikToolsViewModel.Supported(Device) && Shell.CanChange) tabs.AddRange(MikroTikToolsViewModel.TabNames);
         if (ServerFirmwareViewModel.Supported(Device, Hub.CredentialFor(Device))) tabs.Add(ServerFirmwareViewModel.TabName);
         if (IsNetworkDevice || live?.Interfaces.Count > 0) tabs.Add("Interfejsy");
         if (IsNetworkDevice || live?.Neighbors.Count > 0) tabs.Add("Sąsiedzi");

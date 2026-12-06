@@ -25,6 +25,12 @@ public partial class MikroTikNetworkView : UserControl
     public MikroTikNetworkView() => InitializeComponent();
 }
 
+/// <summary>MikroTik routing, queues and diagnostic tools tabs of the device page (3.15).</summary>
+public partial class MikroTikToolsView : UserControl
+{
+    public MikroTikToolsView() => InitializeComponent();
+}
+
 /// <summary>Server firmware tab of the device page (3.14).</summary>
 public partial class ServerFirmwareView : UserControl
 {
