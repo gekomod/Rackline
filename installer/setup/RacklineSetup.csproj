@@ -22,9 +22,16 @@
     <Company>MSP Serwis</Company>
     <Description>Instalator Rackline</Description>
     <Payload Condition="'$(Payload)' == ''">false</Payload>
-    <AssemblyName Condition="'$(Payload)' == 'true'">Rackline-Setup</AssemblyName>
+    <!-- -p:Server=true: the same wizard for Rackline Server (ServerEngine.cs, server texts), Rackline-Server-Setup.exe. -->
+    <Server Condition="'$(Server)' == ''">false</Server>
+    <AssemblyName Condition="'$(Payload)' == 'true' And '$(Server)' != 'true'">Rackline-Setup</AssemblyName>
+    <AssemblyName Condition="'$(Payload)' == 'true' And '$(Server)' == 'true'">Rackline-Server-Setup</AssemblyName>
     <AssemblyName Condition="'$(Payload)' != 'true'">Uninstall</AssemblyName>
     <DefineConstants Condition="'$(Payload)' == 'true'">$(DefineConstants);PAYLOAD</DefineConstants>
+    <DefineConstants Condition="'$(Server)' == 'true'">$(DefineConstants);SERVER</DefineConstants>
+    <Product Condition="'$(Server)' == 'true'">Rackline Server</Product>
+    <Description Condition="'$(Server)' == 'true'">Instalator Rackline Server</Description>
+    <ServerPayloadDir Condition="'$(ServerPayloadDir)' == ''">$(MSBuildThisFileDirectory)..\..\artifacts\server\win-x64</ServerPayloadDir>
     <PayloadDir Condition="'$(PayloadDir)' == ''">$(MSBuildThisFileDirectory)..\..\artifacts\publish</PayloadDir>
     <UninstallerPath Condition="'$(UninstallerPath)' == ''">$(MSBuildThisFileDirectory)..\..\artifacts\uninstaller\Uninstall.exe</UninstallerPath>
   </PropertyGroup>
@@ -38,7 +45,12 @@
     <EmbeddedResource Include="..\THIRD-PARTY-NOTICES.txt" LogicalName="THIRD-PARTY-NOTICES.txt" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(Payload)' == 'true'">
+  <ItemGroup Condition="'$(Payload)' == 'true' And '$(Server)' == 'true'">
+    <EmbeddedResource Include="$(ServerPayloadDir)\rackline-server.exe" LogicalName="payload.rackline-server.exe" />
+    <EmbeddedResource Include="$(UninstallerPath)" LogicalName="payload.Uninstall.exe" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Payload)' == 'true' And '$(Server)' != 'true'">
     <EmbeddedResource Include="$(PayloadDir)\Rackline.exe" LogicalName="payload.Rackline.exe" />
     <EmbeddedResource Include="$(UninstallerPath)" LogicalName="payload.Uninstall.exe" />
   </ItemGroup>

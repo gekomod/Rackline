@@ -74,14 +74,21 @@ namespace RacklineSetup
         private void Raise([CallerMemberName] string name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         private static SolidColorBrush B(string hex) { var b = (SolidColorBrush)new BrushConverter().ConvertFromString(hex); b.Freeze(); return b; }
 
+#if !SERVER
         private readonly bool _update;
+#endif
 
         /// <param name="update">Silent upgrade started by Rackline ("/update"): no wizard, the current shortcuts and autostart are kept, Rackline starts again afterwards.</param>
         public SetupWindow(bool uninstall, bool update = false)
         {
             _uninstall = uninstall;
-            _update = update && !uninstall && Engine.ExistingInstallFolder != null;
+#if !SERVER
+            _update = update && !uninstall && Engine.ExistingInstallFolder != null;   // the server has no in-app update path
+#endif
             InitializeComponent();
+#if SERVER
+            SampleData.IsChecked = false;   // here: "move the app's database instead of creating an account"
+#endif
             DataContext = this;
             SourceInitialized += (_, __) => RoundCorners();
 
@@ -93,11 +100,12 @@ namespace RacklineSetup
             if (uninstall)
             {
                 var here = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
-                _folder = File.Exists(Path.Combine(here, "Rackline.exe")) ? here : Engine.ExistingInstallFolder ?? here;
+                _folder = File.Exists(Path.Combine(here, Engine.ExeName)) ? here : Engine.ExistingInstallFolder ?? here;
             }
             else
             {
                 Components = BuildComponents(null);
+#if !SERVER
                 if (_update)
                 {
                     Components.First(c => c.Key == "start").IsChecked = File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "Rackline.lnk"));
@@ -114,6 +122,7 @@ namespace RacklineSetup
                         }
                     };
                 }
+#endif
             }
             ApplyTexts();
             Show(0);
@@ -131,6 +140,13 @@ namespace RacklineSetup
         private ObservableCollection<ComponentItem> BuildComponents(ObservableCollection<ComponentItem> previous)
         {
             bool Was(string key, bool dflt) => previous?.FirstOrDefault(c => c.Key == key)?.IsChecked ?? dflt;
+#if SERVER
+            return new ObservableCollection<ComponentItem>
+            {
+                new ComponentItem { Key = "app", Name = Strings.T("comp_app"), Desc = Strings.T("comp_app_desc"), Size = Engine.Size(Engine.PayloadBytes), IsOptional = false },
+                new ComponentItem { Key = "firewall", Name = Strings.T("comp_firewall"), Desc = Strings.T("comp_firewall_desc"), Size = "", IsChecked = Was("firewall", true) },
+            };
+#else
             return new ObservableCollection<ComponentItem>
             {
                 new ComponentItem { Key = "app", Name = Strings.T("comp_app"), Desc = Strings.T("comp_app_desc"), Size = Engine.Size(Engine.PayloadBytes), IsOptional = false },
@@ -138,6 +154,7 @@ namespace RacklineSetup
                 new ComponentItem { Key = "desktop", Name = Strings.T("comp_desktop"), Desc = Strings.T("comp_desktop_desc"), Size = "", IsChecked = Was("desktop", true) },
                 new ComponentItem { Key = "autostart", Name = Strings.T("comp_autostart"), Desc = Strings.T("comp_autostart_desc"), Size = "", IsChecked = Was("autostart", false) },
             };
+#endif
         }
 
         /// <summary>Texts built in code (steps, components, requirements, licence, title); XAML texts follow <see cref="S"/> by themselves.</summary>
@@ -198,6 +215,12 @@ namespace RacklineSetup
         }
 
         public bool NeedsAccount => !Engine.UserDataExists;
+#if SERVER
+        /// <summary>Server: an account is required unless the person moves the app's database (setup code) instead.</summary>
+        private bool AccountRequired => NeedsAccount && SampleData.IsChecked != true;
+#else
+        private bool AccountRequired => NeedsAccount;
+#endif
         public string DataInfo => Engine.UserDataExists
             ? Strings.Tf("account_data_existing", Engine.UserDataFolder)
             : Strings.Tf("account_data_new", Engine.UserDataFolder);
@@ -217,7 +240,14 @@ namespace RacklineSetup
         public Brush DoneSolid => _failed ? RedBg : GreenBg;
         public Geometry DoneIcon => Geometry.Parse(_failed ? "M0,0 L10,10 M10,0 L0,10" : "M20,6 L9,17 L4,12");
         public double DoneIconHeight => _failed ? 18 : 13;
+#if SERVER
+        public bool ShowLaunchOptions => false;
+#else
         public bool ShowLaunchOptions => !_uninstall && !_failed;
+#endif
+        /// <summary>Server: certificate fingerprint, recovery key and setup code to copy (selectable box on the last screen).</summary>
+        public string DoneDetails { get; private set; } = "";
+        public bool ShowDoneDetails => DoneDetails.Length > 0;
 
         public string UninstallLead => Strings.Tf("uninstall_lead", Engine.ExistingVersion ?? Engine.Version, _folder);
         public string UserDataText => Strings.Tf("uninstall_data_text", Engine.UserDataFolder);
@@ -256,7 +286,8 @@ namespace RacklineSetup
         {
             foreach (var p in new[] { nameof(CanBack), nameof(CanNext), nameof(NextText), nameof(ShowCancel), nameof(CanCancel), nameof(Percent), nameof(PercentText),
                          nameof(CurrentAction), nameof(CurrentFile), nameof(DoneTitle), nameof(DoneText), nameof(DoneRing), nameof(DoneSoft), nameof(DoneSolid),
-                         nameof(DoneIcon), nameof(DoneIconHeight), nameof(ShowLaunchOptions), nameof(AccountError), nameof(FreeText), nameof(ShowLanguage) })
+                         nameof(DoneIcon), nameof(DoneIconHeight), nameof(ShowLaunchOptions), nameof(AccountError), nameof(FreeText), nameof(ShowLanguage),
+                         nameof(DoneDetails), nameof(ShowDoneDetails) })
                 Raise(p);
         }
 
@@ -272,7 +303,7 @@ namespace RacklineSetup
             else if (p == PAccount)
             {
                 var show = false;
-                var problem = NeedsAccount ? AccountProblem(out show) : null;
+                var problem = AccountRequired ? AccountProblem(out show) : null;
                 CanNext = problem == null;
                 if (problem != null && Pass1.Password.Length > 0 && show) AccountError = problem;
             }
@@ -314,7 +345,7 @@ namespace RacklineSetup
         private async void Next_Click(object sender, RoutedEventArgs e)
         {
             var p = _panels[_index];
-            if (p == PAccount && NeedsAccount)
+            if (p == PAccount && AccountRequired)
             {
                 var problem = AccountProblem(out _);
                 if (problem != null) { AccountError = problem; Raise(nameof(AccountError)); return; }
@@ -345,7 +376,7 @@ namespace RacklineSetup
             {
                 if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
                 var chosen = dlg.SelectedPath;
-                if (!chosen.TrimEnd('\\').EndsWith("Rackline", StringComparison.OrdinalIgnoreCase)) chosen = Path.Combine(chosen, "Rackline");
+                if (!chosen.TrimEnd('\\').EndsWith(Engine.FolderName, StringComparison.OrdinalIgnoreCase)) chosen = Path.Combine(chosen, Engine.FolderName);
                 Folder = chosen;
                 Validate(null, null);
             }
@@ -387,6 +418,15 @@ namespace RacklineSetup
 
         private async Task RunInstall()
         {
+#if SERVER
+            var o = new Engine.Options { Folder = Folder, Firewall = Components.First(c => c.Key == "firewall").IsChecked };
+            if (AccountRequired)
+            {
+                o.AdminName = AdminName.Text.Trim();
+                o.AdminEmail = AdminEmail.Text.Trim();
+                o.AdminPassword = Pass1.Password;
+            }
+#else
             var o = new Engine.Options
             {
                 Folder = Folder,
@@ -401,6 +441,7 @@ namespace RacklineSetup
                 o.AdminPassword = Pass1.Password;
                 o.KeepSampleData = SampleData.IsChecked == true;
             }
+#endif
 
             Log.Clear();
             foreach (var s in Engine.PlanSteps(o)) Log.Add(new LogItem { Label = s });
@@ -412,8 +453,19 @@ namespace RacklineSetup
                     (i, state, meta) => Dispatcher.Invoke(() => { Log[i].State = state; if (meta.Length > 0) Log[i].Meta = meta; }),
                     (pct, action, file) => Dispatcher.BeginInvoke(new Action(() => SetProgress(pct, action, file))),
                     CancellationToken.None));
+#if SERVER
+                var details = new System.Text.StringBuilder();
+                if (Engine.RecoveryKey != null) details.AppendLine(Strings.T("done_details_recovery")).AppendLine(Engine.RecoveryKey).AppendLine();
+                if (Engine.SetupCode != null) details.AppendLine(Strings.T("done_details_setup")).AppendLine(Engine.SetupCode).AppendLine();
+                if (Engine.CertificateFingerprint != null) details.AppendLine(Strings.T("done_details_cert")).AppendLine(Engine.CertificateFingerprint).AppendLine();
+                details.Append(Strings.T("done_details_hint"));
+                DoneDetails = details.ToString();
+                Done(false, Strings.T("done_ready"),
+                    Strings.Tf("done_installed", o.Folder) + (o.AdminEmail != null ? Strings.Tf("done_sign_in", o.AdminEmail) : Engine.SetupCode != null ? Strings.T("done_migrate") : Strings.T("done_kept")));
+#else
                 Done(false, Strings.T("done_ready"),
                     Strings.Tf("done_installed", o.Folder) + (o.AdminEmail != null ? Strings.Tf("done_sign_in", o.AdminEmail) : Strings.T("done_kept")));
+#endif
             }
             catch (Exception ex)
             {
@@ -463,7 +515,9 @@ namespace RacklineSetup
             {
                 if (ShowInfo.IsChecked == true)
                     try { Process.Start("notepad.exe", $"\"{Path.Combine(Folder, Strings.T("notes_file"))}\""); } catch (Exception) { }
+#if !SERVER
                 if (LaunchNow.IsChecked == true) Engine.LaunchUnelevated(Path.Combine(Folder, "Rackline.exe"));
+#endif
             }
             if (_uninstall && !_failed && string.Equals(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), _folder, StringComparison.OrdinalIgnoreCase))
                 Engine.ScheduleFolderRemoval(_folder);

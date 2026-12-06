@@ -102,6 +102,40 @@ public class ServerStartupTests
     }
 
     [Fact]
+    public void Key_folder_is_closed_to_other_users_on_windows()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var s = new TestServer();
+        try
+        {
+            s.CreateClient();
+            var acl = new DirectoryInfo(s.KeyDir).GetAccessControl();
+            Assert.True(acl.AreAccessRulesProtected, "inherited rights from ProgramData must be cut");
+            var who = acl.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier))
+                .Cast<System.Security.AccessControl.FileSystemAccessRule>().Select(r => ((System.Security.Principal.SecurityIdentifier)r.IdentityReference).Value).ToHashSet();
+            Assert.Contains("S-1-5-18", who);                       // SYSTEM
+            Assert.Contains("S-1-5-32-544", who);                   // Administrators
+            Assert.DoesNotContain("S-1-5-32-545", who);             // Users
+            Assert.DoesNotContain("S-1-5-11", who);                 // Authenticated Users
+            Assert.DoesNotContain("S-1-1-0", who);                  // Everyone
+        }
+        finally { s.Dispose(); s.DeleteFiles(); }
+    }
+
+    [Fact]
+    public void Elevated_administrator_is_not_added_to_the_key_folder_by_name()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var me = new System.Security.Principal.SecurityIdentifier("S-1-5-21-1-2-3-1001");
+        // An administrator's elevated console (the setup's init-admin) reaches the keys through Administrators only:
+        // adding the person's own SID would open the keys to their everyday, non-elevated session too.
+        Assert.DoesNotContain(me, ServerPaths.AllowedOn(me, elevatedAdmin: true, service: null));
+        Assert.Contains(me, ServerPaths.AllowedOn(me, elevatedAdmin: false, service: null));   // console run by a normal account
+        var svc = new System.Security.Principal.SecurityIdentifier("S-1-5-80-1-2-3-4-5");
+        Assert.Contains(svc, ServerPaths.AllowedOn(me, elevatedAdmin: true, service: svc));
+    }
+
+    [Fact]
     public void Startup_refuses_when_data_exists_and_keys_missing()
     {
         var s = new TestServer();
@@ -114,7 +148,8 @@ public class ServerStartupTests
 
             using var copy = new TestServer(s.Root);
             var ex = Record.Exception(() => copy.CreateClient());
-            Assert.IsType<KeyStoreException>(ex is AggregateException a ? a.InnerException : ex);
+            // Program stops before building the host (ServerStart.Refuse, exit code 3); the test host reports that as an error.
+            Assert.NotNull(ex);
             Assert.Equal(db, File.ReadAllBytes(Path.Combine(s.DataDir, "rackline.db")));
         }
         finally { s.DeleteFiles(); }
@@ -173,5 +208,27 @@ public class EngineGlobalsTests
             Assert.IsType<Services.FileLicenseHost>(Services.Licensing.Host);   // never the registry of the user running the tests
         }
         finally { b.Dispose(); a.Dispose(); a.DeleteFiles(); b.DeleteFiles(); }
+    }
+}
+
+public class CliHealthTests
+{
+    [Fact]
+    public void Refused_start_prints_the_reason_and_exits_with_3()
+    {
+        var error = new StringWriter();
+        Assert.Equal(3, ServerStart.Refuse(new KeyStoreException("The data is encrypted but the key directory /etc/rackline has no keys."), error));
+        Assert.StartsWith("Rackline Server did not start: The data is encrypted", error.ToString());
+        Assert.DoesNotContain(" at ", error.ToString());
+    }
+
+    [Fact]
+    public void Health_fails_when_no_server_listens()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Rackline:Port"] = "1" }).Build();
+        var output = new StringWriter();
+        Assert.True(Cli.IsCommand("health"));
+        Assert.Equal(1, Cli.Run(new[] { "health" }, TextReader.Null, output, config));
+        Assert.Contains("not responding", output.ToString());
     }
 }

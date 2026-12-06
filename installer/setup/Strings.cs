@@ -46,7 +46,12 @@ namespace RacklineSetup
         public bool IsPolish => _language == "pl";
         public CultureInfo Culture => CultureInfo.GetCultureInfo(IsPolish ? "pl-PL" : "en-US");
 
-        public string this[string key] => All.TryGetValue(key, out var t) ? (IsPolish ? t.Pl : t.En) : "[" + key + "]";
+        /// <summary>Rackline Server setup (built with -p:Server=true): its own texts in <see cref="Server"/> win over the app's.</summary>
+        public bool IsServer { get; set; }
+
+        public string this[string key] =>
+            IsServer && Server.TryGetValue(key, out var s) ? (IsPolish ? s.Pl : s.En)
+            : All.TryGetValue(key, out var t) ? (IsPolish ? t.Pl : t.En) : "[" + key + "]";
 
         public string F(string key, params object[] args) => string.Format(Culture, this[key], args);
 
@@ -57,6 +62,7 @@ namespace RacklineSetup
             ["title_uninstall"] = ("Dezinstalator Rackline {0}", "Rackline Uninstaller {0}"),
             ["close"] = ("Zamknij", "Close"),
             ["tagline"] = ("Konsola MSP", "MSP console"),
+            ["product"] = ("Rackline", "Rackline"),
             ["language"] = ("Język instalatora", "Setup language"),
             ["btn_cancel"] = ("Anuluj", "Cancel"),
             ["btn_back"] = ("Wstecz", "Back"),
@@ -196,6 +202,76 @@ namespace RacklineSetup
             ["su_files"] = ("Usuwanie plików programu", "Removing program files"),
             ["su_unregister"] = ("Wyrejestrowanie z „Aplikacje i funkcje”", "Removing from “Apps & features”"),
             ["su_user_data"] = ("Usuwanie danych użytkownika", "Removing user data"),
+        };
+
+        /// <summary>Texts of the Rackline Server setup that differ from the app's (same keys, same placeholders; new keys for server-only steps).</summary>
+        public static readonly IReadOnlyDictionary<string, (string Pl, string En)> Server = new Dictionary<string, (string Pl, string En)>
+        {
+            ["title_install"] = ("Instalator Rackline Server {0}", "Rackline Server Setup {0}"),
+            ["title_uninstall"] = ("Dezinstalator Rackline Server {0}", "Rackline Server Uninstaller {0}"),
+            ["tagline"] = ("Serwer · wspólna baza", "Server · shared database"),
+            ["product"] = ("Rackline Server", "Rackline Server"),
+
+            ["welcome_title"] = ("Witaj w instalatorze Rackline Server", "Welcome to Rackline Server Setup"),
+            ["welcome_lead"] = ("Kreator zainstaluje usługę Windows ze wspólną, szyfrowaną bazą Rackline. Aplikacje Rackline Twojego zespołu połączą się z nią przez HTTPS (port 8743).",
+                                "This wizard installs the Windows service with the shared, encrypted Rackline database. Your team's Rackline apps connect to it over HTTPS (port 8743)."),
+            ["req_dotnet_meta"] = ("wbudowane w serwer", "included in the server"),
+            ["browse_title"] = ("Wybierz folder instalacji Rackline Server", "Choose the Rackline Server installation folder"),
+
+            ["comp_app"] = ("Usługa Rackline Server", "Rackline Server service"),
+            ["comp_app_desc"] = ("Wymagane · szyfrowana baza, odpytywanie urządzeń, kopie konfiguracji, powiadomienia; uruchamiana z systemem",
+                                 "Required · encrypted database, device polling, configuration backups, notifications; starts with Windows"),
+            ["comp_firewall"] = ("Reguły Zapory systemu Windows", "Windows Firewall rules"),
+            ["comp_firewall_desc"] = ("HTTPS 8743 dla aplikacji, Syslog 514 i trapy SNMP 162 od urządzeń", "HTTPS 8743 for the apps, Syslog 514 and SNMP traps 162 from devices"),
+
+            ["account_title"] = ("Pierwsze konto na serwerze", "First account on the server"),
+            ["account_lead"] = ("Administrator serwera loguje się nim w aplikacji Rackline (Logowanie → Serwer Rackline).",
+                                "The server administrator signs in with it in the Rackline app (Sign in → Rackline Server)."),
+            ["account_mode"] = ("Baza szyfrowana · klucz związany z tym komputerem", "Encrypted database · key bound to this computer"),
+            ["account_data_existing"] = ("Wykryto bazę serwera w {0} — konta i dane zostaną zachowane.", "A server database was found in {0} — accounts and data will be kept."),
+            ["account_data_new"] = ("Dane: {0} · klucze w podfolderze keys (dostęp tylko dla usługi i administratorów)", "Data: {0} · keys in its keys folder (open only to the service and administrators)"),
+            ["account_sample"] = ("Nie zakładaj konta — przeniosę bazę z aplikacji Rackline (kod konfiguracji pokażę na końcu)",
+                                  "Do not create an account — I will move the database from the Rackline app (the setup code is shown at the end)"),
+
+            ["progress_install_lead"] = ("Instalacja i pierwsze uruchomienie usługi potrwa około minuty.", "Installing and first starting the service takes about a minute."),
+            ["done_ready"] = ("Rackline Server działa", "Rackline Server is running"),
+            ["done_installed"] = ("Usługa działa z folderu {0} na porcie 8743.", "The service runs from {0} on port 8743."),
+            ["done_sign_in"] = (" W aplikacji wybierz „Serwer Rackline” i zaloguj się jako {0}.", " In the app choose “Rackline Server” and sign in as {0}."),
+            ["done_kept"] = (" Konta i dane serwera zostały zachowane.", " The server's accounts and data were kept."),
+            ["done_migrate"] = (" W aplikacji: Ustawienia → Serwer Rackline → Przenieś bazę, z kodem konfiguracji poniżej.", " In the app: Settings → Rackline Server → Move the database, with the setup code below."),
+            ["done_details_cert"] = ("Odcisk certyfikatu (porównaj przy pierwszym połączeniu):", "Certificate fingerprint (compare on the first connection):"),
+            ["done_details_recovery"] = ("KLUCZ ODZYSKIWANIA — zapisz go teraz, nie zostanie pokazany ponownie:", "RECOVERY KEY — write it down now, it will not be shown again:"),
+            ["done_details_setup"] = ("Kod konfiguracji (przeniesienie bazy z aplikacji):", "Setup code (moving the database from the app):"),
+            ["done_details_hint"] = ("Kopię zapasową folderu danych i folderu keys przechowuj osobno.", "Keep backups of the data folder and the keys folder separately."),
+            ["done_uninstalled"] = ("Rackline Server został odinstalowany", "Rackline Server was uninstalled"),
+            ["done_removed_data"] = ("Usunięto usługę, program oraz bazę serwera z kluczami.", "The service, the program and the server database with its keys were removed."),
+            ["done_data_left"] = ("Baza serwera i klucze pozostały w {0}.", "The server database and keys were kept in {0}."),
+
+            ["uninstall_title"] = ("Odinstalowanie Rackline Server", "Uninstall Rackline Server"),
+            ["uninstall_lead"] = ("Rackline Server {0} zostanie zatrzymany i usunięty z folderu {1}.", "Rackline Server {0} will be stopped and removed from {1}."),
+            ["uninstall_item_program"] = ("• usługa Rackline Server, program i wpis w „Aplikacje i funkcje”", "• the Rackline Server service, the program and the entry in “Apps & features”"),
+            ["uninstall_item_autostart"] = ("• reguły Zapory systemu Windows dodane przez instalator", "• the Windows Firewall rules added by the setup"),
+            ["uninstall_remove_data"] = ("Usuń także bazę serwera i klucze (nieodwracalne)", "Also remove the server database and keys (cannot be undone)"),
+            ["uninstall_data_text"] = ("Wspólna baza zespołu, historia, kopie konfiguracji i klucze z {0}. Bez zaznaczenia zostaną zachowane — ponowna instalacja je otworzy.",
+                                       "The team's shared database, history, configuration backups and keys in {0}. If not checked, they are kept and a new installation opens them."),
+            ["confirm_cancel_install"] = ("Przerwać instalację Rackline Server?", "Cancel the Rackline Server installation?"),
+
+            ["st_close_app"] = ("Zatrzymywanie usługi Rackline Server", "Stopping the Rackline Server service"),
+            ["st_copy"] = ("Kopiowanie serwera", "Copying the server"),
+            ["st_service"] = ("Rejestracja usługi Windows", "Registering the Windows service"),
+            ["st_firewall"] = ("Reguły Zapory systemu Windows", "Windows Firewall rules"),
+            ["st_account"] = ("Szyfrowana baza i konto administratora", "Encrypted database and administrator account"),
+            ["st_start"] = ("Uruchamianie usługi", "Starting the service"),
+            ["m_stopped"] = ("zatrzymano", "stopped"),
+            ["m_not_installed"] = ("nie była zainstalowana", "was not installed"),
+            ["m_running"] = ("działa · port 8743", "running · port 8743"),
+            ["m_new_db"] = ("nowa baza", "new database"),
+            ["err_service"] = ("Usługa Rackline Server nie odpowiada. Szczegóły: Podgląd zdarzeń → Dzienniki Windows → Aplikacja (źródło RacklineServer).",
+                               "The Rackline Server service does not answer. Details: Event Viewer → Windows Logs → Application (source RacklineServer)."),
+            ["only_uninstaller"] = ("Ten plik jest dezinstalatorem — do instalacji użyj Rackline-Server-Setup.exe.", "This file is the uninstaller — use Rackline-Server-Setup.exe to install."),
+            ["su_close_app"] = ("Zatrzymywanie usługi", "Stopping the service"),
+            ["su_shortcuts"] = ("Usuwanie usługi i reguł zapory", "Removing the service and firewall rules"),
+            ["su_user_data"] = ("Usuwanie bazy serwera i kluczy", "Removing the server database and keys"),
         };
     }
 }

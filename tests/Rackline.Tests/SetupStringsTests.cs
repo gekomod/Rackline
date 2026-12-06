@@ -34,6 +34,26 @@ public class SetupStringsTests
     }
 
     [Fact]
+    public void Server_setup_texts_override_the_app_ones_and_are_complete()
+    {
+        Assert.NotEmpty(Strings.Server);
+        static string Ph(string x) => string.Join(",", Regex.Matches(x, @"\{\d+\}").Select(m => m.Value).Distinct().OrderBy(v => v));
+        foreach (var (key, (pl, en)) in Strings.Server)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(pl) || string.IsNullOrWhiteSpace(en), key);
+            Assert.True(Ph(pl) == Ph(en), key);
+            Assert.False(Regex.IsMatch(en, "[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]"), key);
+            // An override keeps the placeholders the window passes for the app text.
+            if (Strings.All.TryGetValue(key, out var app)) Assert.True(Ph(app.Pl) == Ph(pl), key + " placeholders differ from the app text");
+        }
+        var app2 = new Strings("pl");
+        var server = new Strings("pl") { IsServer = true };
+        Assert.Equal("Instalator Rackline 3.18.0", app2.F("title_install", "3.18.0"));
+        Assert.Equal("Instalator Rackline Server 3.18.0", server.F("title_install", "3.18.0"));
+        Assert.Equal(app2["btn_next"], server["btn_next"]);   // not overridden: shared text
+    }
+
+    [Fact]
     public void Switching_language_changes_text_and_notifies()
     {
         var s = new Strings("pl");

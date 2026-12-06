@@ -135,7 +135,7 @@
                             <Border Width="12" Height="12" CornerRadius="3" BorderBrush="White" BorderThickness="2"/>
                         </Border>
                         <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="Rackline" FontSize="15" FontWeight="Bold" Foreground="#1e1b4b"/>
+                            <TextBlock Text="{Binding S[product]}" FontSize="15" FontWeight="Bold" Foreground="#1e1b4b"/>
                             <TextBlock Text="{Binding S[tagline]}" FontSize="11" Foreground="{StaticResource PrimaryHover}"/>
                         </StackPanel>
                     </StackPanel>
@@ -292,8 +292,9 @@
                                     <PasswordBox x:Name="Pass2" Style="{StaticResource Password}" PasswordChanged="Validate"/>
                                 </StackPanel>
                             </Grid>
-                            <CheckBox x:Name="SampleData" Style="{StaticResource Check}" IsChecked="True" Margin="0,14,0,0"
-                                      Content="{Binding S[account_sample]}"/>
+                            <CheckBox x:Name="SampleData" Style="{StaticResource Check}" IsChecked="True" Margin="0,14,0,0" Checked="Validate" Unchecked="Validate">
+                                <TextBlock Text="{Binding S[account_sample]}" TextWrapping="Wrap" MaxWidth="440"/>
+                            </CheckBox>
                             <TextBlock Text="{Binding AccountError}" Foreground="#b42318" FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
                     </StackPanel>
@@ -333,7 +334,10 @@
                             <Path Data="{Binding DoneIcon}" Stroke="White" StrokeThickness="2.6" Stretch="Uniform" Width="18" Height="{Binding DoneIconHeight}" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                         </Grid>
                         <TextBlock Text="{Binding DoneTitle}" Style="{StaticResource H}" HorizontalAlignment="Center" Margin="0,18,0,0"/>
-                        <TextBlock Text="{Binding DoneText}" Style="{StaticResource Lead}" TextAlignment="Center" MaxWidth="380"/>
+                        <TextBlock Text="{Binding DoneText}" Style="{StaticResource Lead}" TextAlignment="Center" MaxWidth="420"/>
+                        <TextBox Text="{Binding DoneDetails, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontFamily="{StaticResource FontMono}" FontSize="11.5"
+                                 Margin="0,14,0,0" Padding="12,10" MaxWidth="440" Background="{StaticResource SurfaceAlt}" BorderBrush="{StaticResource Border}" BorderThickness="1"
+                                 Foreground="{StaticResource Text2}" Visibility="{Binding ShowDoneDetails, Converter={StaticResource BoolVis}}"/>
                         <StackPanel HorizontalAlignment="Center" Margin="0,18,0,0" Visibility="{Binding ShowLaunchOptions, Converter={StaticResource BoolVis}}">
                             <CheckBox x:Name="LaunchNow" Style="{StaticResource Check}" IsChecked="True" Content="{Binding S[done_launch]}"/>
                             <CheckBox x:Name="ShowInfo" Style="{StaticResource Check}" Content="{Binding S[done_notes]}" Margin="0,10,0,0"/>

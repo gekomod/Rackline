@@ -12,7 +12,10 @@ builder.Host.UseSystemd();
 
 // The engine opens the keys before anything listens: a server whose keys do not open its data stops here.
 var engineLog = LoggerFactory.Create(l => l.AddConsole().AddConfiguration(builder.Configuration.GetSection("Logging")));
-builder.Services.AddSingleton(new Engine(builder.Configuration, engineLog.CreateLogger<Engine>()));
+Engine engine;
+try { engine = new Engine(builder.Configuration, engineLog.CreateLogger<Engine>()); }
+catch (KeyStoreException ex) { return ServerStart.Refuse(ex, Console.Error); }
+builder.Services.AddSingleton(engine);
 builder.Services.AddHostedService<EngineService>();
 builder.Services.AddSignalR();
 

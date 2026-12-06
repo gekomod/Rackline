@@ -1,3 +1,4 @@
+#if !SERVER
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -17,6 +18,8 @@ namespace RacklineSetup
     {
         public static readonly string Version = typeof(Engine).Assembly.GetName().Version.ToString(3);
         public const string Publisher = "MSP Serwis";
+        public const string FolderName = "Rackline";
+        public const string ExeName = "Rackline.exe";
         private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Rackline";
         private const string RunKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
 
@@ -385,3 +388,4 @@ namespace RacklineSetup
         }
     }
 }
+#endif

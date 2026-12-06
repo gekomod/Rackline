@@ -1,0 +1,3 @@
+# Linux packaging runs on Linux: always LF
+packaging/linux/* text eol=lf
+packaging/docker/Dockerfile text eol=lf

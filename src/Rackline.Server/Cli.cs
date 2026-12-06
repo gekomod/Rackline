@@ -10,11 +10,12 @@ namespace Rackline.Server;
 /// <summary>
 /// Command line of rackline-server:
 ///   version · id (installation ID for license keys) · init-admin &lt;e-mail&gt; [name] (password from standard input)
-///   · recover &lt;recovery key&gt; (a copied or restored data directory on a new machine).
+///   · recover &lt;recovery key&gt; (a copied or restored data directory on a new machine)
+///   · health (exit code 0 when the local server answers — container health checks).
 /// </summary>
 public static class Cli
 {
-    private static readonly string[] Commands = { "version", "--version", "id", "init-admin", "recover", "help", "--help" };
+    private static readonly string[] Commands = { "version", "--version", "id", "health", "init-admin", "recover", "help", "--help" };
 
     public static bool IsCommand(string arg) => Commands.Contains(arg, StringComparer.OrdinalIgnoreCase);
 
@@ -38,6 +39,8 @@ public static class Cli
                     output.WriteLine($"Certificate SHA-256: {e.Fingerprint}");
                     return 0;
                 }
+                case "health":
+                    return Health(output, config);
                 case "init-admin":
                     return InitAdmin(args, input, output, config);
                 case "recover":
@@ -49,7 +52,7 @@ public static class Cli
                     return 0;
                 }
                 default:
-                    output.WriteLine("rackline-server [version | id | init-admin <e-mail> [name] | recover <recovery key>]");
+                    output.WriteLine("rackline-server [version | id | health | init-admin <e-mail> [name] | recover <recovery key>]");
                     output.WriteLine("Without a command: runs the server (port 8743, see appsettings.json).");
                     return 0;
             }
@@ -59,6 +62,25 @@ public static class Cli
             output.WriteLine(ex.Message);
             return 3;
         }
+    }
+
+    private static int Health(TextWriter output, IConfiguration config)
+    {
+        var port = config.GetValue("Rackline:Port", ServerPaths.DefaultPort);
+        // Local loopback check only: the self-signed certificate is not verified here.
+        using var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true };
+        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(4) };
+        try
+        {
+            using var response = http.GetAsync($"https://127.0.0.1:{port}/api/health").GetAwaiter().GetResult();
+            if (response.IsSuccessStatusCode) { output.WriteLine($"OK (port {port})"); return 0; }
+            output.WriteLine($"Rackline Server is not responding correctly on port {port}: HTTP {(int)response.StatusCode}");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            output.WriteLine($"Rackline Server is not responding on port {port}: {ex.Message}");
+        }
+        return 1;
     }
 
     private static Engine Open(IConfiguration config) => new(config, NullLogger<Engine>.Instance);

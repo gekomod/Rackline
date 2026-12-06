@@ -12,9 +12,14 @@ namespace Rackline.Server;
 /// </summary>
 public static class ServerCertificate
 {
+    // Windows Schannel cannot use an ephemeral (memory-only) private key for TLS: there the key goes to the account's key
+    // store for the life of the process (not persisted); Linux (OpenSSL) keeps it in memory.
+    private static X509KeyStorageFlags LoadFlags =>
+        OperatingSystem.IsWindows() ? X509KeyStorageFlags.UserKeySet : X509KeyStorageFlags.EphemeralKeySet;
+
     public static X509Certificate2 LoadOrCreate(string path, string password)
     {
-        if (File.Exists(path)) return new X509Certificate2(path, password, X509KeyStorageFlags.EphemeralKeySet);
+        if (File.Exists(path)) return new X509Certificate2(path, password, LoadFlags);
         using var rsa = RSA.Create(3072);
         var req = new CertificateRequest($"CN=Rackline Server ({Environment.MachineName})", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         var san = new SubjectAlternativeNameBuilder();
@@ -29,7 +34,7 @@ public static class ServerCertificate
         using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(5));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllBytes(path, cert.Export(X509ContentType.Pfx, password));
-        return new X509Certificate2(path, password, X509KeyStorageFlags.EphemeralKeySet);
+        return new X509Certificate2(path, password, LoadFlags);
     }
 
     public static string Fingerprint(X509Certificate2 cert) => Convert.ToHexString(SHA256.HashData(cert.RawData));

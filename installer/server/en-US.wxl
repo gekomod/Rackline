@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization Culture="en-US" Codepage="1252" Language="1033" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="LanguageId" Value="1033" />
+  <String Id="PackageDescription" Value="Rackline Server — shared encrypted database and monitoring engine for the Rackline app" />
+  <String Id="ServiceDescription" Value="Shared Rackline database (encrypted), device polling, configuration backups and notifications. HTTPS port 8743." />
+  <String Id="Downgrade" Value="A newer version of Rackline Server is already installed. Setup will now exit." />
+  <String Id="Finished" Value="The Rackline Server service is running (port 8743). Data: %ProgramData%\Rackline\Server — keys in its keys folder; keep a copy of the keys separately. In an administrator console: rackline-server id (certificate), rackline-server init-admin e-mail (first account), or move the app's database: Settings > Rackline Server." />
+  <String Id="LicenseRtf" Value="..\License.en.rtf" />
+</WixLocalization>

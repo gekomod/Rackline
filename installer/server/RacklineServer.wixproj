@@ -1,0 +1,20 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <!--
+    MSI for Rackline Server (Windows service "RacklineServer", HTTPS 8743). Build via ..\..\build.ps1 -Server,
+    which first publishes the server (self-contained, single file) into ..\..\artifacts\server\win-x64.
+  -->
+  <PropertyGroup>
+    <OutputName>RacklineServer-$(RacklineVersion)-x64</OutputName>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <Cultures>pl-PL;en-US</Cultures>
+    <ServerDir Condition="'$(ServerDir)' == ''">$(MSBuildThisFileDirectory)..\..\artifacts\server\win-x64</ServerDir>
+    <DefineConstants>Version=$(RacklineVersion);ServerDir=$(ServerDir);AssetsDir=$(MSBuildThisFileDirectory)..\..\src\Rackline\Assets;InstallerDir=$(MSBuildThisFileDirectory)..</DefineConstants>
+    <OutputPath>$(MSBuildThisFileDirectory)..\..\artifacts\server\installer\</OutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.Firewall.wixext" Version="5.0.2" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,63 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <!--
+    Rackline Server for Windows: the service runs as its own virtual account (NT SERVICE\RacklineServer), keeps the
+    encrypted database in %ProgramData%\Rackline\Server and closes that folder to other users itself (ServerPaths.Secure).
+    Uninstalling removes the program and the service, never the data or the keys.
+  -->
+  <Package Name="Rackline Server"
+           Manufacturer="MSP Serwis"
+           Version="$(var.Version)"
+           UpgradeCode="8F1C2B7E-5D43-4A0B-9E61-3C7A2D9B4E15"
+           Language="!(loc.LanguageId)"
+           Scope="perMachine"
+           InstallerVersion="500">
+
+    <SummaryInformation Description="!(loc.PackageDescription)" Manufacturer="MSP Serwis" />
+    <MajorUpgrade DowngradeErrorMessage="!(loc.Downgrade)" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="RacklineIcon.ico" SourceFile="$(AssetsDir)\rackline.ico" />
+    <Property Id="ARPPRODUCTICON" Value="RacklineIcon.ico" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="!(loc.LicenseRtf)" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT" Value="!(loc.Finished)" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Rackline Server" />
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="Rackline Server" Level="1">
+      <Component Id="ServerExeComponent" Directory="INSTALLFOLDER" Bitness="always64">
+        <File Id="ServerExe" Source="$(ServerDir)\rackline-server.exe" KeyPath="yes" />
+        <ServiceInstall Id="RacklineServerService"
+                        Name="RacklineServer"
+                        DisplayName="Rackline Server"
+                        Description="!(loc.ServiceDescription)"
+                        Type="ownProcess"
+                        Start="auto"
+                        ErrorControl="normal"
+                        Account="NT SERVICE\RacklineServer"
+                        Vital="yes">
+          <!-- Two restarts, then stop: exit code 3 (keys do not open the data) cannot heal by retrying. -->
+          <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="none"
+                              RestartServiceDelayInSeconds="15" ResetPeriodInDays="1" />
+        </ServiceInstall>
+        <ServiceControl Id="RacklineServerControl" Name="RacklineServer" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+        <fw:FirewallException Id="FwHttps" Name="Rackline Server (HTTPS 8743)" Port="8743" Protocol="tcp" Scope="any" Profile="all" />
+        <fw:FirewallException Id="FwSyslog" Name="Rackline Server (Syslog 514)" Port="514" Protocol="udp" Scope="any" Profile="all" />
+        <fw:FirewallException Id="FwTraps" Name="Rackline Server (SNMP traps 162)" Port="162" Protocol="udp" Scope="any" Profile="all" />
+        <!-- "rackline-server id / init-admin / recover" from any administrator console. -->
+        <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="yes" />
+      </Component>
+      <Component Id="NoticesComponent" Directory="INSTALLFOLDER" Bitness="always64">
+        <File Id="Notices" Source="$(InstallerDir)\THIRD-PARTY-NOTICES.txt" KeyPath="yes" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>
