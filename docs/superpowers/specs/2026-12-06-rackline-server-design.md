@@ -144,3 +144,17 @@ Pomysł z wyprowadzeniem klucza z identyfikatora instalacji i skrótu numeru lic
 ## Pozostawione budującemu
 Nazwy klas pomocniczych, kształt DTO API, układ ekranu połączenia (w stylu obecnego okna logowania),
 dokładne komunikaty (po polsku, z tłumaczeniem EN jak w 3.17).
+
+## Decyzje podjęte przy budowie (3.18)
+- Synchronizacja: zmiany offline czekają w aplikacji w kolejce (zamiast interfejsu tylko do odczytu); przy konflikcie
+  wygrywa wiersz serwera, aplikacja pokazuje, co zastąpiono.
+- W trybie serwera aplikacja nie odpytuje urządzeń i nie robi kopii; historia, kopie konfiguracji, licencja i „odpytaj
+  teraz” idą przez API serwera.
+- Zaufanie do certyfikatu: TOFU z odciskiem SHA-256 do porównania z `rackline-server id`, przypięty w `client.json`
+  (także dla kanału WebSocket).
+- Windows: usługa na koncie wirtualnym `NT SERVICE\RacklineServer`; uprawnienia folderów danych i kluczy ustawia sam
+  serwer (bez dziedziczenia z ProgramData), żeby działało tak samo z instalatora, MSI i z konsoli.
+- Instalator serwera w stylu instalatora aplikacji (ten sam kreator), obok MSI dla wdrożeń; Linux: .deb, tar.gz
+  z `install.sh`, obraz Docker; usługa systemd z utwardzeniem.
+- Start z danymi bez kluczy: jedna linia i kod 3, bez ponawiania; dane nietknięte.
+- Odroczone (przegląd końcowy): pierwszy klucz SSH hosta dla użytkownika z samym prawem Konsoli w trybie serwera.

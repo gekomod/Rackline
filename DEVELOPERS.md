@@ -353,6 +353,71 @@ inaczej angielski), Polski albo English; zmiana działa po ponownym uruchomieniu
 - Test `Every_interface_text_has_an_english_translation` pilnuje, że każdy tekst z `L.T` / `Fmt.Pl` i każdy dosłowny tekst
   XAML ma tłumaczenie; `I18N_REPORT=<plik>` zapisuje braki i polskie literały spoza `L.T` per plik.
 
+## Rackline Server (3.18)
+
+Wspólna baza dla zespołu: `src/Rackline.Server` (ASP.NET Core, .NET 8, jeden plik wykonywalny) trzyma bazę aplikacji
+w SQLCipher i uruchamia ten sam silnik co aplikacja (`ServiceHub`: odpytywanie, kopie konfiguracji, powiadomienia,
+odbiorniki Syslog / trapów). Aplikacja w trybie serwera (`RemoteBackend` w Rackline.Core) nie odpytuje urządzeń —
+pobiera bazę, wysyła zmienione wiersze i słucha powiadomień SignalR.
+
+**Instalacja**
+
+| System | Plik | Uwagi |
+| --- | --- | --- |
+| Windows | `Rackline-Server-Setup-<wersja>.exe` | kreator jak instalator aplikacji; usługa `RacklineServer` (konto wirtualne `NT SERVICE\RacklineServer`), zapora 8743/tcp, 514 i 162/udp |
+| Windows (GPO / Intune) | `RacklineServer-<wersja>-x64-<kultura>.msi` | to samo bez kreatora; konto: `rackline-server init-admin` w konsoli administratora |
+| Windows (skrypt) | `Rackline-Server-Setup.exe /quiet /log=plik [/nofirewall] [/admin-email=… /admin-name=… /admin-password-file=…]` | plik hasła jest usuwany po odczytaniu; klucz odzyskiwania trafia do `/log` |
+| Debian / Ubuntu | `rackline-server_<wersja>_amd64.deb` (`arm64`) | `apt install ./rackline-server_….deb`; usługa systemd `rackline-server` |
+| Inne z systemd | `rackline-server-<wersja>-linux-x64.tar.gz` | `sudo ./install.sh` (`--no-start` bez uruchamiania) |
+| Docker | `packaging/docker/Dockerfile` | `docker build -t rackline-server -f packaging/docker/Dockerfile artifacts/server/linux-x64`, potem `docker run -d -p 8743:8743 -v rackline-data:/var/lib/rackline -v rackline-keys:/etc/rackline rackline-server` |
+
+Polecenia (`rackline-server …`; na Linuksie uruchamiane jako konto `rackline`): `version`, `id` (identyfikator
+instalacji i odcisk certyfikatu), `health` (0, gdy serwer odpowiada lokalnie), `init-admin <e-mail> [imię]` (hasło ze
+standardowego wejścia; zakłada konto albo ustawia nowe hasło — przy zatrzymanej usłudze), `recover <klucz odzyskiwania>`.
+Port: `Rackline:Port` / zmienna `Rackline__Port` (domyślnie 8743). Ścieżki: `RACKLINE_DATA` / `RACKLINE_KEYS`.
+
+**Dane i klucze**
+
+- Windows: `%ProgramData%\Rackline\Server` (dane) i jego podfolder `keys`; serwer sam odcina dziedziczenie uprawnień
+  (`ServerPaths.Secure`: SYSTEM, Administratorzy, konto usługi; konto uruchamiające tylko, gdy nie jest podniesionym
+  administratorem). Linux: `/var/lib/rackline` (0750) i `/etc/rackline` (0700) dla konta `rackline`.
+- Klucz danych (DEK) jest losowy; zapisany dwa razy: owinięty kluczem maszyny (HKDF z sekretu maszyny — DPAPI na Windows,
+  plik 0600 na Linuksie — i identyfikatora instalacji, bez numeru licencji) oraz kluczem odzyskiwania (pokazany raz).
+- Dane bez kluczy się nie otwierają: start kończy się jedną linią i kodem 3 (`RestartPreventExitStatus=3` w systemd),
+  dane zostają nietknięte. Przeniesienie na inny komputer: skopiuj folder danych, `rackline-server recover <klucz>`.
+- Kopia zapasowa: folder danych i folder kluczy przechowuj **osobno**.
+- Certyfikat HTTPS: generowany przy pierwszym starcie (RSA 3072, 5 lat), PFX chroniony hasłem z klucza danych. Aplikacja
+  pokazuje SHA-256 przy pierwszym połączeniu (TOFU) i przypina go w `client.json`; inny certyfikat = ponowne pytanie.
+  Na Windows klucz certyfikatu ładowany jest do magazynu konta (Schannel nie przyjmuje kluczy tylko w pamięci).
+
+**API** (HTTPS, nagłówek `Authorization: Bearer <token>` poza logowaniem i `/api/health`)
+
+| Metoda i ścieżka | Do czego |
+| --- | --- |
+| `GET /api/health` | wersja, identyfikator instalacji, odcisk certyfikatu |
+| `POST /api/login`, `POST /api/logout`, `GET /api/me`, `POST /api/me/password` | sesja (token 32 B, wygasa po bezczynności) |
+| `GET /api/db`, `GET /api/records?since=`, `PUT /api/records` | baza i synchronizacja wierszy (wersja bazowa; przy konflikcie wygrywa serwer; 410 = pełne pobranie) |
+| `GET /api/live` | stan na żywo (statusy, ostatnie odpytanie) |
+| `GET /api/history/{range,query,availability,events,sightings}` | historia metryk i zdarzeń |
+| `GET /api/configs/{host}[/{name}]`, `POST /api/devices/{host}/backup` | kopie konfiguracji |
+| `POST /api/secrets/unprotect`, `PUT /api/devices/{host}/hostkey` | sekrety urządzeń (uprawnienia jak w aplikacji), klucz SSH hosta |
+| `POST /api/poll` | odpytaj teraz |
+| `GET/POST/DELETE /api/license`, `POST /api/license/trial` | licencja serwera (identyfikator maszyny serwera) |
+| `GET /api/security`, `POST /api/security/ack` | klucz odzyskiwania do potwierdzenia przez administratora |
+| `POST /api/migrate` | przeniesienie bazy aplikacji na pusty serwer (kod konfiguracji z `keys/setup.code`) |
+| `/hub` (SignalR) | powiadomienia `changed`, `live`, `toast` |
+
+**Budowanie i testy**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -ServerOnly   # artifacts\server: setup, MSI, .deb, tar.gz
+dotnet test tests\Rackline.Server.Tests                            # API, synchronizacja, klucze, TLS, CLI
+```
+
+Instalator serwera to ten sam projekt co instalator aplikacji (`installer/setup`, `-p:Server=true`): `ServerEngine.cs`
+zamiast `Engine.cs`, teksty z `Strings.Server` nakładane na wspólne. Paczki Linux składa `packaging/linux/make-deb.py`
+(czysty Python, bez dpkg). Pliki w `packaging/` mają zawsze końce linii LF (`.gitattributes`).
+
 ## Firmware serwerów Dell / HPE (3.14)
 
 Zakładka **Firmware** serwera z loginem kontrolera Redfish (iDRAC, iLO, Lenovo XCC, Supermicro). Lista komponentów z
@@ -394,7 +459,7 @@ zasilanie, porty i szablony”. Projekt: `docs/superpowers/specs/2026-12-06-serv
 Wymagany tylko **.NET 8 SDK** (WiX i biblioteki pobierają się z NuGet):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1                 # aplikacja + MSI
+powershell -ExecutionPolicy Bypass -File .\build.ps1                 # aplikacja + MSI + Rackline Server
 powershell -ExecutionPolicy Bypass -File .\build.ps1 -SkipInstaller  # tylko Rackline.exe
 dotnet run --project src\Rackline                                    # uruchomienie deweloperskie
 ```

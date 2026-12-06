@@ -29,7 +29,8 @@
 | --- | --- |
 | [**Rackline-Setup-3.2.0-x64.msi**](https://github.com/gekomod/Rackline/releases/latest) — Windows installer | 86 MB |
 | `winget install Rackline.Console` | — |
-| [Rackline-Server-3.2.0.zip](https://github.com/gekomod/Rackline/releases/latest) — team server (Windows Server / Docker) | 142 MB |
+| [**Rackline-Server-Setup-3.18.0.exe**](https://github.com/gekomod/Rackline/releases/latest) — Rackline Server for Windows (also as MSI) | 53 MB |
+| [rackline-server_3.18.0_amd64.deb / _arm64.deb, .tar.gz](https://github.com/gekomod/Rackline/releases/latest) — Rackline Server for Linux (Debian, Ubuntu, RHEL; Docker) | 46 MB |
 
 ## Features
 
@@ -46,6 +47,7 @@
 - **Alerts and on-call** — thresholds, maintenance windows, Teams / e-mail / SMS.
 - **Multi-client** — separate client environments, roles, credential vault, Microsoft Entra ID sign-in.
 - **English and Polish interface** — follows the Windows language or the choice in Settings → General.
+- **Rackline Server for teams** — one shared, encrypted database for the whole team on Windows or Linux; the server polls devices, keeps configuration backups and sends notifications, the apps sign in to it and see each other's changes live.
 
 ## Supported vendors
 
@@ -85,7 +87,10 @@ Yes, the code is MIT-licensed. The Customer plan needs no key (50 devices, 1 use
 In an AES-256 encrypted vault on your PC or your own server. Credentials never leave your infrastructure.
 </details>
 <details><summary>Do I need a server?</summary>
-No. The app alone is enough when working solo; the team server is for shared clients, alerts and backups.
+No. The app alone is enough when working solo. Rackline Server (Windows service, Linux package or Docker image) is for teams: one shared database, monitoring that runs without any app open, and an existing app database can be moved onto it from Settings → Rackline Server.
+</details>
+<details><summary>How is the server database protected?</summary>
+It is encrypted (SQLCipher, AES-256) with a key bound to that server's installation — not to the license number. The key folder is separate from the data folder: a copy of the data alone cannot be opened. A recovery key, shown once at installation, moves the database to a new machine.
 </details>
 
 ## Changelog

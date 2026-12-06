@@ -4,6 +4,6 @@
     file names all read it. Bump it with every release (MAJOR.MINOR.PATCH).
   -->
   <PropertyGroup>
-    <RacklineVersion>3.17.0</RacklineVersion>
+    <RacklineVersion>3.18.0</RacklineVersion>
   </PropertyGroup>
 </Project>

@@ -29,7 +29,8 @@
 | --- | --- |
 | [**Rackline-Setup-3.2.0-x64.msi**](https://github.com/gekomod/Rackline/releases/latest) — instalator dla Windows | 86 MB |
 | `winget install Rackline.Console` | — |
-| [Rackline-Server-3.2.0.zip](https://github.com/gekomod/Rackline/releases/latest) — serwer zespołowy (Windows Server / Docker) | 142 MB |
+| [**Rackline-Server-Setup-3.18.0.exe**](https://github.com/gekomod/Rackline/releases/latest) — Rackline Server dla Windows (także jako MSI) | 53 MB |
+| [rackline-server_3.18.0_amd64.deb / _arm64.deb, .tar.gz](https://github.com/gekomod/Rackline/releases/latest) — Rackline Server dla Linuksa (Debian, Ubuntu, RHEL; Docker) | 46 MB |
 
 ## Funkcje
 
@@ -46,6 +47,7 @@
 - **Alerty i dyżury** — progi, okna serwisowe, Teams / e-mail / SMS.
 - **Wielu klientów** — osobne środowiska, role, sejf poświadczeń, logowanie przez Microsoft Entra ID.
 - **Interfejs po polsku i po angielsku** — według języka Windows albo wyboru w Ustawienia → Ogólne.
+- **Rackline Server dla zespołów** — jedna wspólna, szyfrowana baza dla całego zespołu na Windows lub Linuksie; serwer odpytuje urządzenia, robi kopie konfiguracji i wysyła powiadomienia, a aplikacje logują się do niego i widzą swoje zmiany na żywo.
 
 ## Obsługiwani producenci
 
@@ -85,7 +87,10 @@ Tak, kod jest na licencji MIT. Plan Customer działa bez klucza (50 urządzeń, 
 W zaszyfrowanym sejfie (AES-256) na Twoim komputerze lub serwerze. Poświadczenia nie opuszczają Twojej infrastruktury.
 </details>
 <details><summary>Czy potrzebuję serwera?</summary>
-Nie. Do pracy w pojedynkę wystarczy aplikacja; serwer zespołowy służy do współdzielenia klientów, alertów i kopii.
+Nie. Do pracy w pojedynkę wystarczy aplikacja. Rackline Server (usługa Windows, paczka dla Linuksa albo obraz Docker) jest dla zespołów: jedna wspólna baza, monitoring działający bez otwartej aplikacji, a istniejącą bazę aplikacji przenosi się na niego w Ustawienia → Serwer Rackline.
+</details>
+<details><summary>Jak chroniona jest baza na serwerze?</summary>
+Jest zaszyfrowana (SQLCipher, AES-256) kluczem związanym z instalacją tego serwera — nie z numerem licencji. Folder kluczy jest oddzielony od folderu danych: sama kopia danych nie da się otworzyć. Klucz odzyskiwania, pokazany raz przy instalacji, przenosi bazę na nowy komputer.
 </details>
 
 ## Changelog
