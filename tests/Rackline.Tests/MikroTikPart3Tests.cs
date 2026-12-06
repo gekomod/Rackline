@@ -55,7 +55,8 @@ public class ScriptTests
     [Fact]
     public void Run_and_set_source()
     {
-        Assert.Equal("/system script run *3", MikroTikPortPlan.ToCli(Scripts.Run("*3")));
+        // In the background: a long script (backup, :delay) must not hit the command timeout.
+        Assert.Equal("/execute script=\"/system script run *3\"", MikroTikPortPlan.ToCli(Scripts.Run("*3")));
         var op = Scripts.SetSource("*3", "a\r\nb");
         Assert.Equal("system/script/set", op.Command);
         Assert.Equal("a\nb", op.Args["source"]);
@@ -248,4 +249,52 @@ public class ContainerTests
         Assert.Null(Containers.RegistryWarning("ghcr.io/x/y:1", ""));
         Assert.Null(Containers.RegistryWarning("localhost:5000/y", ""));
     }
+}
+
+public class Review316Tests
+{
+    [Fact]
+    public void Terse_keys_inside_quoted_values_are_not_keys()
+    {
+        var row = MikroTikPortDriver.ParseTerse("*1 name=fix-eth owner=admin source=\"/interface set [find name=ether1] disabled=yes\" run-count=2").Single();
+        Assert.Equal("fix-eth", row["name"]);
+        Assert.Equal("/interface set [find name=ether1] disabled=yes", row["source"]);
+        Assert.Equal("2", row["run-count"]);
+    }
+
+    [Fact]
+    public void Terse_first_occurrence_of_a_key_wins()
+    {
+        var row = MikroTikPortDriver.ParseTerse("*1 name=a source=:put 1 name=b").Single();
+        Assert.Equal("a", row["name"]);
+    }
+
+    [Fact]
+    public void Terse_escapes_in_quoted_values()
+        => Assert.Equal("a \"b\"\nc $x?", MikroTikPortDriver.ParseTerse(@"*1 source=""a \""b\""\nc \$x\?""").Single()["source"]);
+
+    [Fact]
+    public void Settings_output_is_parsed()
+    {
+        var d = MikroTikPortDriver.ParseSettings("  registry-url: https://registry-1.docker.io\r\n        tmpdir: usb1/pull\r\n      ram-high: 0\r\n");
+        Assert.Equal("https://registry-1.docker.io", d["registry-url"]);
+        Assert.Equal("usb1/pull", d["tmpdir"]);
+        Assert.Equal("0", d["ram-high"]);
+    }
+
+    [Fact]
+    public void Ssh_limit_counts_the_escaped_command()
+        => Assert.Throws<ArgumentException>(() => Scripts.Add("q", new string('"', Scripts.SshMaxSource / 2 + 10), "", Array.Empty<RosScript>(), ssh: true));
+
+    [Fact]
+    public void Control_characters_in_source_are_refused()
+        => Assert.Throws<ArgumentException>(() => Scripts.Add("q", ":put 1\u001b[0m", "", Array.Empty<RosScript>(), ssh: false));
+
+    [Fact]
+    public void Question_mark_is_escaped_in_cli()
+        => Assert.Contains(@"\?a=1", MikroTikPortPlan.ToCli(Scripts.Add("f", "/tool fetch url=\"http://x/y?a=1\"", "", Array.Empty<RosScript>(), ssh: true)));
+
+    [Fact]
+    public void Dynamic_radio_is_parsed()
+        => Assert.True(Capsman.ParseRadio(new Dictionary<string, string> { ["name"] = "cap-wifi1", ["dynamic"] = "true" }).Dynamic);
 }

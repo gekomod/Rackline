@@ -308,7 +308,8 @@ Zakładki **Skrypty**, **CAPsMAN** i **Kontenery** — te same warunki co 3.13 /
 „Aktualizacje, zasilanie, porty i szablony”, potwierdzenie przed zmianą, zdarzenie `action` z nazwą użytkownika).
 
 - **Skrypty** (`/system/script`) — nazwa, właściciel, liczba i czas uruchomień, błąd składni (`invalid` / flaga `I`), zadania
-  harmonogramu, które skrypt uruchamiają, początek kodu. Uruchom (potwierdzenie z kodem), Edytuj (tylko REST — przez SSH `print terse`
+  harmonogramu, które skrypt uruchamiają, początek kodu. Uruchom (potwierdzenie z kodem; w tle przez `/execute`, więc długi skrypt
+  nie trafia na limit czasu polecenia), Edytuj (tylko REST — przez SSH `print terse`
   nie oddaje wiernie wielu linii, więc jest tylko podgląd „Kod” z Kopiuj / Zapisz .rsc), nowy skrypt, usuń (ostrzeżenie, gdy skrypt
   jest w harmonogramie). Nazwy nowych skryptów i zadań: litery, cyfry, `_ . -`. Przez SSH kod do 4000 znaków; znaki nowej linii,
   CR i tabulacje `MikroTikPortPlan.ToCli` zamienia na `\n`, `\r`, `\t`.
@@ -323,6 +324,9 @@ Zakładki **Skrypty**, **CAPsMAN** i **Kontenery** — te same warunki co 3.13 /
   autostart, rejestr z `/container/config`. Uruchom (też po błędzie) / zatrzymaj, autostart, usuń (nie gdy działa), nowy kontener
   (obraz, veth z `/interface/veth`, katalog bez `..` i niezajęty, autostart, `logging=yes`); obraz z Docker Hub bez ustawionego
   rejestru — dodatkowe potwierdzenie z poleceniem `registry-url`. `device-mode` nie jest zmieniany (wymaga potwierdzenia na routerze).
+- `print terse` (SSH): klucze wewnątrz wartości w cudzysłowie (`[find name=ether1]` w skrypcie) nie są brane za pola, pierwsze wystąpienie
+  klucza wygrywa. Menu z jednym wpisem (`container/config`, manager CAPsMAN) — `IRouterOs.GetAsync`: obiekt REST albo `print` w postaci
+  `klucz: wartość` przez SSH.
 - `FormField.IsMultiline` — wielowierszowe pole kodu w FormDialog. Styl `Input` respektuje teraz `VerticalContentAlignment`.
 - Kod: `Services/MikroTik/` (`Scripts`, `Capsman`, `Containers`), widok `ViewModels/MikroTikSystem.cs` i `Views/MikroTikSystemView.xaml`,
   testy `tests/Rackline.Tests/MikroTikPart3Tests.cs`.

@@ -715,7 +715,7 @@ public sealed class FormDialogViewModel : ObservableObject
         foreach (var f in Fields) if (f.Options is { Count: > 0 } && f.Value == "") f.Value = f.Options[0];
         SubmitCommand = new RelayCommand(() =>
         {
-            var values = Fields.ToDictionary(f => f.Key, f => f.IsSecret ? f.Value : f.Value.Trim());
+            var values = Fields.ToDictionary(f => f.Key, f => f.IsSecret || f.IsMultiline ? f.Value : f.Value.Trim());
             var result = onSubmit(values);
             if (result == KeepDialog) return;   // the callback already replaced this dialog
             Error = result;

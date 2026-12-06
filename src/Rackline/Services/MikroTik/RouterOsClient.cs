@@ -16,6 +16,9 @@ public interface IRouterOs
 
     /// <summary>Runs a diagnostic command (ping, traceroute, torch): rows over REST, the printed text over SSH.</summary>
     Task<RosToolOutput> ToolAsync(RosTool tool, CancellationToken ct);
+
+    /// <summary>Settings of a single-entry menu ("container/config", "caps-man/manager"): REST object, or "key: value" lines of the CLI print.</summary>
+    Task<Dictionary<string, string>> GetAsync(string menu, CancellationToken ct);
 }
 
 public sealed class RouterOsClient : IRouterOs
@@ -42,6 +45,17 @@ public sealed class RouterOsClient : IRouterOs
         }
         var text = await Task.Run(() => Ssh(new[] { $"/{menu.Replace('/', ' ')} print terse show-ids without-paging" }, apply: false), ct);
         return MikroTikPortDriver.ParseTerse(text);
+    }
+
+    public async Task<Dictionary<string, string>> GetAsync(string menu, CancellationToken ct)
+    {
+        if (Rest)
+        {
+            using var api = Api();
+            return Rows(await api.GetAsync(menu, ct)).FirstOrDefault() ?? new();
+        }
+        var text = await Task.Run(() => Ssh(new[] { $"/{menu.Replace('/', ' ')} print" }, apply: false), ct);
+        return MikroTikPortDriver.ParseSettings(text);
     }
 
     public async Task RunAsync(IReadOnlyList<RosOp> ops, CancellationToken ct)

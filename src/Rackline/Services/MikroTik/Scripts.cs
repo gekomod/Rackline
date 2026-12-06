@@ -49,9 +49,12 @@ public static class Scripts
     {
         s = s.Replace("\r\n", "\n").Replace('\r', '\n');
         if (s.Trim().Length == 0) throw new ArgumentException("Skrypt jest pusty.");
-        if (s.Contains('\0')) throw new ArgumentException("Skrypt zawiera niedozwolony znak.");
-        if (ssh && s.Length > SshMaxSource)
-            throw new ArgumentException($"Skrypt ma {s.Length} znaków — przez SSH można wysłać najwyżej {SshMaxSource}. Zmień dostęp na REST w edycji urządzenia.");
+        if (s.Any(c => char.IsControl(c) && c is not '\n' and not '\t'))
+            throw new ArgumentException("Skrypt zawiera niewidoczny znak sterujący (np. z wklejonego tekstu) — usuń go i spróbuj ponownie.");
+        // Over SSH the source goes escaped in one command line: \n, ", $, ?, \ and tabs take two characters each.
+        var sent = s.Length + s.Count(c => c is '\n' or '\t' or '"' or '$' or '?' or '\\');
+        if (ssh && sent > SshMaxSource)
+            throw new ArgumentException($"Skrypt jest za długi do wysłania przez SSH ({sent} znaków po zakodowaniu, najwyżej {SshMaxSource}). Zmień dostęp na REST w edycji urządzenia.");
         return s;
     }
 
@@ -61,7 +64,8 @@ public static class Scripts
     public static RosOp SetSource(string id, string source) =>
         new($"{Menu}/set", new Dictionary<string, string> { [".id"] = id, ["source"] = Source(source, ssh: false) });
 
-    public static RosOp Run(string id) => new($"{Menu}/run", new Dictionary<string, string> { [".id"] = id });
+    /// <summary>Starts the script in the background (/execute): a long script (backup, :delay) would otherwise hit the command timeout.</summary>
+    public static RosOp Run(string id) => new("execute", new Dictionary<string, string> { ["script"] = $"/system script run {id}" });
     public static RosOp Remove(string id) => Firewall.Remove(Menu, id);
 
     /// <summary>First <paramref name="lines"/> lines of the source, "…" when there is more.</summary>

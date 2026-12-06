@@ -119,6 +119,12 @@ public sealed class MikroTikSystemViewModel : ObservableObject
         catch (Exception ex) when (ex is RestException { Unreachable: false, AuthFailed: false } or InvalidOperationException) { return null; }
     }
 
+    private static async Task<Dictionary<string, string>?> OptionalGet(IRouterOs r, string menu)
+    {
+        try { return await r.GetAsync(menu, default); }
+        catch (Exception ex) when (ex is RestException { Unreachable: false, AuthFailed: false } or InvalidOperationException) { return null; }
+    }
+
     private async Task LoadAsync(string tab)
     {
         await Run("Odczyt z routera…", async r =>
@@ -134,8 +140,8 @@ public sealed class MikroTikSystemViewModel : ObservableObject
 
     private async Task LoadScripts(IRouterOs r)
     {
-        _scripts = (await r.ListAsync(Scripts.Menu, default)).Select(Scripts.ParseScript).ToList();
-        _schedules = (await r.ListAsync(Scripts.Scheduler, default)).Select(Scripts.ParseSchedule).ToList();
+        _scripts = (await r.ListAsync(Scripts.Menu, default)).Select(Scripts.ParseScript).Where(x => x.Id.Length > 0 && x.Name.Length > 0).ToList();
+        _schedules = (await r.ListAsync(Scripts.Scheduler, default)).Select(Scripts.ParseSchedule).Where(x => x.Id.Length > 0 && x.Name.Length > 0).ToList();
         ScriptRows.Clear();
         foreach (var s in _scripts.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase))
         {
@@ -176,10 +182,12 @@ public sealed class MikroTikSystemViewModel : ObservableObject
             var radios = (await Optional(r, v.Interfaces) ?? new()).Select(Capsman.ParseRadio).ToList();
             var clients = (await Optional(r, v.Registration) ?? new()).Select(Capsman.ParseClient).ToList();
             foreach (var radio in radios.OrderBy(x => x.Disabled).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase))
-                Radios.Add(new CapRadioRow(radio, clients.Count(c => c.Interface == radio.Name), new RelayCommand(() => ToggleRadio(v, radio, clients.Count(c => c.Interface == radio.Name)), () => !Busy)));
+                Radios.Add(new CapRadioRow(radio, clients.Count(c => c.Interface == radio.Name),
+                    // Interfaces CAPsMAN creates for a CAP are dynamic: RouterOS refuses to change them (only their configuration).
+                    radio.Dynamic ? null : new RelayCommand(() => ToggleRadio(v, radio, clients.Count(c => c.Interface == radio.Name)), () => !Busy)));
             foreach (var c in clients.OrderBy(x => x.Ssid).ThenByDescending(x => x.Signal ?? -200))
                 Clients.Add(new CapClientRow(c, new RelayCommand(() => Disconnect(v, c), () => !Busy)));
-            var manager = (await Optional(r, v.Manager))?.FirstOrDefault();
+            var manager = await OptionalGet(r, v.Manager);
             if (manager != null && manager.TryGetValue("enabled", out var en) && en is "false" or "no")
                 CapsNote = $"CAPsMAN jest wyłączony ({v.Label}) — punkty dostępowe nie są zarządzane. Włączysz go w Winboxie: {(v.Key == "caps-man" ? "CAPsMAN → Manager" : "WiFi → CAPsMAN")}.";
             else if (Aps.Count == 0)
@@ -201,7 +209,7 @@ public sealed class MikroTikSystemViewModel : ObservableObject
         _containers = (list ?? new()).Select(Containers.Parse).ToList();
         if (list != null)
         {
-            var config = (await Optional(r, Containers.Config))?.FirstOrDefault() ?? new();
+            var config = await OptionalGet(r, Containers.Config) ?? new();
             _registry = config.TryGetValue("registry-url", out var reg) ? reg : "";
             var tmp = config.TryGetValue("tmpdir", out var t) ? t : "";
             RegistryText = $"Rejestr: {(_registry.Length > 0 ? _registry : "nie ustawiono")}{(tmp.Length > 0 ? " · katalog pobierania: " + tmp : "")}";
@@ -450,7 +458,7 @@ public sealed class CapApRow
 
 public sealed class CapRadioRow
 {
-    public CapRadioRow(CapRadio r, int clients, RelayCommand toggle) { Radio = r; ClientCount = clients; ToggleCommand = toggle; }
+    public CapRadioRow(CapRadio r, int clients, RelayCommand? toggle) { Radio = r; ClientCount = clients; ToggleCommand = toggle; }
     public CapRadio Radio { get; }
     public int ClientCount { get; }
     public string Name => Radio.Name;
@@ -460,7 +468,8 @@ public sealed class CapRadioRow
     public string State => Radio.Disabled ? "wyłączony" : Radio.Running ? "działa" : "nieaktywny";
     public string Tone => Radio.Disabled ? "" : Radio.Running ? "ok" : "warn";
     public string ToggleText => Radio.Disabled ? "Włącz" : "Wyłącz";
-    public RelayCommand ToggleCommand { get; }
+    public RelayCommand? ToggleCommand { get; }
+    public bool CanToggle => ToggleCommand != null;
 }
 
 public sealed class CapClientRow

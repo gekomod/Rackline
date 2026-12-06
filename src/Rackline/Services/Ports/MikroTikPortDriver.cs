@@ -64,7 +64,36 @@ public sealed class MikroTikPortDriver : IPortDriver
         finally { try { client.Disconnect(); } catch (Exception) { } }
     }
 
-    private static readonly Regex TerseKey = new(@"(?:^|\s)([a-z][a-z0-9.-]*)=", RegexOptions.Compiled);
+    private static readonly Regex TerseKey = new(@"\G([a-z][a-z0-9.-]*)=", RegexOptions.Compiled);
+
+    /// <summary>"key=" positions of a terse line, skipping text inside quoted values ("[find name=ether1]" in a script is not a key).</summary>
+    private static List<(int Index, int Length, string Key)> TerseKeys(string line)
+    {
+        var keys = new List<(int, int, string)>();
+        var quoted = false;
+        for (var i = 0; i < line.Length; i++)
+        {
+            var c = line[i];
+            if (quoted)
+            {
+                if (c == '\\') i++;            // escaped character: \" \\ \n …
+                else if (c == '"') quoted = false;
+                continue;
+            }
+            if (c == '"') { quoted = true; continue; }
+            if (i > 0 && !char.IsWhiteSpace(line[i - 1])) continue;
+            var m = TerseKey.Match(line, i);
+            if (m.Success) { keys.Add((m.Index, m.Length, m.Groups[1].Value)); i += m.Length - 1; }
+        }
+        return keys;
+    }
+
+    private static readonly Regex Escape = new(@"\\(.)", RegexOptions.Compiled);
+
+    private static string Unquote(string value) =>
+        value.Length >= 2 && value[0] == '"' && value[^1] == '"'
+            ? Escape.Replace(value[1..^1], m => m.Groups[1].Value switch { "n" => "\n", "r" => "\r", "t" => "\t", var x => x })
+            : value;
 
     /// <summary>Parses "print terse show-ids" lines: "*6 X  name=ether6 comment="AP hol"" → dictionaries (flags X/D/R → disabled/dynamic/running).</summary>
     public static List<Dictionary<string, string>> ParseTerse(string text)
@@ -73,10 +102,10 @@ public sealed class MikroTikPortDriver : IPortDriver
         foreach (var raw in text.Replace("\r", "").Split('\n'))
         {
             var line = raw.TrimEnd();
-            var first = TerseKey.Match(line);
-            if (!first.Success) continue;
+            var keys = TerseKeys(line);
+            if (keys.Count == 0) continue;
             var row = new Dictionary<string, string>();
-            var head = line[..first.Index].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var head = line[..keys[0].Index].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
             foreach (var h in head)
                 if (h.StartsWith('*')) row[".id"] = h;
                 // Flags: X/D/R as booleans; all of them (also lower case: route kinds "DAc", "As", "Do") kept in "flags".
@@ -87,18 +116,27 @@ public sealed class MikroTikPortDriver : IPortDriver
                     if (h.Contains('D')) row["dynamic"] = "true";
                     if (h.Contains('R')) row["running"] = "true";
                 }
-            var keys = TerseKey.Matches(line).ToList();
             for (var i = 0; i < keys.Count; i++)
             {
                 var start = keys[i].Index + keys[i].Length;
                 var end = i + 1 < keys.Count ? keys[i + 1].Index : line.Length;
-                var value = line[start..end].Trim();
-                if (value.Length >= 2 && value[0] == '"' && value[^1] == '"') value = value[1..^1].Replace("\\\"", "\"").Replace("\\\\", "\\");
-                row[keys[i].Groups[1].Value] = value;
+                // The first occurrence wins: an unquoted value may still contain "x=" text.
+                row.TryAdd(keys[i].Key, Unquote(line[start..end].Trim()));
             }
             rows.Add(row);
         }
         return rows;
+    }
+
+    private static readonly Regex Setting = new(@"^\s*([a-z][a-z0-9.-]*):\s?(.*)$", RegexOptions.Compiled);
+
+    /// <summary>Parses "print" of a single-entry menu ("  registry-url: https://…" per line) into a dictionary.</summary>
+    public static Dictionary<string, string> ParseSettings(string text)
+    {
+        var d = new Dictionary<string, string>();
+        foreach (var line in text.Replace("\r", "").Split('\n'))
+            if (Setting.Match(line) is { Success: true } m) d.TryAdd(m.Groups[1].Value, m.Groups[2].Value.Trim());
+        return d;
     }
 
     private static string G(Dictionary<string, string> d, string k) => d.TryGetValue(k, out var v) ? v : "";

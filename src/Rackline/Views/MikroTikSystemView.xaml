@@ -236,7 +236,7 @@
                                                 <TextBlock Text="{Binding State}" Style="{StaticResource ToneText}"/>
                                             </Border>
                                             <TextBlock Grid.Column="2" Text="{Binding Details}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
-                                            <Button Grid.Column="3" Style="{StaticResource RowLink}" Content="{Binding ToggleText}" Command="{Binding ToggleCommand}"/>
+                                            <Button Grid.Column="3" Style="{StaticResource RowLink}" Content="{Binding ToggleText}" Command="{Binding ToggleCommand}" Visibility="{Binding CanToggle, Converter={StaticResource BoolVis}}"/>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
