@@ -14,7 +14,7 @@ public sealed class ServiceHub : IDisposable
     public ServiceHub(LocalStore store, IUiContext ui)
     {
         Store = store;
-        Metrics = new HistoryStore(store.Directory);
+        Metrics = new HistoryStore(store.Directory, store.Key);
         Backups = new BackupService(store, ui);
         Poller = new PollingService(store, Metrics, Backups, ui);
         Discovery = new Discovery(store, ui);

@@ -33,6 +33,12 @@ public sealed class LocalStore
         LegacyJsonPath = Path.Combine(Directory, "rackline-db.json");
     }
 
+    /// <summary>Contents of a new database (default: sample data and the installer's administrator). Rackline Server starts empty.</summary>
+    public Func<AppDatabase>? CreateNew { get; init; }
+
+    /// <summary>The data key of an encrypted database (Rackline Server), for the history database next to it.</summary>
+    internal byte[]? Key => _key;
+
     public string Directory { get; }
     public string FilePath { get; }
     public string LegacyJsonPath { get; }
@@ -141,8 +147,12 @@ public sealed class LocalStore
             return;
         }
 
-        Db = SeedData.Create();
-        Provisioning.ApplyTo(Db); // administrator account chosen in the installer, if any
+        if (CreateNew != null) Db = CreateNew();
+        else
+        {
+            Db = SeedData.Create();
+            Provisioning.ApplyTo(Db); // administrator account chosen in the installer, if any
+        }
         Save();
         BackupIfDue();
     }

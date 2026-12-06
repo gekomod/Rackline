@@ -1,0 +1,103 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Rackline.Data;
+using Rackline.Infrastructure;
+using Rackline.Models;
+using Rackline.Services;
+using Rackline.ViewModels;
+
+namespace Rackline.Server;
+
+/// <summary>
+/// Command line of rackline-server:
+///   version · id (installation ID for license keys) · init-admin &lt;e-mail&gt; [name] (password from standard input)
+///   · recover &lt;recovery key&gt; (a copied or restored data directory on a new machine).
+/// </summary>
+public static class Cli
+{
+    private static readonly string[] Commands = { "version", "--version", "id", "init-admin", "recover", "help", "--help" };
+
+    public static bool IsCommand(string arg) => Commands.Contains(arg, StringComparer.OrdinalIgnoreCase);
+
+    public static int Run(string[] args, TextReader? input = null, TextWriter? output = null, IConfiguration? config = null)
+    {
+        input ??= Console.In;
+        output ??= Console.Out;
+        config ??= new ConfigurationBuilder().AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), optional: true).AddEnvironmentVariables().Build();
+        try
+        {
+            switch (args[0].ToLowerInvariant())
+            {
+                case "version": case "--version":
+                    output.WriteLine($"Rackline Server {AppInfo.Version}");
+                    return 0;
+                case "id":
+                {
+                    using var e = Open(config);
+                    output.WriteLine($"Installation ID: {e.InstallId}");
+                    output.WriteLine($"License machine ID: {Licensing.MachineId}");
+                    output.WriteLine($"Certificate SHA-256: {e.Fingerprint}");
+                    return 0;
+                }
+                case "init-admin":
+                    return InitAdmin(args, input, output, config);
+                case "recover":
+                {
+                    if (args.Length < 2) { output.WriteLine("Usage: rackline-server recover <recovery key>"); return 2; }
+                    var paths = ServerPaths.From(config);
+                    paths.Keys().Recover(string.Join(' ', args.Skip(1)));
+                    output.WriteLine($"Keys restored for this machine in {paths.KeyDir}. Start the service again.");
+                    return 0;
+                }
+                default:
+                    output.WriteLine("rackline-server [version | id | init-admin <e-mail> [name] | recover <recovery key>]");
+                    output.WriteLine("Without a command: runs the server (port 8743, see appsettings.json).");
+                    return 0;
+            }
+        }
+        catch (KeyStoreException ex)
+        {
+            output.WriteLine(ex.Message);
+            return 3;
+        }
+    }
+
+    private static Engine Open(IConfiguration config) => new(config, NullLogger<Engine>.Instance);
+
+    private static int InitAdmin(string[] args, TextReader input, TextWriter output, IConfiguration config)
+    {
+        if (args.Length < 2 || !args[1].Contains('@')) { output.WriteLine("Usage: rackline-server init-admin <e-mail> [name]  (password from standard input)"); return 2; }
+        var email = args[1].Trim();
+        var name = args.Length > 2 ? string.Join(' ', args.Skip(2)) : email;
+        output.WriteLine("Password (at least 8 characters):");
+        var password = input.ReadLine() ?? "";
+        if (password.Length < 8) { output.WriteLine("The password is too short."); return 2; }
+
+        using var e = Open(config);
+        var created = false;
+        e.Thread.Invoke(() =>
+        {
+            var store = e.OpenStore();
+            var user = store.Db.Users.FirstOrDefault(u => u.Email.Equals(email, StringComparison.OrdinalIgnoreCase));
+            if (user == null)
+            {
+                user = new User { Email = email, Scope = "Wszyscy klienci", Mfa = "—", LastActive = "nigdy" };
+                store.Db.Users.Add(user);
+                created = true;
+            }
+            user.Name = name;
+            user.Initials = Fmt.Initials(name);
+            user.Role = "Administrator";
+            user.State = "Aktywne";
+            user.Status = StatusKind.Ok;
+            (user.PasswordSalt, user.PasswordHash) = PasswordHasher.Hash(password);
+            store.Save();
+        });
+        if (e.PendingRecoveryKey is { } key)
+        {
+            output.WriteLine("New encrypted database. RECOVERY KEY — write it down, it is shown only now:");
+            output.WriteLine("  " + key);
+        }
+        output.WriteLine(created ? $"Administrator {email} created." : $"Administrator {email} updated (new password).");
+        return 0;
+    }
+}

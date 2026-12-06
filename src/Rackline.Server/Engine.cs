@@ -1,0 +1,111 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Rackline.Data;
+using Rackline.Infrastructure;
+using Rackline.Models;
+using Rackline.Services;
+
+namespace Rackline.Server;
+
+/// <summary>
+/// The Rackline engine on the server: opens the keys (refusing to start when the data is encrypted and the keys do not
+/// open it), the encrypted database and the same services the app runs — polling, backups, alerts, receivers, reports.
+/// </summary>
+public sealed class Engine : IDisposable
+{
+    private readonly ILogger _log;
+    private readonly IConfiguration _config;
+
+    public ServerPaths Paths { get; }
+    public string InstallId { get; }
+    public X509Certificate2 Certificate { get; }
+    public string Fingerprint { get; }
+    /// <summary>The recovery key made on the first start: shown once (log, administrator's security page), never stored.</summary>
+    public string? PendingRecoveryKey { get; private set; }
+    public EngineThread Thread { get; }
+    public LocalStore Store { get; private set; } = null!;
+    public ServiceHub Hub { get; private set; } = null!;
+    internal byte[] DataKey { get; }
+
+    public Engine(IConfiguration config, ILogger<Engine> log)
+    {
+        _config = config;
+        _log = log;
+        Paths = ServerPaths.From(config);
+        Directory.CreateDirectory(Paths.DataDir);
+        var keys = Paths.Keys();
+        var opened = keys.OpenOrCreate(File.Exists(Paths.DatabaseFile));
+        InstallId = keys.InstallId;
+        DataKey = opened.Dek;
+        if (opened.NewRecoveryKey is { } recovery)
+        {
+            PendingRecoveryKey = recovery;
+            _log.LogWarning("Rackline Server: new encrypted database. RECOVERY KEY (shown once, write it down — needed to move or restore the server): {RecoveryKey}", recovery);
+        }
+
+        Secrets.Protector = new AesGcmProtector(Derive("secrets"));
+        FileVault.Key = Derive("files");
+        Licensing.Host = new FileLicenseHost(InstallId, Paths.TrialFile);
+
+        Certificate = config["Rackline:Certificate:Path"] is { Length: > 0 } own
+            ? new X509Certificate2(own, config["Rackline:Certificate:Password"], X509KeyStorageFlags.EphemeralKeySet)
+            : ServerCertificate.LoadOrCreate(Paths.CertificateFile, Convert.ToHexString(Derive("certificate")));
+        Fingerprint = ServerCertificate.Fingerprint(Certificate);
+        Thread = new EngineThread(ex => _log.LogError(ex, "Engine work failed"));
+    }
+
+    private byte[] Derive(string purpose) => HKDF.DeriveKey(HashAlgorithmName.SHA256, DataKey, 32, null, System.Text.Encoding.ASCII.GetBytes("rackline-" + purpose));
+
+    /// <summary>A new server database: roles, permissions and templates, no sample devices or accounts.</summary>
+    public static AppDatabase NewServerDatabase()
+    {
+        var db = SeedData.Create();
+        SeedData.RemoveSamples(db, null);
+        db.Settings.HideSampleBanner = true;
+        db.Settings.Language = "";
+        return db;
+    }
+
+    /// <summary>Opens the database on the engine thread (no services) — for the command line and for start.</summary>
+    public LocalStore OpenStore()
+    {
+        var store = new LocalStore(Paths.DataDir, DataKey) { CreateNew = NewServerDatabase };
+        store.Load();
+        return store;
+    }
+
+    public async Task StartAsync()
+    {
+        await Thread.InvokeAsync(() =>
+        {
+            Store = OpenStore();
+            L.SetLanguage(Store.Db.Settings.Language);
+            Hub = new ServiceHub(Store, Thread);
+            if (_config.GetValue("Rackline:Receivers", true)) Hub.Receiver.Restart();
+            if (_config.GetValue("Rackline:Polling", true)) Hub.Poller.Start();
+        });
+        _log.LogInformation("Rackline Server {Version} started · data {Data} · installation {Id} · certificate {Fingerprint}",
+            AppInfo.Version, Paths.DataDir, InstallId, Fingerprint);
+    }
+
+    public void AcknowledgeRecoveryKey() => PendingRecoveryKey = null;
+
+    public void Dispose()
+    {
+        try { if (Hub != null) Thread.Invoke(() => Hub.Dispose()); }
+        catch (Exception ex) { _log.LogError(ex, "Stopping the engine"); }
+        Thread.Dispose();
+        Secrets.Protector = new DpapiUserProtector();
+        FileVault.Key = null;
+        Licensing.Host = new RegistryLicenseHost();
+    }
+}
+
+/// <summary>Starts the engine with the host and stops it with the host.</summary>
+public sealed class EngineService : IHostedService
+{
+    private readonly Engine _engine;
+    public EngineService(Engine engine) => _engine = engine;
+    public Task StartAsync(CancellationToken cancellationToken) => _engine.StartAsync();
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
