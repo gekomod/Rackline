@@ -6,24 +6,22 @@ using Rackline.Infrastructure;
 namespace Rackline.Services;
 
 /// <summary>
-/// Encrypts vault secrets with Windows DPAPI, bound to the current Windows user:
-/// the database file is useless on another account or machine.
+/// Encrypts vault secrets. The app uses Windows DPAPI bound to the current Windows user (the database file is useless on
+/// another account or machine); Rackline Server sets <see cref="Protector"/> to its AES-GCM key (3.18). Reading picks the
+/// method by the cipher's form, so a database moved from the app to the server still reads its DPAPI secrets on Windows.
 /// </summary>
 public static class Secrets
 {
-    private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("Rackline.Vault.v1");
+    private static readonly DpapiUserProtector Dpapi = new();
 
-    public static string? Protect(string? plain) =>
-        string.IsNullOrEmpty(plain) ? null
-        : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(plain), Entropy, DataProtectionScope.CurrentUser));
+    public static ISecretProtector Protector { get; set; } = Dpapi;
 
-    public static string Unprotect(string? cipher)
-    {
-        if (string.IsNullOrEmpty(cipher)) return "";
-        try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(cipher), Entropy, DataProtectionScope.CurrentUser)); }
-        catch (CryptographicException) { return ""; }
-        catch (FormatException) { return ""; }
-    }
+    public static string? Protect(string? plain) => Protector.Protect(plain);
+
+    public static string Unprotect(string? cipher) =>
+        string.IsNullOrEmpty(cipher) ? ""
+        : cipher.StartsWith(AesGcmProtector.Prefix, StringComparison.Ordinal) ? Protector.Unprotect(cipher)
+        : Dpapi.Unprotect(cipher);
 }
 
 public static class Creds

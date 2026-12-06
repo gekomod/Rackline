@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using Microsoft.Win32;
 using Rackline.Models;
 using Rackline.Infrastructure;
 
@@ -25,7 +24,9 @@ public static class Licensing
     private const string PublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwslBabH3/DLjR1yWmbd3AAh1vDeSimr835g8jQydO27loEzFZ/ndQ1gykpz6fcQ7lfsrTl6mU7xbvzGqXk49ug==";
     public const int TrialDays = 30;
     public const int GraceDays = 14;
-    private const string RegPath = @"Software\Rackline";
+    /// <summary>Machine binding and trial mark: registry in the app, files on Rackline Server (3.18).</summary>
+    public static ILicenseHost Host { get => _host; set { _host = value; Invalidate(); } }
+    private static ILicenseHost _host = new RegistryLicenseHost();
 
     private static LicenseState? _current;
     private static string? _forKey;
@@ -114,8 +115,7 @@ public static class Licensing
     {
         if (TrialUsed(s)) return L.T("Wersja próbna Pro była już używana na tym komputerze.");
         s.LicenseTrialStarted = DateTime.Today;
-        try { using var k = Registry.CurrentUser.CreateSubKey(RegPath); k.SetValue("LicenseTrial", DateTime.Today.ToString("yyyy-MM-dd")); }
-        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException) { }
+        Host.MarkTrial(DateTime.Today);
         Invalidate();
         return null;
     }
@@ -124,26 +124,13 @@ public static class Licensing
     public static bool TrialUsed(AppSettings s)
     {
         if (s.LicenseTrialStarted != null) return true;
-        try { using var k = Registry.CurrentUser.OpenSubKey(RegPath); return k?.GetValue("LicenseTrial") != null; }
-        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException) { return false; }
+        return Host.TrialUsed();
     }
 
     public static void Invalidate() { _current = null; Changed?.Invoke(); }
 
-    private static string? _machineId;
-    /// <summary>ID of this Windows installation, bound into keys issued for one computer.</summary>
-    public static string MachineId => _machineId ??= ComputeMachineId();
-
-    private static string ComputeMachineId()
-    {
-        try
-        {
-            using var k = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64).OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
-            if (k?.GetValue("MachineGuid") is string g && g.Length > 0) return LicenseFormat.MachineId(g);
-        }
-        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException) { }
-        return LicenseFormat.MachineId(Environment.MachineName);
-    }
+    /// <summary>ID of this installation, bound into keys issued for one computer.</summary>
+    public static string MachineId => Host.MachineId;
 
     // ── Limit checks (soft: they only stop adding more) ──
 
