@@ -13,6 +13,9 @@ public interface IRouterOs
 
     /// <summary>Runs commands in order; when one fails after others succeeded, the message says the router was partly changed.</summary>
     Task RunAsync(IReadOnlyList<RosOp> ops, CancellationToken ct);
+
+    /// <summary>Runs a diagnostic command (ping, traceroute, torch): rows over REST, the printed text over SSH.</summary>
+    Task<RosToolOutput> ToolAsync(RosTool tool, CancellationToken ct);
 }
 
 public sealed class RouterOsClient : IRouterOs
@@ -35,9 +38,7 @@ public sealed class RouterOsClient : IRouterOs
         if (Rest)
         {
             using var api = Api();
-            var e = await api.GetAsync(menu, ct);
-            var items = e.ValueKind == JsonValueKind.Array ? e.EnumerateArray().ToList() : e.ValueKind == JsonValueKind.Object ? new List<JsonElement> { e } : new();
-            return items.Select(i => i.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString())).ToList();
+            return Rows(await api.GetAsync(menu, ct));
         }
         var text = await Task.Run(() => Ssh(new[] { $"/{menu.Replace('/', ' ')} print terse show-ids without-paging" }, apply: false), ct);
         return MikroTikPortDriver.ParseTerse(text);
@@ -59,6 +60,26 @@ public sealed class RouterOsClient : IRouterOs
         await Task.Run(() => Ssh(ops.Select(MikroTikPortPlan.ToCli), apply: true), ct);
     }
 
+    private static List<Dictionary<string, string>> Rows(JsonElement e)
+    {
+        var items = e.ValueKind == JsonValueKind.Array ? e.EnumerateArray().ToList() : e.ValueKind == JsonValueKind.Object ? new List<JsonElement> { e } : new();
+        return items.Where(i => i.ValueKind == JsonValueKind.Object)
+            .Select(i => i.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString())).ToList();
+    }
+
+    public async Task<RosToolOutput> ToolAsync(RosTool tool, CancellationToken ct)
+    {
+        if (Rest)
+        {
+            using var api = MikroTikRest.For(_device, _cred, (stored, _) => stored == null, _onCert, (int)tool.Timeout.TotalMilliseconds);
+            return new RosToolOutput(Rows(await api.PostAsync(tool.Command, tool.Args, ct)), "");
+        }
+        if (tool.RestOnly)
+            throw new InvalidOperationException("To narzędzie działa tylko przez REST API (RouterOS 7) — zmień dostęp na „REST” w edycji urządzenia.");
+        var text = await Task.Run(() => Ssh(new[] { tool.Cli }, apply: false, tool.Timeout), ct);
+        return new RosToolOutput(new(), Diagnostics.CleanCli(text));
+    }
+
     private static InvalidOperationException Partial(int done, int total, Exception ex) =>
         new($"Wykonano {done} z {total} poleceń, potem błąd — router mógł zostać częściowo zmieniony, odśwież listę. {ex.Message}", ex);
 
@@ -68,7 +89,7 @@ public sealed class RouterOsClient : IRouterOs
     /// <summary>Hides key and password values in a command echoed in an error (it lands in messages and the event log).</summary>
     public static string Redact(string text) => Secret.Replace(text, "$1=***");
 
-    private string Ssh(IEnumerable<string> commands, bool apply)
+    private string Ssh(IEnumerable<string> commands, bool apply, TimeSpan? timeout = null)
     {
         using var client = SshConnector.Create(_device.Ip, _device.SshPort, _device, _cred, (stored, _) => stored == null, _onHostKey);
         client.Connect();
@@ -81,7 +102,7 @@ public sealed class RouterOsClient : IRouterOs
                 try
                 {
                     using var cmd = client.CreateCommand(list[i]);
-                    cmd.CommandTimeout = TimeSpan.FromSeconds(30);
+                    cmd.CommandTimeout = timeout ?? TimeSpan.FromSeconds(30);
                     var output = cmd.Execute() + cmd.Error;
                     if (output.Contains("failure:") || output.Contains("bad command") || output.Contains("syntax error") || output.Contains("expected end of command")
                         || output.Contains("input does not match") || output.Contains("no such item"))
