@@ -30,18 +30,15 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Interface translations (3.17): Polish text → translation, merged per language folder (Assets/i18n/<lang>/*.json). -->
-    <EmbeddedResource Include="Assets\i18n\**\*.json" />
+    <ProjectReference Include="..\Rackline.Core\Rackline.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Lextm.SharpSnmpLib" Version="12.5.8" />
     <PackageReference Include="MailKit" Version="5.0.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
-    <PackageReference Include="PDFsharp-MigraDoc-GDI" Version="6.1.1" />
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
-    <PackageReference Include="System.Management" Version="8.0.0" />
   </ItemGroup>
 
 </Project>

@@ -1,7 +1,6 @@
 using System.IO;
 using System.Net.Http;
 using System.Text.Json;
-using System.Windows.Threading;
 using Rackline.Data;
 using Rackline.Models;
 using Rackline.Infrastructure;
@@ -23,7 +22,7 @@ public sealed class Scheduler
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
     private readonly LocalStore _store;
     private readonly HistoryStore _history;
-    private readonly Dispatcher _ui;
+    private readonly IUiContext _ui;
     private readonly Dictionary<string, DateTime> _reportAttempts = new();
     private bool _busy;
 
@@ -33,7 +32,7 @@ public sealed class Scheduler
         Http.DefaultRequestHeaders.Accept.ParseAdd("application/rdap+json, application/json");
     }
 
-    public Scheduler(LocalStore store, HistoryStore history, Dispatcher ui)
+    public Scheduler(LocalStore store, HistoryStore history, IUiContext ui)
     {
         _store = store;
         _history = history;

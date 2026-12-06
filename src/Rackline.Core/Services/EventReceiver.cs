@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Windows.Threading;
 using Lextm.SharpSnmpLib;
 using Lextm.SharpSnmpLib.Messaging;
 using Lextm.SharpSnmpLib.Security;
@@ -21,7 +20,7 @@ public sealed class EventReceiver : IDisposable
 {
     private readonly LocalStore _store;
     private readonly HistoryStore _history;
-    private readonly Dispatcher _ui;
+    private readonly IUiContext _ui;
     private readonly CancellationTokenSource _cts = new();
     private UdpClient? _syslog, _traps;
     private readonly Dictionary<string, (long Second, int Count)> _rate = new();
@@ -32,8 +31,10 @@ public sealed class EventReceiver : IDisposable
     public long TrapCount { get; private set; }
     public long Dropped { get; private set; }
     public event Action? StatusChanged;
+    /// <summary>A trap or syslog message raised or resolved an alert (on the owner thread).</summary>
+    public event Action? AlertsChanged;
 
-    public EventReceiver(LocalStore store, HistoryStore history, Dispatcher ui)
+    public EventReceiver(LocalStore store, HistoryStore history, IUiContext ui)
     {
         _store = store;
         _history = history;
@@ -98,7 +99,7 @@ public sealed class EventReceiver : IDisposable
         Func<Device, (string Key, string Detail)?>? resolve = null)
     {
         var ip = source.IsIPv4MappedToIPv6 ? source.MapToIPv4().ToString() : source.ToString();
-        _ui.BeginInvoke(() =>
+        _ui.Post(() =>
         {
             var d = DeviceFor(source);
             try { _history.AddEvent(d?.Host ?? ip, d?.Client ?? "", kind, severity, message, detail); }
@@ -107,7 +108,7 @@ public sealed class EventReceiver : IDisposable
             var changed = false;
             if (alert?.Invoke(d) is { } a) changed |= Alerts.Raise(_store.Db, d, a.Severity, a.Key, a.Message, detail ?? message);
             if (resolve?.Invoke(d) is { } r) { Alerts.Resolve(_store.Db, d, r.Key, r.Detail); changed = true; }
-            if (changed) { _store.Save(); App.Model?.Shell()?.RefreshCounts(); }
+            if (changed) { _store.Save(); AlertsChanged?.Invoke(); }
         });
     }
 
@@ -162,7 +163,7 @@ public sealed class EventReceiver : IDisposable
             var alertLevel = S.SyslogAlertLevel;
             Record(rx.RemoteEndPoint.Address, "syslog", SeverityOf(msg.Severity), text, detail,
                 alert: msg.Severity <= alertLevel ? _ => ("Syslog:", "Syslog: " + (text.Length > 90 ? text[..90] + "…" : text), msg.Severity <= 2 ? StatusKind.Down : StatusKind.Warn) : null);
-            if (SyslogCount % 20 == 1) _ui.BeginInvoke(() => StatusChanged?.Invoke());
+            if (SyslogCount % 20 == 1) _ui.Post(() => StatusChanged?.Invoke());
         }
     }
 
@@ -221,7 +222,7 @@ public sealed class EventReceiver : IDisposable
                 }
                 HandleTrap(rx.RemoteEndPoint.Address, oid, vars);
             }
-            if (TrapCount % 10 == 1) _ui.BeginInvoke(() => StatusChanged?.Invoke());
+            if (TrapCount % 10 == 1) _ui.Post(() => StatusChanged?.Invoke());
         }
     }
 

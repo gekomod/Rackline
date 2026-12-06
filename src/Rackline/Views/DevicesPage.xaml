@@ -2,7 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:c="clr-namespace:Rackline.Controls"
-             xmlns:m="clr-namespace:Rackline.Models">
+             xmlns:m="clr-namespace:Rackline.Models;assembly=Rackline.Core">
     <UserControl.Resources>
         <!-- shared column layout: header and rows -->
         <Style x:Key="Cols" TargetType="Grid">

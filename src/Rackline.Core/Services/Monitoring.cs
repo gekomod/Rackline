@@ -1,6 +1,5 @@
 using System.IO;
 using System.Net.NetworkInformation;
-using System.Windows.Threading;
 using Rackline.Data;
 using Rackline.Models;
 using Rackline.Infrastructure;
@@ -12,7 +11,7 @@ public sealed class ServiceHub : IDisposable
 {
     public static ServiceHub Current { get; private set; } = null!;
 
-    public ServiceHub(LocalStore store, Dispatcher ui)
+    public ServiceHub(LocalStore store, IUiContext ui)
     {
         Store = store;
         Metrics = new HistoryStore(store.Directory);
@@ -22,7 +21,7 @@ public sealed class ServiceHub : IDisposable
         Notifier = new Notifier(store, ui);
         Receiver = new EventReceiver(store, Metrics, ui);
         Scheduler = new Scheduler(store, Metrics, ui);
-        _fullBackupTimer = new System.Windows.Threading.DispatcherTimer(TimeSpan.FromMinutes(20), System.Windows.Threading.DispatcherPriority.Background, async (_, _) => await FullBackupIfDueAsync(), ui);
+        _fullBackupTimer = ui.CreateTimer(TimeSpan.FromMinutes(20), () => FullBackupIfDueAsync());
         _fullBackupTimer.Start();
         Alerts.Changed += (alert, device, detail, resolved) =>
         {
@@ -41,7 +40,7 @@ public sealed class ServiceHub : IDisposable
 
     public Discovery Discovery { get; }
     public Notifier Notifier { get; }
-    private readonly System.Windows.Threading.DispatcherTimer _fullBackupTimer;
+    private readonly IUiTimer _fullBackupTimer;
     private bool _fullBackupRunning;
 
     /// <summary>Daily full backup to the configured folder (Ustawienia → Kopia Rackline).</summary>
@@ -152,7 +151,7 @@ public sealed class PollingService : IDisposable
     private readonly LocalStore _store;
     private readonly HistoryStore _metrics;
     private readonly BackupService _backups;
-    private readonly Dispatcher _ui;
+    private readonly IUiContext _ui;
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _wake = new(0);
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -160,7 +159,7 @@ public sealed class PollingService : IDisposable
     private DateTime _lastFlush = DateTime.Now;
     private bool _started;
 
-    public PollingService(LocalStore store, HistoryStore metrics, BackupService backups, Dispatcher ui)
+    public PollingService(LocalStore store, HistoryStore metrics, BackupService backups, IUiContext ui)
     {
         _store = store;
         _metrics = metrics;
@@ -502,9 +501,9 @@ public sealed class PollingService : IDisposable
 public sealed class BackupService
 {
     private readonly LocalStore _store;
-    private readonly Dispatcher _ui;
+    private readonly IUiContext _ui;
 
-    public BackupService(LocalStore store, Dispatcher ui)
+    public BackupService(LocalStore store, IUiContext ui)
     {
         _store = store;
         _ui = ui;

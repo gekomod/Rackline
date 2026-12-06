@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
-using System.Windows.Threading;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using MimeKit;
@@ -26,9 +25,9 @@ public sealed class Notifier
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
     private readonly LocalStore _store;
-    private readonly Dispatcher _ui;
+    private readonly IUiContext _ui;
     private readonly List<Item> _pending = new();
-    private readonly DispatcherTimer _flush;
+    private readonly IUiTimer _flush;
     private readonly List<NotificationLogEntry> _log = new();
 
     /// <summary>Windows notification (set by the tray icon): (title, text, isError).</summary>
@@ -36,11 +35,11 @@ public sealed class Notifier
     public event Action? LogChanged;
     public IReadOnlyList<NotificationLogEntry> Log { get { lock (_log) return _log.ToList(); } }
 
-    public Notifier(LocalStore store, Dispatcher ui)
+    public Notifier(LocalStore store, IUiContext ui)
     {
         _store = store;
         _ui = ui;
-        _flush = new DispatcherTimer(TimeSpan.FromSeconds(20), DispatcherPriority.Background, (_, _) => Flush(), ui);
+        _flush = ui.CreateTimer(TimeSpan.FromSeconds(20), () => { Flush(); return Task.CompletedTask; });
         _flush.Stop();
         Alerts.Changed += OnAlert;
     }
@@ -145,7 +144,7 @@ public sealed class Notifier
             _log.Insert(0, new NotificationLogEntry(DateTime.Now, channel, ok, text));
             if (_log.Count > 100) _log.RemoveAt(_log.Count - 1);
         }
-        _ui.BeginInvoke(() => LogChanged?.Invoke());
+        _ui.Post(() => LogChanged?.Invoke());
     }
 
     private static string Describe(Exception ex) => ex switch

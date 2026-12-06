@@ -154,7 +154,7 @@ public static class SourceTexts
         {
             var d = new DirectoryInfo(AppContext.BaseDirectory);
             while (d != null && !File.Exists(Path.Combine(d.FullName, "Directory.Build.props"))) d = d.Parent;
-            return Path.Combine(d!.FullName, "src", "Rackline");
+            return Path.Combine(d!.FullName, "src");   // the app, Rackline.Core and Rackline.Server (3.18)
         }
     }
 

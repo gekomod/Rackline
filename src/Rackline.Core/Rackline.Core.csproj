@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 3.18: the Rackline engine (models, storage, probes, monitoring, reports) without WPF, so Rackline Server runs it on
+       Windows and Linux. Namespaces are unchanged from the time it lived in the WPF project. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Rackline</RootNamespace>
+    <AssemblyName>Rackline.Core</AssemblyName>
+    <Version>$(RacklineVersion)</Version>
+    <Product>Rackline</Product>
+    <Company>MSP Serwis</Company>
+    <SatelliteResourceLanguages>pl</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Interface translations (3.17): Polish text → translation, merged per language folder (Assets/i18n/<lang>/*.json). -->
+    <EmbeddedResource Include="Assets\i18n\**\*.json" />
+    <!-- PDF reports outside Windows (no Segoe UI there). -->
+    <EmbeddedResource Include="..\Rackline\Assets\Fonts\PlusJakartaSans-Regular.ttf" LogicalName="Rackline.Fonts.Regular.ttf" />
+    <EmbeddedResource Include="..\Rackline\Assets\Fonts\PlusJakartaSans-Bold.ttf" LogicalName="Rackline.Fonts.Bold.ttf" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Rackline" />
+    <InternalsVisibleTo Include="Rackline.Tests" />
+    <InternalsVisibleTo Include="rackline-server" />
+    <InternalsVisibleTo Include="Rackline.Server.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Lextm.SharpSnmpLib" Version="12.5.8" />
+    <PackageReference Include="MailKit" Version="5.0.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+    <PackageReference Include="PDFsharp-MigraDoc" Version="6.1.1" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <PackageReference Include="System.Management" Version="8.0.0" />
+    <PackageReference Include="Microsoft.Win32.Registry" Version="5.0.0" />
+  </ItemGroup>
+
+</Project>

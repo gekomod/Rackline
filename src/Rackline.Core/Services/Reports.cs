@@ -75,6 +75,7 @@ public static class ReportGenerator
 
     public static void WritePdf(ReportData r, string path)
     {
+        PdfFonts.Install();
         var doc = new Document();
         doc.Info.Title = L.T($"Raport Rackline — {r.Client}");
         doc.Info.Author = "Rackline";

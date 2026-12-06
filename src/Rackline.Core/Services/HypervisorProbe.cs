@@ -22,6 +22,9 @@ public static class HypervisorProbe
     public static string KindLabel(string? kind) => kind switch { "proxmox" => "Proxmox VE", "vmware" => "VMware ESXi / vCenter", "hyperv" => "Hyper-V", _ => L.T("hiperwizor") };
     public static int DefaultPort(string? kind) => kind == "proxmox" ? 8006 : 443;
 
+    /// <summary>Hyper-V is read over WMI, which exists only on Windows (a Rackline Server on Linux cannot monitor it).</summary>
+    internal static Func<bool> IsWindows = OperatingSystem.IsWindows;
+
     public static async Task<DeviceProbe.Result> CollectAsync(Device d, CredentialProfile? cred, Action<string> onTrusted, int timeoutMs)
     {
         var user = cred?.Username ?? "";
@@ -32,6 +35,7 @@ public static class HypervisorProbe
         {
             "proxmox" => await ProxmoxAsync(d, user, pass, onTrusted, timeoutMs, live),
             "vmware" => await VmwareAsync(d, user, pass, onTrusted, timeoutMs, live),
+            "hyperv" when !IsWindows() => throw new RestException(L.T("Monitoring Hyper-V wymaga serwera Rackline na Windows")),
             "hyperv" => await Task.Run(() => HyperV(d, user, pass, live)),
             _ => throw new RestException(L.T("Wybierz rodzaj hiperwizora w edycji urządzenia.")),
         };

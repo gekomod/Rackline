@@ -3,7 +3,6 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
-using System.Windows.Threading;
 using Lextm.SharpSnmpLib;
 using Rackline.Data;
 using Rackline.Infrastructure;
@@ -60,10 +59,10 @@ public sealed class ScanResult
 public sealed class Discovery
 {
     private readonly LocalStore _store;
-    private readonly Dispatcher _ui;
+    private readonly IUiContext _ui;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public Discovery(LocalStore store, Dispatcher ui)
+    public Discovery(LocalStore store, IUiContext ui)
     {
         _store = store;
         _ui = ui;

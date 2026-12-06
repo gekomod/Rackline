@@ -62,8 +62,9 @@ public partial class App : Application
         var store = new LocalStore(dataDir);
         Infrastructure.L.SetLanguage(store.Db.Settings.Language);   // before any service, view model or view creates text
         Infrastructure.XamlTranslator.Register();
-        _hub = new Services.ServiceHub(store, Dispatcher);
+        _hub = new Services.ServiceHub(store, new Infrastructure.DispatcherUiContext(Dispatcher));
         Model = new MainViewModel(store);
+        _hub.Receiver.AlertsChanged += () => Model.Shell()?.RefreshCounts();
         if (restored != null) store.SetStartupNotice(restored);
         var settings = store.Db.Settings;
         _hub.Receiver.Restart();   // Syslog / SNMP traps (after the database is loaded)
