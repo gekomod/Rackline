@@ -24,6 +24,7 @@ builder.WebHost.ConfigureKestrel((ctx, k) =>
 
 var app = builder.Build();
 
+Auth.Map(app);
 app.MapGet("/api/health", (Engine e) => Results.Ok(new { version = AppInfo.Version, installId = e.InstallId, fingerprint = e.Fingerprint }));
 
 app.Lifetime.ApplicationStopped.Register(() => app.Services.GetRequiredService<Engine>().Dispose());

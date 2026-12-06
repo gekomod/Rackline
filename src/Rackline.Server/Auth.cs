@@ -1,0 +1,130 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using Rackline.Data;
+using Rackline.Infrastructure;
+using Rackline.Models;
+using Rackline.Services;
+
+namespace Rackline.Server;
+
+/// <summary>
+/// Sessions of the app's users on the server: Rackline accounts (PBKDF2 passwords, as in the app), a random bearer token
+/// valid 12 hours from the last use, 5 failed passwords lock the e-mail for 5 minutes.
+/// </summary>
+public sealed class SessionStore
+{
+    public static readonly TimeSpan Lifetime = TimeSpan.FromHours(12);
+    public static readonly TimeSpan LockFor = TimeSpan.FromMinutes(5);
+    public const int MaxFailures = 5;
+
+    private readonly ConcurrentDictionary<string, (string Email, DateTime Expires)> _sessions = new();
+    private readonly ConcurrentDictionary<string, (int Count, DateTime Since)> _failures = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Clock (UTC); replaceable in tests.</summary>
+    public Func<DateTime> Now { get; set; } = () => DateTime.UtcNow;
+
+    public bool IsLocked(string email) =>
+        _failures.TryGetValue(email, out var f) && f.Count >= MaxFailures && Now() - f.Since < LockFor;
+
+    public void Failed(string email) => _failures.AddOrUpdate(email, _ => (1, Now()),
+        (_, f) => Now() - f.Since >= LockFor ? (1, Now()) : (f.Count + 1, f.Since));
+
+    public (string Token, DateTime Expires) Open(string email)
+    {
+        _failures.TryRemove(email, out _);
+        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var expires = Now() + Lifetime;
+        _sessions[token] = (email, expires);
+        return (token, expires);
+    }
+
+    /// <summary>The e-mail of a live session (and extends it), or null.</summary>
+    public string? Touch(string token)
+    {
+        if (!_sessions.TryGetValue(token, out var s)) return null;
+        if (Now() >= s.Expires) { _sessions.TryRemove(token, out _); return null; }
+        _sessions[token] = (s.Email, Now() + Lifetime);
+        return s.Email;
+    }
+
+    public void Close(string token) => _sessions.TryRemove(token, out _);
+}
+
+public sealed record LoginRequest(string? Email, string? Password);
+public sealed record UserInfo(string Email, string Name, string Role, string Scope, string Initials);
+
+public static class Auth
+{
+    private const string UserKey = "rackline.user";
+
+    public static UserInfo Info(User u) => new(u.Email, u.Name, u.Role, u.Scope, u.Initials);
+
+    /// <summary>The signed-in user of this request (set by <see cref="RequireUser"/>).</summary>
+    public static User CurrentUser(this HttpContext http) => (User)http.Items[UserKey]!;
+
+    private static IResult Error(int status, string message) => Results.Json(new { error = message }, statusCode: status);
+
+    public static void Map(WebApplication app)
+    {
+        app.MapPost("/api/login", async (LoginRequest req, Engine e) =>
+        {
+            var email = req.Email?.Trim() ?? "";
+            var password = req.Password ?? "";
+            if (email.Length == 0 || password.Length == 0) return Error(400, L.T("Podaj adres e-mail i hasło."));
+            if (e.Sessions.IsLocked(email)) return Error(429, L.T("Zbyt wiele nieudanych prób logowania — spróbuj ponownie za kilka minut."));
+            var (user, overLimit) = await e.Thread.InvokeAsync(() =>
+            {
+                var u = e.Store.Db.Users.FirstOrDefault(x => string.Equals(x.Email, email, StringComparison.OrdinalIgnoreCase));
+                var lic = Licensing.Current(e.Store.Db.Settings);
+                var over = lic.MaxUsers != TierLimits.Unlimited && Licensing.CountUsers(e.Store.Db) > lic.MaxUsers;
+                return (u, over);
+            });
+            if (user == null || !PasswordHasher.Verify(password, user.PasswordSalt, user.PasswordHash))
+            {
+                e.Sessions.Failed(email);
+                return Error(401, L.T("Nieprawidłowy e-mail lub hasło."));
+            }
+            if (user.State == "Zawieszone") return Error(403, L.T("To konto jest zawieszone. Skontaktuj się z administratorem."));
+            if (overLimit && user.Role != "Administrator")
+                return Error(403, L.T("Liczba użytkowników przekracza limit licencji — zaloguje się tylko administrator."));
+            var (token, expires) = e.Sessions.Open(user.Email);
+            return Results.Ok(new { token, expires, user = Info(user) });
+        });
+
+        var api = app.MapGroup("/api").RequireUser();
+        api.MapPost("/logout", (HttpContext http, Engine e) =>
+        {
+            e.Sessions.Close(BearerToken(http)!);
+            return Results.NoContent();
+        });
+        api.MapGet("/me", (HttpContext http) => Results.Ok(Info(http.CurrentUser())));
+        api.MapPost("/poll", (Engine e) => { e.Hub.Poller.PollNow(); return Results.Accepted(); }).RequirePermission(Access.Operate);
+    }
+
+    private static string? BearerToken(HttpContext http) =>
+        http.Request.Headers.Authorization.ToString() is { } h && h.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? h[7..].Trim()
+        : http.Request.Query["access_token"].ToString() is { Length: > 0 } q ? q : null;   // SignalR WebSockets
+
+    /// <summary>Requests in this group need a live session of an active account.</summary>
+    public static RouteGroupBuilder RequireUser(this RouteGroupBuilder group) => group.AddEndpointFilter(async (ctx, next) =>
+    {
+        var http = ctx.HttpContext;
+        var e = http.RequestServices.GetRequiredService<Engine>();
+        if (BearerToken(http) is not { } token || e.Sessions.Touch(token) is not { } email) return Error(401, L.T("Sesja wygasła — zaloguj się ponownie."));
+        var user = await e.Thread.InvokeAsync(() => e.Store.Db.Users.FirstOrDefault(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase)));
+        if (user == null || user.State == "Zawieszone") { e.Sessions.Close(token); return Error(401, L.T("Sesja wygasła — zaloguj się ponownie.")); }
+        http.Items[UserKey] = user;
+        return await next(ctx);
+    });
+
+    /// <summary>The endpoint needs the role permission (Ustawienia → Użytkownicy i role).</summary>
+    public static TBuilder RequirePermission<TBuilder>(this TBuilder builder, string permission) where TBuilder : IEndpointConventionBuilder =>
+        builder.AddEndpointFilter(async (ctx, next) =>
+        {
+            var http = ctx.HttpContext;
+            var e = http.RequestServices.GetRequiredService<Engine>();
+            var user = http.CurrentUser();
+            if (!await e.Thread.InvokeAsync(() => Access.Has(e.Store.Db, user, permission))) return Error(403, L.T("Brak uprawnień do tej operacji."));
+            return await next(ctx);
+        });
+}

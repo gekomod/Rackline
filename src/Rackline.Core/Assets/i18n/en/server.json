@@ -1,3 +1,7 @@
 {
- "Monitoring Hyper-V wymaga serwera Rackline na Windows": "Hyper-V monitoring requires Rackline Server on Windows"
+ "Monitoring Hyper-V wymaga serwera Rackline na Windows": "Hyper-V monitoring requires Rackline Server on Windows",
+ "Zbyt wiele nieudanych prób logowania — spróbuj ponownie za kilka minut.": "Too many failed sign-in attempts — try again in a few minutes.",
+ "Liczba użytkowników przekracza limit licencji — zaloguje się tylko administrator.": "The number of users exceeds the license limit — only an administrator can sign in.",
+ "Sesja wygasła — zaloguj się ponownie.": "Your session has expired — sign in again.",
+ "Brak uprawnień do tej operacji.": "You do not have permission for this operation."
 }

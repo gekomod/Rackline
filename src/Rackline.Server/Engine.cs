@@ -23,6 +23,7 @@ public sealed class Engine : IDisposable
     /// <summary>The recovery key made on the first start: shown once (log, administrator's security page), never stored.</summary>
     public string? PendingRecoveryKey { get; private set; }
     public EngineThread Thread { get; }
+    public SessionStore Sessions { get; } = new();
     public LocalStore Store { get; private set; } = null!;
     public ServiceHub Hub { get; private set; } = null!;
     internal byte[] DataKey { get; }
