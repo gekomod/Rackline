@@ -62,6 +62,18 @@ public class DataApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Backup_now_runs_on_server_and_is_logged()
+    {
+        _s.Engine.Thread.Invoke(() => { _s.Engine.Store.Db.Devices.Add(new Device { Host = "bez-ssh", Ip = "10.0.0.9", Client = "Moja firma" }); _s.Engine.Store.Save(); });
+        Assert.Equal(HttpStatusCode.Forbidden, (await _auditor.PostAsync("/api/devices/bez-ssh/backup", null)).StatusCode);
+        var r = await _admin.PostAsync("/api/devices/bez-ssh/backup", null);
+        var o = await r.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("SSH", o.GetProperty("error").GetString());
+        Assert.Contains(_s.Engine.Thread.InvokeAsync(() => _s.Engine.Store.Db.BackupLog.ToList()).Result, l => l.Host == "bez-ssh" && !l.Ok);
+        Assert.Equal(HttpStatusCode.NotFound, (await _admin.PostAsync("/api/devices/nie-ma/backup", null)).StatusCode);
+    }
+
+    [Fact]
     public async Task Hostkey_set_once_not_overwritten()
     {
         Assert.Equal(HttpStatusCode.OK, (await _admin.PutAsJsonAsync("/api/devices/sw-01/hostkey", new { fingerprint = "SHA256:aaa" })).StatusCode);

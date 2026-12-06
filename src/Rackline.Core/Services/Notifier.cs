@@ -44,6 +44,9 @@ public sealed class Notifier
         Alerts.Changed += OnAlert;
     }
 
+    /// <summary>Stops reacting to alerts (the hub is replaced, or Rackline Server sends the notifications).</summary>
+    public void Detach() { Alerts.Changed -= OnAlert; _flush.Stop(); }
+
     private NotificationSettings S => _store.Db.Settings.Notify;
 
     private static int Rank(StatusKind k) => k switch { StatusKind.Down => 3, StatusKind.Warn => 2, StatusKind.Info => 1, _ => 0 };

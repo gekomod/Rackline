@@ -60,6 +60,20 @@ public class AuthTests : IDisposable
     }
 
     [Fact]
+    public async Task Own_password_change_without_settings_permission()
+    {
+        var token = await Token("audyt@firma.pl", "haslo-audytu");
+        var shortReq = With(HttpMethod.Post, "/api/me/password", token);
+        shortReq.Content = JsonContent.Create(new { password = "krotkie" });
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.SendAsync(shortReq)).StatusCode);
+        var req = With(HttpMethod.Post, "/api/me/password", token);
+        req.Content = JsonContent.Create(new { password = "nowe-haslo-audytu" });
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.SendAsync(req)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Login("audyt@firma.pl", "haslo-audytu")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Login("audyt@firma.pl", "nowe-haslo-audytu")).StatusCode);
+    }
+
+    [Fact]
     public async Task Wrong_password_401_with_message()
     {
         var r = await Login("admin@firma.pl", "zle");

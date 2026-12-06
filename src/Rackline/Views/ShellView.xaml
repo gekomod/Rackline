@@ -152,6 +152,9 @@
                             <Grid Width="14" Height="14" Margin="-3,0,5,0">
                                 <Ellipse Fill="{DynamicResource GreenSoft}"/>
                                 <Ellipse Width="8" Height="8" Fill="{DynamicResource Green}"/>
+                                <!-- Rackline Server unreachable (3.18) -->
+                                <Ellipse Fill="{DynamicResource DangerBg}" Visibility="{Binding ConnectionLost, Converter={StaticResource BoolVis}}"/>
+                                <Ellipse Width="8" Height="8" Fill="{DynamicResource RedText}" Visibility="{Binding ConnectionLost, Converter={StaticResource BoolVis}}"/>
                             </Grid>
                             <TextBlock Text="{Binding MonitorStatus}" FontSize="12" Foreground="{DynamicResource Text3}" TextTrimming="CharacterEllipsis" MaxWidth="180"/>
                         </StackPanel>
@@ -189,6 +192,18 @@
 
         <!-- ── Page ── -->
         <DockPanel Grid.Row="1" Grid.Column="1">
+            <!-- Rackline Server connection banner (3.18): changes wait in the app while the server is unreachable -->
+            <Border DockPanel.Dock="Top" Background="{DynamicResource DangerBg}" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="32,9"
+                    Visibility="{Binding ShowConnectionBanner, Converter={StaticResource BoolVis}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource BtnBase}" Height="30" Padding="12,0" Content="Połącz ponownie" Command="{Binding ReconnectCommand}"
+                            Visibility="{Binding ConnectionLost, Converter={StaticResource BoolVis}}"/>
+                    <StackPanel Orientation="Horizontal">
+                        <c:Icon Data="{StaticResource IcShield}" Size="16" Foreground="{DynamicResource RedText}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <TextBlock Text="{Binding ConnectionBannerText}" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource RedText}" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
             <!-- Sample data banner -->
             <Border DockPanel.Dock="Top" Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource WarnBorder}" BorderThickness="0,0,0,1" Padding="32,9"
                     Visibility="{Binding ShowSampleBanner, Converter={StaticResource BoolVis}}">

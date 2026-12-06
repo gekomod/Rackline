@@ -28,6 +28,16 @@ public sealed record Availability(long Up, long Total)
 /// raw samples for 48 h, 15-minute averages (with availability counts) for 400 days, and the event timeline.
 /// Older per-device JSON files from metrics\ are imported once (the folder is kept as metrics.imported).
 /// </summary>
+/// <summary>History kept somewhere else (Rackline Server, 3.18).</summary>
+public interface IHistorySource
+{
+    List<MetricSample> Range(string host, DateTime from, DateTime to);
+    List<MetricSample> Query(string host, TimeSpan window, int maxPoints);
+    Availability AvailabilityOf(string host, DateTime from, DateTime to);
+    List<EventEntry> Events(DateTime from, DateTime to, string? host, string? kind, string? client, string? search, int limit);
+    List<HistoryStore.Sighting> FindSightings(string? mac, string? ip, string? name, int limit);
+}
+
 public sealed class HistoryStore : IDisposable
 {
     private const long Bucket = 15 * 60;
@@ -37,6 +47,9 @@ public sealed class HistoryStore : IDisposable
     private readonly object _gate = new();
     private readonly SqliteConnection _db;
     private DateTime _lastCompact = DateTime.MinValue;
+
+    /// <summary>Rackline Server (3.18): history is read from the server; the app records nothing locally.</summary>
+    public IHistorySource? Remote { get; set; }
 
     public event Action<EventEntry>? EventAdded;
     public string FilePath { get; }
@@ -96,6 +109,7 @@ public sealed class HistoryStore : IDisposable
 
     public void Add(string host, MetricSample s)
     {
+        if (Remote != null) return;
         Exec("INSERT OR REPLACE INTO samples(host, t, cpu, mem, temp, poe, wan_in, wan_out, up, pwr, lat) VALUES ($h, $t, $c, $m, $te, $p, $i, $o, $u, $w, $l);",
             ("$h", host), ("$t", s.T), ("$c", s.Cpu), ("$m", s.Mem), ("$te", s.Temp), ("$p", s.Poe), ("$i", s.WanIn), ("$o", s.WanOut), ("$u", s.Up is { } u ? (u ? 1 : 0) : null), ("$w", s.Power), ("$l", s.Latency));
         if (DateTime.Now - _lastCompact > TimeSpan.FromMinutes(30)) Compact();
@@ -147,6 +161,7 @@ public sealed class HistoryStore : IDisposable
     /// <summary>All samples (15-minute averages beyond 48 h) between two times, oldest first.</summary>
     public List<MetricSample> Range(string host, DateTime from, DateTime to)
     {
+        if (Remote != null) return Remote.Range(host, from, to);
         var f = new DateTimeOffset(from).ToUnixTimeSeconds();
         var t = new DateTimeOffset(to).ToUnixTimeSeconds();
         var list = new List<MetricSample>();
@@ -172,6 +187,7 @@ public sealed class HistoryStore : IDisposable
     /// <summary>Samples in the time window, averaged down to at most <paramref name="maxPoints"/>.</summary>
     public List<MetricSample> Query(string host, TimeSpan window, int maxPoints = 240)
     {
+        if (Remote != null) return Remote.Query(host, window, maxPoints);
         var inWindow = Range(host, DateTime.Now - window, DateTime.Now.AddMinutes(1));
         if (inWindow.Count <= maxPoints) return inWindow;
         var step = Math.Max(1, (long)Math.Ceiling(window.TotalSeconds / maxPoints));
@@ -189,6 +205,7 @@ public sealed class HistoryStore : IDisposable
     /// <summary>Polls answered / all polls in the period (raw + aggregated).</summary>
     public Availability AvailabilityOf(string host, DateTime from, DateTime to)
     {
+        if (Remote != null) return Remote.AvailabilityOf(host, from, to);
         lock (_gate)
         {
             using var cmd = _db.CreateCommand();
@@ -226,6 +243,7 @@ public sealed class HistoryStore : IDisposable
 
     public void Delete(string host)
     {
+        if (Remote != null) return;
         Exec("DELETE FROM samples WHERE host = $h; DELETE FROM agg WHERE host = $h;", ("$h", host));
     }
 
@@ -236,6 +254,7 @@ public sealed class HistoryStore : IDisposable
 
     public void AddEvent(string host, string client, string kind, StatusKind severity, string message, string? detail = null, DateTime? time = null)
     {
+        if (Remote != null) return;   // the server records its own timeline
         var when = time ?? DateTime.Now;
         long id;
         lock (_gate)
@@ -256,6 +275,7 @@ public sealed class HistoryStore : IDisposable
 
     public List<EventEntry> Events(DateTime from, DateTime to, string? host = null, string? kind = null, string? client = null, string? search = null, int limit = 1000)
     {
+        if (Remote != null) return Remote.Events(from, to, host, kind, client, search, limit);
         var sql = new StringBuilder("SELECT id, t, host, client, kind, severity, message, detail FROM events WHERE t >= $f AND t <= $t");
         if (host != null) sql.Append(" AND host = $h");
         if (kind != null) sql.Append(" AND kind = $k");
@@ -289,6 +309,7 @@ public sealed class HistoryStore : IDisposable
     /// <summary>Records where MAC addresses were seen in one poll of a device (ARP, bridge FDB, router clients, LLDP).</summary>
     public void RecordSightings(string seenBy, IEnumerable<(string Mac, string Ip, string Port, string Source, string? Name)> items)
     {
+        if (Remote != null) return;
         var now = DateTimeOffset.Now.ToUnixTimeSeconds();
         lock (_gate)
         {
@@ -315,6 +336,7 @@ public sealed class HistoryStore : IDisposable
     /// <summary>Sightings matching a MAC (full or partial), an IP or a client name. PortMacs = MACs seen on that port in the last hour (uplink detection).</summary>
     public List<Sighting> FindSightings(string? mac, string? ip, string? name, int limit = 300)
     {
+        if (Remote != null) return Remote.FindSightings(mac, ip, name, limit);
         var where = new List<string>();
         if (mac != null) where.Add("s.mac LIKE $m");
         if (ip != null) where.Add("s.ip = $i");
@@ -342,8 +364,11 @@ public sealed class HistoryStore : IDisposable
         return list;
     }
 
-    public void RenameHost(string oldHost, string newHost) =>
+    public void RenameHost(string oldHost, string newHost)
+    {
+        if (Remote != null) return;
         Exec("UPDATE samples SET host = $n WHERE host = $o; UPDATE agg SET host = $n WHERE host = $o; UPDATE events SET host = $n WHERE host = $o; UPDATE OR IGNORE sightings SET seen_by = $n WHERE seen_by = $o;", ("$n", newHost), ("$o", oldHost));
+    }
 
     // ── Import of the JSON metric files used up to 3.5 ─────────
 

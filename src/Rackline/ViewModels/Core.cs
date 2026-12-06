@@ -14,13 +14,14 @@ public sealed class MainViewModel : ObservableObject
 {
     private object? _screen;
 
-    public MainViewModel(LocalStore store)
+    /// <param name="startRemote">The installation works with Rackline Server: the login screen opens on the server.</param>
+    public MainViewModel(LocalStore store, bool startRemote = false)
     {
         Store = store;
         Store.Load();
 
         var s = Store.Db.Settings;
-        var remembered = s.RememberUntil > DateTime.Now
+        var remembered = !startRemote && s.RememberUntil > DateTime.Now
             ? Store.Db.Users.FirstOrDefault(u => string.Equals(u.Email, s.RememberedEmail, StringComparison.OrdinalIgnoreCase) && u.PasswordHash != null)
             : null;
 
@@ -28,8 +29,21 @@ public sealed class MainViewModel : ObservableObject
         else ShowLogin();
     }
 
-    public LocalStore Store { get; }
+    public LocalStore Store { get; private set; }
+    /// <summary>The connection to Rackline Server while signed in there (3.18); null with the local database.</summary>
+    public RemoteBackend? Remote { get; private set; }
+    public bool IsRemote => Remote != null;
     public User? CurrentUser { get; private set; }
+
+    /// <summary>The database the app works on: the local one, or the server's copy after signing in to Rackline Server.</summary>
+    public void UseStore(LocalStore store, RemoteBackend? remote)
+    {
+        (Screen as ShellViewModel)?.Dispose();
+        Store = store;
+        Remote = remote;
+        OnPropertyChanged(nameof(Store));
+        OnPropertyChanged(nameof(IsRemote));
+    }
     public ShellViewModel? Shell() => Screen as ShellViewModel;
     public object? Screen { get => _screen; private set => Set(ref _screen, value); }
 
@@ -38,8 +52,11 @@ public sealed class MainViewModel : ObservableObject
     public void StartSession(User user)
     {
         CurrentUser = user;
-        user.LastActive = "teraz";
-        Store.Save();
+        if (!Store.IsRemote)   // on the server a user row is the administrators' to change
+        {
+            user.LastActive = "teraz";
+            Store.Save();
+        }
         Screen = new LoadingViewModel(this, user);
     }
 
@@ -59,6 +76,7 @@ public sealed class MainViewModel : ObservableObject
         Store.Db.Settings.RememberUntil = null;
         Store.Save();
         CurrentUser = null;
+        if (IsRemote) (System.Windows.Application.Current as App)?.LeaveRemote();
         ShowLogin(L.T("Wylogowano."));
     }
 }
@@ -77,15 +95,133 @@ public sealed class LoginViewModel : ObservableObject
     {
         _main = main;
         _email = main.Store.Db.Settings.RememberedEmail ?? SeedData.DefaultAdminEmail;
-        LoginCommand = new RelayCommand(p => Login(p as PasswordBox));
-        ForgotCommand = new RelayCommand(() => { Error = null; Info = L.T("Hasło konta lokalnego resetuje administrator w Ustawienia → Użytkownicy i role."); });
+        var client = App.Client;
+        _serverMode = client.IsServer;
+        _serverAddress = client.ServerUrl ?? "";
+        if (_serverMode && client.ServerEmail is { Length: > 0 } se) _email = se;
+        LoginCommand = new RelayCommand(p => { if (!Busy) Login(p as PasswordBox); });
+        ForgotCommand = new RelayCommand(() => { Error = null; Info = ServerMode
+            ? L.T("Hasło konta na serwerze Rackline resetuje administrator serwera w Ustawienia → Użytkownicy i role.")
+            : L.T("Hasło konta lokalnego resetuje administrator w Ustawienia → Użytkownicy i role."); });
+        TrustCommand = new RelayCommand(Trust);
+        CancelTrustCommand = new RelayCommand(() => { PendingFingerprint = null; _pendingPassword = null; });
+    }
+
+    // ── Rackline Server (3.18) ──
+    private bool _serverMode, _busy, _fingerprintChanged;
+    private string _serverAddress;
+    private string? _pendingFingerprint, _pendingPassword;
+    private Uri? _pendingUri;
+
+    public bool ServerMode
+    {
+        get => _serverMode;
+        set { if (Set(ref _serverMode, value)) { Error = null; Info = null; PendingFingerprint = null; OnPropertyChanged(nameof(LocalMode)); OnPropertyChanged(nameof(ModeIndex)); OnPropertyChanged(nameof(Server)); } }
+    }
+    public bool LocalMode { get => !ServerMode; set => ServerMode = !value; }
+    public int ModeIndex { get => ServerMode ? 1 : 0; set => ServerMode = value == 1; }
+    public string ServerAddress { get => _serverAddress; set { if (Set(ref _serverAddress, value)) OnPropertyChanged(nameof(Server)); } }
+    public bool Busy { get => _busy; private set => Set(ref _busy, value); }
+    /// <summary>The certificate of a server seen for the first time (or changed): the user compares it with <c>rackline-server id</c>.</summary>
+    public string? PendingFingerprint { get => _pendingFingerprint; private set { if (Set(ref _pendingFingerprint, value)) OnPropertyChanged(nameof(PendingFingerprintText)); } }
+    public string PendingFingerprintText => Infrastructure.ClientSettings.Pretty(PendingFingerprint);
+    public bool FingerprintChanged { get => _fingerprintChanged; private set => Set(ref _fingerprintChanged, value); }
+    public string TrustTitle => FingerprintChanged ? L.T("Certyfikat serwera się zmienił") : L.T("Pierwsze połączenie z tym serwerem");
+    public RelayCommand TrustCommand { get; }
+    public RelayCommand CancelTrustCommand { get; }
+
+    private void Trust()
+    {
+        if (PendingFingerprint == null || _pendingUri == null) return;
+        var client = App.Client;
+        client.ServerUrl = _pendingUri.ToString();
+        client.PinnedFingerprint = PendingFingerprint;
+        App.TrySaveClient();
+        var password = _pendingPassword ?? "";
+        PendingFingerprint = null;
+        _pendingPassword = null;
+        _ = LoginServerAsync(password);
+    }
+
+    private async Task AskTrustAsync(Uri uri, string password, bool changed)
+    {
+        var fp = await RemoteBackend.FetchFingerprintAsync(uri);
+        _pendingUri = uri;
+        _pendingPassword = password;
+        FingerprintChanged = changed;
+        OnPropertyChanged(nameof(TrustTitle));
+        PendingFingerprint = fp;
+    }
+
+    private async Task LoginServerAsync(string password)
+    {
+        Uri uri;
+        try { uri = RemoteBackend.ParseServer(ServerAddress); }
+        catch (UriFormatException) { Error = L.T("Nieprawidłowy adres serwera Rackline."); return; }
+        var client = App.Client;
+        var pinned = string.Equals(client.ServerUrl, uri.ToString(), StringComparison.OrdinalIgnoreCase) ? client.PinnedFingerprint : null;
+        Busy = true;
+        Error = null;
+        Info = null;
+        RemoteBackend? backend = null;
+        try
+        {
+            if (pinned == null) { await AskTrustAsync(uri, password, changed: false); return; }
+            backend = new RemoteBackend(uri, new Infrastructure.DispatcherUiContext(System.Windows.Application.Current.Dispatcher))
+            {
+                PinnedFingerprint = pinned,
+                ClientOnlySettings = client.ClientOnly ?? RecordSync.ClientOnly(_main.Store.Db.Settings),
+            };
+            if (await backend.LoginAsync(Email.Trim(), password) is { } error)
+            {
+                Error = error;
+                await backend.DisposeAsync();
+                return;
+            }
+            await backend.ConnectAsync();
+            await backend.RefreshLicenseAsync();
+            var user = backend.Db.Users.FirstOrDefault(u => string.Equals(u.Email, Email.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (user == null) { Error = L.T("Nieprawidłowy e-mail lub hasło."); await backend.DisposeAsync(); return; }
+            client.Mode = Infrastructure.ClientSettings.ServerMode;
+            client.ServerUrl = uri.ToString();
+            client.ServerEmail = user.Email;
+            client.ClientOnly = backend.ClientOnlySettings;
+            App.TrySaveClient();
+            (System.Windows.Application.Current as App)?.UseRemote(backend);
+            backend = null;
+            _main.StartSession(user);
+        }
+        catch (System.Net.Http.HttpRequestException ex) when (ex.InnerException is System.Security.Authentication.AuthenticationException && pinned != null)
+        {
+            // The server shows another certificate than the one confirmed before.
+            try { await AskTrustAsync(uri, password, changed: true); }
+            catch (Exception ex2) when (ex2 is System.Net.Http.HttpRequestException or TaskCanceledException) { Error = L.T($"Nie udało się połączyć z serwerem Rackline: {ex2.Message}"); }
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            Error = L.T($"Nie udało się połączyć z serwerem Rackline: {ex.Message}");
+        }
+        finally
+        {
+            Busy = false;
+            if (backend != null) { try { await backend.DisposeAsync(); } catch (Exception) { /* closing */ } }
+        }
     }
 
     public string Email { get => _email; set => Set(ref _email, value); }
     public bool Remember { get => _remember; set => Set(ref _remember, value); }
     public string? Error { get => _error; set => Set(ref _error, value); }
     public string? Info { get => _info; set => Set(ref _info, value); }
-    public string Server => L.T($"Baza lokalna · {_main.Store.FilePath}");
+    public string Server => ServerMode
+        ? (App.Client.PinnedFingerprint != null && string.Equals(App.Client.ServerUrl, TryParse(ServerAddress), StringComparison.OrdinalIgnoreCase)
+            ? L.T($"Rackline Server · certyfikat potwierdzony · {ServerAddress}") : L.T("Rackline Server · połączenie szyfrowane (TLS)"))
+        : L.T($"Baza lokalna · {_main.Store.FilePath}");
+
+    private static string? TryParse(string address)
+    {
+        try { return address.Trim().Length == 0 ? null : RemoteBackend.ParseServer(address).ToString(); }
+        catch (UriFormatException) { return null; }
+    }
     public string Version => L.T($"Wersja {Rackline.Infrastructure.AppInfo.Version} · © 2026");
 
     public RelayCommand LoginCommand { get; }
@@ -98,6 +234,12 @@ public sealed class LoginViewModel : ObservableObject
         if (string.IsNullOrWhiteSpace(Email) || password.Length == 0)
         {
             Error = L.T("Podaj adres e-mail i hasło.");
+            return;
+        }
+        if (ServerMode)
+        {
+            if (string.IsNullOrWhiteSpace(ServerAddress)) { Error = L.T("Podaj adres serwera Rackline."); return; }
+            _ = LoginServerAsync(password);
             return;
         }
 
@@ -116,6 +258,7 @@ public sealed class LoginViewModel : ObservableObject
         var s = _main.Store.Db.Settings;
         s.RememberedEmail = user.Email;
         s.RememberUntil = Remember ? DateTime.Now.AddDays(30) : null;
+        if (App.Client.IsServer) { App.Client.Mode = Infrastructure.ClientSettings.LocalMode; App.TrySaveClient(); }
         _main.StartSession(user);
     }
 }
@@ -320,7 +463,15 @@ public sealed class ShellViewModel : ObservableObject
         Services.ServiceHub.Current.Discovery.Completed += OnDiscovered;
         Services.Licensing.Changed += RaiseBanners;
         Services.ServiceHub.Current.Poller.Completed += OnPolled;
-        Services.ServiceHub.Current.Poller.Start();
+        if (_main.Remote is { } remote)
+        {
+            // Rackline Server polls; the app shows its live state and the rows other apps change.
+            remote.StateChanged += OnRemoteState;
+            remote.DataChanged += OnPolled;
+            remote.LiveChanged += OnPolled;
+            remote.Conflicts += OnRemoteConflicts;
+        }
+        else Services.ServiceHub.Current.Poller.Start();
         _clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         _clock.Tick += (_, _) => OnPropertyChanged(nameof(MonitorStatus));
         _clock.Start();
@@ -445,6 +596,34 @@ public sealed class ShellViewModel : ObservableObject
         if (added > 0) ShowToast(L.T($"Wykryto {added} {Fmt.Pl(added, "nowe urządzenie", "nowe urządzenia", "nowych urządzeń")} w sieci — zobacz Urządzenia → Wykryte w sieci"));
     }
 
+    // ── Rackline Server (3.18) ──
+    public bool IsRemote => _main.IsRemote;
+    public RemoteBackend? Remote => _main.Remote;
+    public bool ShowConnectionBanner => _main.Remote is { } r && (!r.IsConnected || r.PendingCount > 0);
+    public bool ConnectionLost => _main.Remote is { IsConnected: false };
+    public string ConnectionBannerText => _main.Remote is not { } r ? ""
+        : !r.IsConnected
+            ? (r.PendingCount > 0
+                ? L.T($"Brak połączenia z serwerem Rackline — {r.PendingCount} {Fmt.Pl(r.PendingCount, "zmiana czeka", "zmiany czekają", "zmian czeka")} na wysłanie. Ponawiam co 15 s.")
+                : L.T("Brak połączenia z serwerem Rackline — widzisz ostatni stan. Ponawiam co 15 s."))
+            : L.T($"Wysyłanie zmian na serwer Rackline ({r.PendingCount})…");
+    public RelayCommand? ReconnectCommand => _reconnect ??= new RelayCommand(async () => { if (_main.Remote is { } r) await r.RetryAsync(); });
+    private RelayCommand? _reconnect;
+
+    private void OnRemoteState()
+    {
+        OnPropertyChanged(nameof(ShowConnectionBanner));
+        OnPropertyChanged(nameof(ConnectionLost));
+        OnPropertyChanged(nameof(ConnectionBannerText));
+        OnPropertyChanged(nameof(MonitorStatus));
+    }
+
+    private void OnRemoteConflicts(IReadOnlyList<RowChange> lost)
+    {
+        ShowToast(L.T($"Serwer Rackline nie przyjął {lost.Count} {Fmt.Pl(lost.Count, "zmiany", "zmian", "zmian")} (ktoś zmienił te dane wcześniej albo brak uprawnień) — pokazano stan z serwera."), true);
+        Page?.OnPolled();
+    }
+
     private void OnPolled()
     {
         RaiseBanners();
@@ -458,6 +637,8 @@ public sealed class ShellViewModel : ObservableObject
     {
         get
         {
+            if (_main.Remote is { } remote)
+                return remote.IsConnected ? L.T($"Serwer Rackline · {remote.Server.Host}") : L.T($"Serwer Rackline · brak połączenia");
             var s = Store.Db.Settings;
             var real = Store.Db.Devices.Count(d => !d.IsDemo);
             if (!s.PollingEnabled) return L.T("Monitoring wyłączony");
@@ -472,6 +653,13 @@ public sealed class ShellViewModel : ObservableObject
     {
         Services.ServiceHub.Current.Poller.Completed -= OnPolled;
         Services.ServiceHub.Current.Discovery.Completed -= OnDiscovered;
+        if (_main.Remote is { } remote)
+        {
+            remote.StateChanged -= OnRemoteState;
+            remote.DataChanged -= OnPolled;
+            remote.LiveChanged -= OnPolled;
+            remote.Conflicts -= OnRemoteConflicts;
+        }
         Services.Licensing.Changed -= RaiseBanners;
         _clock.Stop();
         _updateTimer.Stop();

@@ -98,6 +98,19 @@ public static class Auth
             return Results.NoContent();
         });
         api.MapGet("/me", (HttpContext http) => Results.Ok(Info(http.CurrentUser())));
+        // Every account may change its own password (changing other accounts needs Ustawienia → Użytkownicy i role).
+        api.MapPost("/me/password", async (PasswordRequest req, HttpContext http, Engine e) =>
+        {
+            if (req.Password is not { Length: >= 8 } password) return Results.BadRequest(new { error = L.T("Hasło musi mieć co najmniej 8 znaków.") });
+            var email = http.CurrentUser().Email;
+            await e.Thread.InvokeAsync(() =>
+            {
+                if (e.Store.Db.Users.FirstOrDefault(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase)) is not { } u) return;
+                (u.PasswordSalt, u.PasswordHash) = PasswordHasher.Hash(password);
+                e.Store.Save();
+            });
+            return Results.NoContent();
+        });
         api.MapPost("/poll", (Engine e) => { e.Hub.Poller.PollNow(); return Results.Accepted(); }).RequirePermission(Access.Operate);
     }
 
@@ -128,3 +141,5 @@ public static class Auth
             return await next(ctx);
         });
 }
+
+public sealed record PasswordRequest(string? Password);

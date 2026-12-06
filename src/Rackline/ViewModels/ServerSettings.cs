@@ -1,0 +1,184 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using Rackline.Data;
+using Rackline.Infrastructure;
+using Rackline.Services;
+
+namespace Rackline.ViewModels;
+
+/// <summary>
+/// Ustawienia → Serwer Rackline (3.18). With the local database: move it to a Rackline Server and switch the app over.
+/// Connected to a server: the connection, the server's security (recovery key, key folder) and the way back to the local database.
+/// </summary>
+public sealed partial class SettingsViewModel
+{
+    public const string ServerTab = "Serwer Rackline";
+    public bool IsServerTab => Tab == ServerTab;
+    public bool IsRemote => Shell.IsRemote;
+    public bool IsLocal => !Shell.IsRemote;
+
+    // ── Connected ──
+    public string ServerAddressText => Shell.Remote?.Server.ToString() ?? "";
+    public string ServerFingerprintText => ClientSettings.Pretty(App.Client.PinnedFingerprint);
+    public string ServerConnectionText => Shell.Remote is not { } r ? ""
+        : r.IsConnected ? L.T($"Połączono jako {r.Email}") + (r.PendingCount > 0 ? L.T($" · {r.PendingCount} zmian czeka na wysłanie") : "")
+        : L.T("Brak połączenia — zmiany czekają w aplikacji i zostaną wysłane po jego przywróceniu.");
+
+    private string? _recoveryKey, _securityInfo;
+    public string? RecoveryKey { get => _recoveryKey; private set { if (Set(ref _recoveryKey, value)) OnPropertyChanged(nameof(HasRecoveryKey)); } }
+    public bool HasRecoveryKey => RecoveryKey != null;
+    public string? SecurityInfo { get => _securityInfo; private set => Set(ref _securityInfo, value); }
+
+    private RelayCommand? _ackRecovery, _leaveServer, _migrate, _refreshSecurity;
+    public RelayCommand AckRecoveryCommand => _ackRecovery ??= new RelayCommand(async () =>
+    {
+        if (Shell.Remote is not { } r) return;
+        if (await r.PostAsync("/api/security/ack") is { } err) { Shell.ShowToast(err, true); return; }
+        RecoveryKey = null;
+        Shell.ShowToast(L.T("Serwer nie pokaże już klucza odzyskiwania — przechowuj go poza serwerem."));
+    }, () => Shell.IsAdmin);
+    public RelayCommand RefreshSecurityCommand => _refreshSecurity ??= new RelayCommand(async () => await LoadSecurityAsync());
+    public RelayCommand LeaveServerCommand => _leaveServer ??= new RelayCommand(() => Shell.Confirm(L.T("Wrócić do bazy lokalnej?"),
+        L.T("Aplikacja wyloguje się z serwera Rackline i przy następnym logowaniu otworzy bazę na tym komputerze. Dane na serwerze zostają bez zmian."),
+        L.T("Wróć do bazy lokalnej"), false, () =>
+        {
+            App.Client.Mode = ClientSettings.LocalMode;
+            App.TrySaveClient();
+            App.Model.Logout();
+        }));
+    public RelayCommand MigrateCommand => _migrate ??= new RelayCommand(StartMigration, () => Shell.IsAdmin && !Shell.IsRemote && !MigrationBusy);
+
+    private bool _migrationBusy;
+    private string? _migrationStatus;
+    public bool MigrationBusy { get => _migrationBusy; private set => Set(ref _migrationBusy, value); }
+    public string? MigrationStatus { get => _migrationStatus; private set => Set(ref _migrationStatus, value); }
+
+    private void RaiseServer()
+    {
+        foreach (var p in new[] { nameof(ServerAddressText), nameof(ServerFingerprintText), nameof(ServerConnectionText), nameof(IsRemote), nameof(IsLocal) })
+            OnPropertyChanged(p);
+        if (IsRemote && Shell.IsAdmin) _ = LoadSecurityAsync();
+    }
+
+    private async Task LoadSecurityAsync()
+    {
+        if (Shell.Remote is not { } r || !Shell.IsAdmin) return;
+        try
+        {
+            var s = await r.GetJsonAsync("/api/security");
+            RecoveryKey = s.GetProperty("recoveryKey").ValueKind == JsonValueKind.String ? s.GetProperty("recoveryKey").GetString() : null;
+            SecurityInfo = L.T($"Identyfikator instalacji: {s.GetProperty("installId").GetString()}\nDane (zaszyfrowane): {s.GetProperty("dataDir").GetString()}\nKlucze: {s.GetProperty("keyDir").GetString()}");
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            SecurityInfo = L.T($"Nie udało się odczytać danych serwera: {ex.Message}");
+        }
+    }
+
+    // ── Moving the local database to a server ──
+
+    private void StartMigration() => Shell.ShowDialog(new FormDialogViewModel(Shell, L.T("Przenieś bazę na serwer Rackline"),
+        L.T("Urządzenia, klienci, użytkownicy, sejf poświadczeń, szablony, ustawienia i kopie konfiguracji trafią na serwer. Historia metryk zostaje na tym komputerze."),
+        L.T("Dalej"),
+        new[]
+        {
+            new FormField { Key = "server", Label = L.T("Adres serwera"), Placeholder = "rackline.firma.local", Value = App.Client.ServerUrl ?? "" },
+            new FormField { Key = "code", Label = L.T("Kod konfiguracji (pusty serwer — plik setup.code w folderze kluczy serwera)"), Placeholder = "XXXX-XXXX-XXXX" },
+            new FormField { Key = "email", Label = L.T("…albo konto administratora serwera: e-mail"), Value = "" },
+            new FormField { Key = "pass", Label = L.T("Hasło administratora serwera"), IsSecret = true },
+        },
+        v =>
+        {
+            if (v["server"].Trim().Length == 0) return L.T("Podaj adres serwera Rackline.");
+            if (v["code"].Trim().Length == 0 && (v["email"].Trim().Length == 0 || v["pass"].Length == 0))
+                return L.T("Podaj kod konfiguracji z serwera albo e-mail i hasło administratora serwera.");
+            Uri uri;
+            try { uri = RemoteBackend.ParseServer(v["server"]); }
+            catch (UriFormatException) { return L.T("Nieprawidłowy adres serwera Rackline."); }
+            _ = CheckAndMigrateAsync(uri, v["code"].Trim(), v["email"].Trim(), v["pass"]);
+            return null;
+        }));
+
+    private async Task CheckAndMigrateAsync(Uri uri, string code, string email, string password)
+    {
+        string fp;
+        try { fp = await RemoteBackend.FetchFingerprintAsync(uri); }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException)
+        {
+            MigrationStatus = L.T($"Nie udało się połączyć z serwerem Rackline: {ex.Message}");
+            Shell.ShowToast(MigrationStatus, true);
+            return;
+        }
+        var known = string.Equals(App.Client.ServerUrl, uri.ToString(), StringComparison.OrdinalIgnoreCase) && App.Client.PinnedFingerprint == fp;
+        if (known) { await MigrateAsync(uri, fp, code, email, password); return; }
+        Shell.Confirm(L.T("Certyfikat serwera Rackline"),
+            L.T($"Odcisk certyfikatu SHA-256:\n{ClientSettings.Pretty(fp)}\n\nPorównaj go z wynikiem polecenia „rackline-server id” na serwerze. Kontynuuj tylko, jeśli są identyczne."),
+            L.T("Ufam — przenieś bazę"), false, () => _ = MigrateAsync(uri, fp, code, email, password));
+    }
+
+    private async Task MigrateAsync(Uri uri, string fp, string code, string email, string password)
+    {
+        MigrationBusy = true;
+        MigrationStatus = L.T("Przenoszenie bazy na serwer Rackline…");
+        var backend = new RemoteBackend(uri, new DispatcherUiContext(Application.Current.Dispatcher)) { PinnedFingerprint = fp };
+        try
+        {
+            if (code.Length == 0 && await backend.LoginAsync(email, password) is { } loginError) { MigrationStatus = loginError; Shell.ShowToast(loginError, true); return; }
+            var configs = CollectConfigs();
+            var body = RemoteBackend.MigrationBody(Db, configs);
+            var (report, error) = await backend.MigrateAsync(body, code.Length > 0 ? code : null);
+            if (error != null) { MigrationStatus = error; Shell.ShowToast(error, true); return; }
+            var summary = Summary(report!.Value);
+            MigrationStatus = summary;
+            App.Client.ServerUrl = uri.ToString();
+            App.Client.PinnedFingerprint = fp;
+            App.Client.ServerEmail = code.Length > 0 ? Shell.User.Email : email;
+            App.TrySaveClient();
+            Shell.Confirm(L.T("Baza jest na serwerze Rackline"), summary + L.T("\n\nPrzełączyć aplikację na serwer? Zalogujesz się kontem z serwera; baza na tym komputerze zostaje bez zmian."),
+                L.T("Przełącz na serwer"), false, () =>
+                {
+                    App.Client.Mode = ClientSettings.ServerMode;
+                    App.TrySaveClient();
+                    App.Model.Logout();
+                });
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or JsonException or IOException)
+        {
+            MigrationStatus = L.T($"Przeniesienie nie powiodło się: {ex.Message}");
+            Shell.ShowToast(MigrationStatus, true);
+        }
+        finally
+        {
+            MigrationBusy = false;
+            try { await backend.DisposeAsync(); } catch (Exception) { /* closing */ }
+        }
+    }
+
+    /// <summary>The configuration backups of the real devices (decrypted here, encrypted again by the server).</summary>
+    private List<(string Host, string Name, string Text)> CollectConfigs()
+    {
+        var list = new List<(string, string, string)>();
+        foreach (var d in Db.Devices.Where(d => !d.IsDemo))
+        {
+            var dir = ConfigBackup.FolderFor(Store.ConfigsDirectory, d.Host);
+            if (!Directory.Exists(dir)) continue;
+            foreach (var f in Directory.GetFiles(dir, "*.cfg"))
+                list.Add((d.Host, Path.GetFileName(f), FileVault.Read(f)));
+        }
+        return list;
+    }
+
+    private static string Summary(JsonElement report)
+    {
+        int Count(string group, string table) => report.GetProperty(group).TryGetProperty(table, out var v) ? v.GetInt32() : 0;
+        var text = L.T($"Przeniesiono: {Count("added", "devices")} urządzeń, {Count("added", "users")} użytkowników, {Count("added", "credentials")} poświadczeń, {report.GetProperty("configs").GetInt32()} kopii konfiguracji.");
+        var skipped = Count("skipped", "devices") + Count("skipped", "users");
+        if (skipped > 0) text += L.T($" Pominięto {skipped} (serwer już je ma).");
+        if (report.GetProperty("licenseNote").ValueKind == JsonValueKind.String) text += "\n" + report.GetProperty("licenseNote").GetString();
+        else if (report.GetProperty("licenseImported").GetBoolean()) text += L.T("\nLicencja aplikacji działa teraz na serwerze.");
+        var hv = report.GetProperty("hypervWarnings").EnumerateArray().Select(x => x.GetString()).ToList();
+        if (hv.Count > 0) text += L.T($"\nHyper-V ({string.Join(", ", hv)}): monitoring wymaga serwera Rackline na Windows.");
+        return text;
+    }
+}

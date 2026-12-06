@@ -20,7 +20,7 @@ public static class Secrets
 
     public static string Unprotect(string? cipher) =>
         string.IsNullOrEmpty(cipher) ? ""
-        : cipher.StartsWith(AesGcmProtector.Prefix, StringComparison.Ordinal) ? Protector.Unprotect(cipher)
+        : cipher.StartsWith(AesGcmProtector.Prefix, StringComparison.Ordinal) || Rackline.Data.RecordSync.IsNewSecret(cipher) ? Protector.Unprotect(cipher)
         : Dpapi.Unprotect(cipher);
 }
 

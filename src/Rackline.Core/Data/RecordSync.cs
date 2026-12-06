@@ -169,6 +169,32 @@ namespace Rackline.Data
             }
         }
 
+        /// <summary>One row as the app sends it (WriteJson), or null when the database has no such row.</summary>
+        public static string? RowJson(AppDatabase db, string table, string key)
+        {
+            if (table == SettingsTable) return JsonSerializer.Serialize(db.Settings, WriteJson);
+            var t = LocalStore.Tables.FirstOrDefault(x => x.Name == table);
+            if (t == null) return null;
+            object? found = null;
+            foreach (var o in t.Get(db)) if (t.Key(o!) == key) found = o;
+            return found == null ? null : JsonSerializer.Serialize(found, t.Item, WriteJson);
+        }
+
+        private static readonly JsonSerializerOptions ClientOnlyJson = Options(p => p == null || p.DeclaringType != typeof(AppSettings) || Has<ClientOnlyAttribute>(p));
+
+        /// <summary>The local preferences of the settings (theme, tray, language…) — kept by an app connected to the server.</summary>
+        public static string ClientOnly(AppSettings s) => JsonSerializer.Serialize(s, ClientOnlyJson);
+
+        public static void ApplyClientOnly(AppSettings s, string json)
+        {
+            AppSettings? local;
+            try { local = JsonSerializer.Deserialize<AppSettings>(json, ClientOnlyJson); }
+            catch (JsonException) { return; }
+            if (local == null) return;
+            foreach (var p in typeof(AppSettings).GetProperties(BindingFlags.Public | BindingFlags.Instance))
+                if (p.CanWrite && Has<ClientOnlyAttribute>(p)) p.SetValue(s, p.GetValue(local));
+        }
+
         /// <summary>The live part of a device as JSON.</summary>
         public static string Live(Device d) => JsonSerializer.Serialize(d, LiveJson);
 

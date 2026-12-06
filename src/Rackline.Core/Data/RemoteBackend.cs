@@ -1,0 +1,553 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.SignalR.Client;
+using Rackline.Infrastructure;
+using Rackline.Models;
+using Rackline.Services;
+
+namespace Rackline.Data;
+
+/// <summary>How the app reaches the server: HTTP handlers for the API and the notice channel (tests pass in-process ones).</summary>
+public sealed record RemoteTransport(Func<HttpMessageHandler> Http, Func<HttpMessageHandler> Hub, bool LongPolling = false);
+
+/// <summary>
+/// The app working on Rackline Server (3.18). The database lives on the server; the app holds a copy, sends the rows it
+/// changed (with the version it last saw, so a newer row on the server is not overwritten) and applies the rows other apps
+/// changed when the server says "changed". Live state (status, uptime, readings) arrives separately and is never sent back.
+/// A save made while the server cannot be reached stays in the copy and is sent when the connection returns.
+/// Everything that touches <see cref="Db"/> runs on the UI context.
+/// </summary>
+public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposable
+{
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+
+    private readonly IUiContext _ui;
+    private readonly RemoteTransport _transport;
+    private readonly HttpClient _http;
+    private readonly SemaphoreSlim _syncGate = new(1, 1);
+    private readonly IUiTimer _retry;
+    private HubConnection? _hub;
+
+    // What the server holds, as far as the app knows: rows (as sent, WriteJson) and their versions.
+    private Dictionary<string, List<Row>> _base = new();
+    private readonly Dictionary<(string Table, string Key), long> _versions = new();
+    private long _version;
+
+    private bool _sending, _dirty;
+    private Task _send = Task.CompletedTask;
+    private bool _connected;
+
+    public RemoteBackend(Uri server, IUiContext ui, RemoteTransport? transport = null)
+    {
+        Server = server;
+        _ui = ui;
+        _transport = transport ?? new RemoteTransport(PinnedHandler, PinnedHandler);
+        _http = new HttpClient(_transport.Http(), disposeHandler: false) { BaseAddress = server, Timeout = TimeSpan.FromSeconds(30) };
+        _retry = ui.CreateTimer(TimeSpan.FromSeconds(15), RetryAsync);
+    }
+
+    public Uri Server { get; }
+    /// <summary>SHA-256 of the server certificate the user confirmed (hex); a different certificate is refused.</summary>
+    public string? PinnedFingerprint { get; set; }
+    public string? Token { get; private set; }
+    public string? Email { get; private set; }
+    public AppDatabase Db { get; private set; } = new();
+    public long Version => _version;
+
+    /// <summary>The server answers (false: changes wait in the app).</summary>
+    public bool IsConnected => _connected;
+    /// <summary>Rows changed in the app and not yet accepted by the server.</summary>
+    public int PendingCount { get; private set; }
+
+    /// <summary>Connection or pending count changed (UI context).</summary>
+    public event Action? StateChanged;
+    /// <summary>Rows from the server were applied to <see cref="Db"/> (UI context).</summary>
+    public event Action? DataChanged;
+    /// <summary>Live state of devices arrived (after each polling round on the server; UI context).</summary>
+    public event Action? LiveChanged;
+    /// <summary>Rows the server refused because another app changed them first; the server's version is now in the app.</summary>
+    public event Action<IReadOnlyList<RowChange>>? Conflicts;
+    /// <summary>A notice from the server's engine (title, text, error).</summary>
+    public Action<string, string, bool>? Toast { get; set; }
+    /// <summary>Local preferences changed by a save (theme, tray…): the app keeps them in its own file.</summary>
+    public event Action<AppSettings>? ClientSettingsChanged;
+    /// <summary>The local preferences put into the settings of every snapshot.</summary>
+    public string? ClientOnlySettings { get; set; }
+
+    // ── Certificate ────────────────────────────────────────────
+
+    public static bool CertificateMatches(X509Certificate? cert, string? pinned)
+    {
+        if (cert == null || string.IsNullOrWhiteSpace(pinned)) return false;
+        var expected = pinned.Replace(":", "").Replace(" ", "").Trim();
+        var actual = Convert.ToHexString(SHA256.HashData(cert.GetRawCertData()));
+        return CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(actual), System.Text.Encoding.ASCII.GetBytes(expected.ToUpperInvariant()));
+    }
+
+    private HttpMessageHandler PinnedHandler() => new SocketsHttpHandler
+    {
+        SslOptions = new SslClientAuthenticationOptions { RemoteCertificateValidationCallback = (_, cert, _, _) => CertificateMatches(cert, PinnedFingerprint) },
+        PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+    };
+
+    /// <summary>The certificate the server presents (first connection: the user compares it with <c>rackline-server id</c>).</summary>
+    public static async Task<string> FetchFingerprintAsync(Uri server, CancellationToken ct = default)
+    {
+        string? seen = null;
+        using var handler = new SocketsHttpHandler
+        {
+            SslOptions = new SslClientAuthenticationOptions
+            {
+                RemoteCertificateValidationCallback = (_, cert, _, _) => { if (cert != null) seen = Convert.ToHexString(SHA256.HashData(cert.GetRawCertData())); return true; },
+            },
+        };
+        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
+        using var r = await http.GetAsync(new Uri(server, "/api/health"), ct);
+        return seen ?? throw new HttpRequestException(L.T("Serwer nie przedstawił certyfikatu."));
+    }
+
+    /// <summary>"https://host:8743/" from what the user typed (host, host:port or a URL).</summary>
+    public static Uri ParseServer(string text)
+    {
+        var t = text.Trim();
+        if (!t.Contains("://")) t = "https://" + t;
+        var b = new UriBuilder(t);
+        if (b.Uri.IsDefaultPort && !text.Contains(":443")) b.Port = 8743;
+        b.Path = "/";
+        return b.Uri;
+    }
+
+    // ── Session ────────────────────────────────────────────────
+
+    /// <summary>Signs in; null on success, otherwise the server's message.</summary>
+    public async Task<string?> LoginAsync(string email, string password)
+    {
+        using var r = await _http.PostAsJsonAsync("/api/login", new { email, password }).ConfigureAwait(false);
+        var body = await r.Content.ReadFromJsonAsync<JsonElement>().ConfigureAwait(false);
+        if (!r.IsSuccessStatusCode) return body.ValueKind == JsonValueKind.Object && body.TryGetProperty("error", out var e) ? e.GetString() : $"HTTP {(int)r.StatusCode}";
+        Token = body.GetProperty("token").GetString();
+        Email = email;
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token);
+        return null;
+    }
+
+    /// <summary>Loads the database from the server and opens the notice channel.</summary>
+    public async Task ConnectAsync()
+    {
+        var snap = await _http.GetFromJsonAsync<JsonElement>("/api/db").ConfigureAwait(false);
+        var live = await _http.GetFromJsonAsync<JsonElement>("/api/live").ConfigureAwait(false);
+        await _ui.InvokeAsync(() =>
+        {
+            Db = BuildDatabase(snap);
+            ApplyLive(live);
+            SetConnected(true);
+        }).ConfigureAwait(false);
+
+        _hub = new HubConnectionBuilder()
+            .WithUrl(new Uri(Server, "/hub"), o =>
+            {
+                o.HttpMessageHandlerFactory = _ => _transport.Hub();
+                o.AccessTokenProvider = () => Task.FromResult(Token);
+                if (_transport.LongPolling) o.Transports = HttpTransportType.LongPolling;
+                // WebSockets do not go through the HTTP handler: the pinned certificate is checked here too.
+                else o.WebSocketConfiguration = ws => ws.RemoteCertificateValidationCallback = (_, cert, _, _) => CertificateMatches(cert, PinnedFingerprint);
+            })
+            .WithAutomaticReconnect(new[] { TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30) })
+            .Build();
+        _hub.On<long>("changed", v => { if (v > _version) _ = QuietSyncAsync(); });
+        _hub.On<JsonElement>("live", states => _ui.Post(() => ApplyLive(states)));
+        _hub.On<string, string, bool>("toast", (title, text, error) => _ui.Post(() => Toast?.Invoke(title, text, error)));
+        _hub.Reconnected += _ => RetryAsync();
+        _hub.Closed += _ => { _ui.Post(() => { SetConnected(false); if (!_retry.IsEnabled) _retry.Start(); }); return Task.CompletedTask; };
+        // The data is loaded; without the notice channel the app still works and the retry timer opens it later.
+        try { await _hub.StartAsync().ConfigureAwait(false); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Net.WebSockets.WebSocketException)
+        {
+            _ui.Post(() => { if (!_retry.IsEnabled) _retry.Start(); });
+        }
+    }
+
+    private async Task StartHubIfClosedAsync()
+    {
+        if (_hub is not { State: HubConnectionState.Disconnected } hub) return;
+        try { await hub.StartAsync().ConfigureAwait(false); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Net.WebSockets.WebSocketException) { }
+    }
+
+    private AppDatabase BuildDatabase(JsonElement snap)
+    {
+        var db = new AppDatabase();
+        _versions.Clear();
+        var tables = snap.GetProperty("tables");
+        foreach (var t in LocalStore.Tables)
+        {
+            if (!tables.TryGetProperty(t.Name, out var rows)) continue;
+            var list = t.Get(db);
+            foreach (var r in rows.EnumerateArray())
+            {
+                list.Add(r.GetProperty("data").Deserialize(t.Item, RecordSync.WriteJson));
+                _versions[(t.Name, r.GetProperty("key").GetString()!)] = r.GetProperty("v").GetInt64();
+            }
+        }
+        if (tables.TryGetProperty(RecordSync.SettingsTable, out var s) && s.GetArrayLength() > 0)
+        {
+            db.Settings = s[0].GetProperty("data").Deserialize<AppSettings>(RecordSync.WriteJson)!;
+            _versions[(RecordSync.SettingsTable, RecordSync.SettingsTable)] = s[0].GetProperty("v").GetInt64();
+        }
+        if (ClientOnlySettings != null) RecordSync.ApplyClientOnly(db.Settings, ClientOnlySettings);
+        _version = snap.GetProperty("version").GetInt64();
+        _base = RecordSync.Rows(db, RecordSync.WriteJson);
+        _clientOnly = RecordSync.ClientOnly(db.Settings);
+        PendingCount = 0;
+        return db;
+    }
+
+    private string? _clientOnly;
+
+    // ── IStoreBackend ──────────────────────────────────────────
+
+    public AppDatabase Load() => Db;
+
+    /// <summary>Sends the rows changed since the last exchange (UI context; returns at once).</summary>
+    public void Save(AppDatabase db)
+    {
+        var co = RecordSync.ClientOnly(db.Settings);
+        if (co != _clientOnly) { _clientOnly = co; ClientOnlySettings = co; ClientSettingsChanged?.Invoke(db.Settings); }
+        _dirty = true;
+        if (_sending) return;
+        _sending = true;
+        _send = SendLoopAsync();
+    }
+
+    /// <summary>Completes when everything saved so far has been sent (or the attempt failed and waits).</summary>
+    public async Task FlushAsync()
+    {
+        for (var i = 0; i < 100; i++)
+        {
+            var t = await _ui.InvokeAsync(() => _send).ConfigureAwait(false);
+            await t.ConfigureAwait(false);
+            if (!await _ui.InvokeAsync(() => _sending).ConfigureAwait(false)) return;
+        }
+    }
+
+    private List<RowChange> Pending()
+    {
+        var now = RecordSync.Rows(Db, RecordSync.WriteJson);
+        return RecordSync.Diff(_base, now).Select(c => c with { BaseVersion = _versions.GetValueOrDefault((c.Table, c.Key)) }).ToList();
+    }
+
+    private async Task SendLoopAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                var batch = await _ui.InvokeAsync(() => { _dirty = false; var p = Pending(); SetPending(p.Count); return p; }).ConfigureAwait(false);
+                if (batch.Count == 0) return;
+                HttpResponseMessage r;
+                try { r = await _http.PutAsJsonAsync("/api/records", new { changes = batch }).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+                {
+                    await _ui.InvokeAsync(() => { SetConnected(false); if (!_retry.IsEnabled) _retry.Start(); }).ConfigureAwait(false);
+                    return;
+                }
+                using (r)
+                {
+                    if (!r.IsSuccessStatusCode)
+                    {
+                        // Refused (permissions, bad data): the server's state wins, the app's edit is dropped and reported.
+                        await QuietSyncAsync(full: true).ConfigureAwait(false);
+                        await _ui.InvokeAsync(() => Conflicts?.Invoke(batch)).ConfigureAwait(false);
+                        return;
+                    }
+                    var body = await r.Content.ReadFromJsonAsync<JsonElement>(Web).ConfigureAwait(false);
+                    var refused = body.GetProperty("conflicts").EnumerateArray().Select(c => (c.GetProperty("table").GetString()!, c.GetProperty("key").GetString()!)).ToHashSet();
+                    await _ui.InvokeAsync(() =>
+                    {
+                        SetConnected(true);
+                        foreach (var c in batch.Where(c => !refused.Contains((c.Table, c.Key)))) SetBase(c.Table, c.Key, c.Json);
+                    }).ConfigureAwait(false);
+                    await QuietSyncAsync().ConfigureAwait(false);   // versions of the rows just sent, and the server's rows for the refused ones
+                    if (refused.Count > 0)
+                    {
+                        var lost = batch.Where(c => refused.Contains((c.Table, c.Key))).ToList();
+                        await _ui.InvokeAsync(() => Conflicts?.Invoke(lost)).ConfigureAwait(false);
+                    }
+                }
+                if (!await _ui.InvokeAsync(() => _dirty).ConfigureAwait(false)) return;
+            }
+        }
+        finally
+        {
+            await _ui.InvokeAsync(() => { _sending = false; SetPending(Pending().Count); }).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>After the connection returns: catch up with the server, then send what waited.</summary>
+    public async Task RetryAsync()
+    {
+        try
+        {
+            await SyncAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return; }
+        await StartHubIfClosedAsync().ConfigureAwait(false);
+        await _ui.InvokeAsync(() =>
+        {
+            if (_connected && _hub?.State != HubConnectionState.Disconnected) _retry.Stop();
+            if (!_sending && Pending().Count > 0) { _sending = true; _send = SendLoopAsync(); }
+        }).ConfigureAwait(false);
+        await FlushAsync().ConfigureAwait(false);
+    }
+
+    // ── Rows from the server ───────────────────────────────────
+
+    /// <summary>Applies the rows changed on the server since the last known version (a full reload when the log is too short).</summary>
+    public async Task SyncAsync(bool full = false)
+    {
+        await _syncGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!full)
+            {
+                using var r = await _http.GetAsync($"/api/records?since={_version}").ConfigureAwait(false);
+                if (r.StatusCode == HttpStatusCode.Gone) full = true;
+                else
+                {
+                    r.EnsureSuccessStatusCode();
+                    var body = await r.Content.ReadFromJsonAsync<JsonElement>(Web).ConfigureAwait(false);
+                    await _ui.InvokeAsync(() => { SetConnected(true); ApplyChanges(body); }).ConfigureAwait(false);
+                }
+            }
+            if (full)
+            {
+                var snap = await _http.GetFromJsonAsync<JsonElement>("/api/db").ConfigureAwait(false);
+                await _ui.InvokeAsync(() => { SetConnected(true); ApplySnapshot(snap); }).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            await _ui.InvokeAsync(() => { SetConnected(false); if (!_retry.IsEnabled) _retry.Start(); }).ConfigureAwait(false);
+            throw;
+        }
+        finally { _syncGate.Release(); }
+    }
+
+    private async Task QuietSyncAsync(bool full = false)
+    {
+        try { await SyncAsync(full).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { /* offline: the retry timer catches up */ }
+    }
+
+    private void ApplyChanges(JsonElement body)
+    {
+        var any = false;
+        foreach (var c in body.GetProperty("changes").EnumerateArray())
+        {
+            var table = c.GetProperty("table").GetString()!;
+            var key = c.GetProperty("key").GetString()!;
+            var data = c.GetProperty("data");
+            ApplyRow(table, key, data.ValueKind == JsonValueKind.Null ? null : data.GetRawText(), c.GetProperty("v").GetInt64());
+            any = true;
+        }
+        _version = Math.Max(_version, body.GetProperty("version").GetInt64());
+        if (any) { SetPending(Pending().Count); DataChanged?.Invoke(); }
+    }
+
+    /// <summary>Full reload into the same objects: rows the server no longer has are removed.</summary>
+    private void ApplySnapshot(JsonElement snap)
+    {
+        var tables = snap.GetProperty("tables");
+        var seen = new HashSet<(string, string)>();
+        foreach (var t in tables.EnumerateObject())
+            foreach (var r in t.Value.EnumerateArray())
+            {
+                var key = r.GetProperty("key").GetString()!;
+                seen.Add((t.Name, key));
+                ApplyRow(t.Name, key, r.GetProperty("data").GetRawText(), r.GetProperty("v").GetInt64());
+            }
+        foreach (var t in LocalStore.Tables)
+            foreach (var key in t.Get(Db).Cast<object>().Select(t.Key).Where(k => !seen.Contains((t.Name, k))).ToList())
+                ApplyRow(t.Name, key, null, 0);
+        _version = snap.GetProperty("version").GetInt64();
+        SetPending(Pending().Count);
+        DataChanged?.Invoke();
+    }
+
+    private void ApplyRow(string table, string key, string? json, long version)
+    {
+        RecordSync.Apply(Db, new RowChange(table, key, json));
+        if (json == null) { _versions.Remove((table, key)); SetBase(table, key, null); return; }
+        _versions[(table, key)] = version;
+        // The base is the row as the app now holds it, so the applied row does not look like a local edit.
+        SetBase(table, key, RecordSync.RowJson(Db, table, key));
+    }
+
+    private void SetBase(string table, string key, string? json)
+    {
+        if (!_base.TryGetValue(table, out var rows)) _base[table] = rows = new();
+        var i = rows.FindIndex(r => r.Key == key);
+        if (json == null) { if (i >= 0) rows.RemoveAt(i); }
+        else if (i >= 0) rows[i] = new Row(key, json);
+        else rows.Add(new Row(key, json));
+    }
+
+    private void ApplyLive(JsonElement states)
+    {
+        if (states.ValueKind != JsonValueKind.Array) return;
+        var devices = Db.Devices.GroupBy(d => d.Host).ToDictionary(g => g.Key, g => g.First());
+        foreach (var s in states.EnumerateArray())
+            if (devices.TryGetValue(s.GetProperty("host").GetString() ?? "", out var d))
+                RecordSync.ApplyLive(d, s.GetProperty("live").GetString()!);
+        LiveChanged?.Invoke();
+    }
+
+    private void SetConnected(bool value)
+    {
+        if (_connected == value) return;
+        _connected = value;
+        StateChanged?.Invoke();
+    }
+
+    private void SetPending(int count)
+    {
+        if (PendingCount == count) return;
+        PendingCount = count;
+        StateChanged?.Invoke();
+    }
+
+    // ── Calls used by the app ──────────────────────────────────
+
+    private T Get<T>(string url) => Task.Run(async () => (await _http.GetFromJsonAsync<T>(url, Web).ConfigureAwait(false))!).GetAwaiter().GetResult();
+
+    private static string Q(DateTime t) => Uri.EscapeDataString(t.ToString("O"));
+    private static string Q(string? s) => Uri.EscapeDataString(s ?? "");
+    /// <summary>"&name=value" for a filter that is set; nothing for an empty one (the server treats "" as a filter).</summary>
+    private static string Opt(string name, string? value) => string.IsNullOrEmpty(value) ? "" : $"&{name}={Uri.EscapeDataString(value)}";
+
+    /// <summary>A secret kept on the server, for a connection the app opens itself (logged on the server).</summary>
+    public string UnprotectRemote(string cipher) => Task.Run(async () =>
+    {
+        using var r = await _http.PostAsJsonAsync("/api/secrets/unprotect", new { cipher }).ConfigureAwait(false);
+        if (!r.IsSuccessStatusCode) return "";
+        return (await r.Content.ReadFromJsonAsync<JsonElement>(Web).ConfigureAwait(false)).GetProperty("plain").GetString() ?? "";
+    }).GetAwaiter().GetResult();
+
+    public List<MetricSample> Range(string host, DateTime from, DateTime to) => Get<List<MetricSample>>($"/api/history/range?host={Q(host)}&from={Q(from)}&to={Q(to)}");
+    public List<MetricSample> Query(string host, TimeSpan window, int maxPoints) => Get<List<MetricSample>>($"/api/history/query?host={Q(host)}&minutes={(int)Math.Ceiling(window.TotalMinutes)}&maxPoints={maxPoints}");
+    public Availability AvailabilityOf(string host, DateTime from, DateTime to) => Get<Availability>($"/api/history/availability?host={Q(host)}&from={Q(from)}&to={Q(to)}");
+    public List<EventEntry> Events(DateTime from, DateTime to, string? host, string? kind, string? client, string? search, int limit) =>
+        Get<List<EventEntry>>($"/api/history/events?from={Q(from)}&to={Q(to)}{Opt("host", host)}{Opt("kind", kind)}{Opt("client", client)}{Opt("search", search)}&limit={limit}");
+    public List<HistoryStore.Sighting> FindSightings(string? mac, string? ip, string? name, int limit) =>
+        Get<List<HistoryStore.Sighting>>($"/api/history/sightings?limit={limit}{Opt("mac", mac)}{Opt("ip", ip)}{Opt("name", name)}");
+
+    /// <summary>Configuration backups of a device on the server (name, size, time).</summary>
+    public List<RemoteConfigFile> ConfigFiles(string host) => Get<List<RemoteConfigFile>>($"/api/configs/{Uri.EscapeDataString(host)}");
+    public string ConfigText(string host, string name) => Task.Run(() => _http.GetStringAsync($"/api/configs/{Uri.EscapeDataString(host)}/{Uri.EscapeDataString(name)}")).GetAwaiter().GetResult();
+
+    /// <summary>Any GET of the server API (license, security page).</summary>
+    public Task<JsonElement> GetJsonAsync(string url) => _http.GetFromJsonAsync<JsonElement>(url, Web);
+    public async Task<string?> PostAsync(string url, object? body = null)
+    {
+        using var r = body == null ? await _http.PostAsync(url, null).ConfigureAwait(false) : await _http.PostAsJsonAsync(url, body).ConfigureAwait(false);
+        if (r.IsSuccessStatusCode) return null;
+        try { return (await r.Content.ReadFromJsonAsync<JsonElement>(Web).ConfigureAwait(false)).GetProperty("error").GetString(); }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { return $"HTTP {(int)r.StatusCode}"; }
+    }
+
+    public async Task<string?> DeleteAsync(string url)
+    {
+        using var r = await _http.DeleteAsync(url).ConfigureAwait(false);
+        return r.IsSuccessStatusCode ? null : $"HTTP {(int)r.StatusCode}";
+    }
+
+    /// <summary>"Pobierz teraz": the server backs the device up; the backup rows arrive as changes.</summary>
+    public async Task<ConfigBackup.Outcome> BackupAsync(string host)
+    {
+        try
+        {
+            using var r = await _http.PostAsync($"/api/devices/{Uri.EscapeDataString(host)}/backup", null).ConfigureAwait(false);
+            if (!r.IsSuccessStatusCode) return new(false, 0, null, r.StatusCode == HttpStatusCode.Forbidden ? L.T("Brak uprawnień do tej operacji.") : $"HTTP {(int)r.StatusCode}");
+            var o = await r.Content.ReadFromJsonAsync<JsonElement>(Web).ConfigureAwait(false);
+            await QuietSyncAsync().ConfigureAwait(false);
+            return new(o.GetProperty("changed").GetBoolean(), o.GetProperty("versions").GetInt32(), null,
+                o.GetProperty("error").ValueKind == JsonValueKind.String ? o.GetProperty("error").GetString() : null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return new(false, 0, null, L.T($"Brak połączenia z serwerem Rackline: {ex.Message}"));
+        }
+    }
+
+    /// <summary>The server's license (Ustawienia → Licencja shows it; limits in the app follow it).</summary>
+    public string? LicenseMachineId { get; private set; }
+    public bool LicenseHasKey { get; private set; }
+    public bool LicenseCanStartTrial { get; private set; }
+
+    public async Task RefreshLicenseAsync()
+    {
+        var lic = await GetJsonAsync("/api/license").ConfigureAwait(false);
+        LicenseMachineId = lic.GetProperty("machineId").GetString();
+        LicenseHasKey = lic.GetProperty("hasKey").GetBoolean();
+        LicenseCanStartTrial = lic.GetProperty("canStartTrial").GetBoolean();
+        var state = Licensing.FromServer(lic.GetProperty("tierId").GetString() ?? "", lic.GetProperty("trial").GetBoolean(), lic.GetProperty("status").GetString() ?? "",
+            lic.GetProperty("problem").ValueKind == JsonValueKind.String ? lic.GetProperty("problem").GetString() : null,
+            lic.GetProperty("maxDevices").GetInt32(), lic.GetProperty("maxUsers").GetInt32());
+        await _ui.InvokeAsync(() => Licensing.Remote = state).ConfigureAwait(false);
+    }
+
+    /// <summary>Moves a database to the server: with the one-time setup code (empty server) or an administrator's session.
+    /// Returns the server's report, or the error text.</summary>
+    public async Task<(JsonElement? Report, string? Error)> MigrateAsync(string payloadJson, string? setupCode)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/api/migrate") { Content = new StringContent(payloadJson, System.Text.Encoding.UTF8, "application/json") };
+        if (setupCode is { Length: > 0 }) req.Headers.Add("X-Rackline-Setup", setupCode.Trim());
+        using var r = await _http.SendAsync(req).ConfigureAwait(false);
+        var body = await r.Content.ReadFromJsonAsync<JsonElement>(Web).ConfigureAwait(false);
+        if (r.IsSuccessStatusCode) return (body, null);
+        return (null, body.ValueKind == JsonValueKind.Object && body.TryGetProperty("error", out var e) ? e.GetString() : $"HTTP {(int)r.StatusCode}");
+    }
+
+    /// <summary>The JSON body of a migration: the database (secrets readable by the server) and the configuration backups.</summary>
+    public static string MigrationBody(AppDatabase db, IEnumerable<(string Host, string Name, string Text)> configs) =>
+        "{\"db\":" + MigrationPayload.Serialize(db) + ",\"configs\":" + JsonSerializer.Serialize(configs.Select(c => new { host = c.Host, name = c.Name, text = c.Text })) + "}";
+
+    public async ValueTask DisposeAsync()
+    {
+        _ui.Post(() => _retry.Stop());
+        if (_hub != null) { try { await _hub.DisposeAsync().ConfigureAwait(false); } catch (Exception) { /* closing */ } }
+        if (Token != null)
+        {
+            try { using var _ = await _http.PostAsync("/api/logout", null).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or ObjectDisposedException) { }
+        }
+        _http.Dispose();
+    }
+}
+
+public sealed record RemoteConfigFile(string Name, long Size, DateTime Time);
+
+/// <summary>Secrets in the app connected to the server: new ones go to the server as "new1:" (it encrypts them), stored
+/// ones ("srv1:") are read from the server when the app opens a connection itself.</summary>
+public sealed class RemoteProtector : ISecretProtector
+{
+    private readonly RemoteBackend _backend;
+    public RemoteProtector(RemoteBackend backend) => _backend = backend;
+
+    public string? Protect(string? plain) => string.IsNullOrEmpty(plain) ? null : RecordSync.NewSecret(plain);
+
+    public string Unprotect(string? cipher)
+    {
+        if (string.IsNullOrEmpty(cipher)) return "";
+        if (RecordSync.IsNewSecret(cipher)) return RecordSync.ReadNewSecret(cipher);
+        if (!cipher.StartsWith(AesGcmProtector.Prefix, StringComparison.Ordinal)) return "";
+        try { return _backend.UnprotectRemote(cipher); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return ""; }
+    }
+}

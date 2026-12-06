@@ -126,6 +126,8 @@ public static class SyncApi
 
         var api = app.MapGroup("/api").RequireUser();
         api.MapGet("/db", async (Engine e) => Results.Ok(await e.Thread.InvokeAsync(() => e.Sync.Snapshot())));
+        api.MapGet("/live", async (Engine e) => Results.Ok(await e.Thread.InvokeAsync(() =>
+            e.Store.Db.Devices.Where(d => !d.IsDemo).Select(d => new { host = d.Host, live = RecordSync.Live(d) }).ToList())));
         api.MapGet("/records", async (long since, Engine e) =>
             await e.Thread.InvokeAsync(() => e.Sync.Since(since)) is { } r ? Results.Ok(r) : Results.StatusCode(StatusCodes.Status410Gone));
         api.MapPut("/records", async (PutRecords body, HttpContext http, Engine e) =>

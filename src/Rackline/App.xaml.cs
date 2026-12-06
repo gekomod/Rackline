@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using Rackline.Data;
@@ -18,6 +18,12 @@ public partial class App : Application
     public static bool Exiting { get; private set; }
     /// <summary>Separate data folder (--data): tests / second profile — never touches autostart.</summary>
     public static bool CustomDataFolder { get; private set; }
+    /// <summary>The folder of the local database and of client.json.</summary>
+    public static string DataFolder { get; private set; } = "";
+    /// <summary>How this installation connects: the local database or Rackline Server (3.18).</summary>
+    public static Infrastructure.ClientSettings Client { get; private set; } = new();
+    private LocalStore? _localStore;
+    private RemoteBackend? _remote;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -59,15 +65,17 @@ public partial class App : Application
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         { MessageBox.Show(Infrastructure.L.T($"Nie udało się przywrócić kopii: {ex.Message}") + Infrastructure.L.T("\nAplikacja uruchomi się z dotychczasowymi danymi."), "Rackline", MessageBoxButton.OK, MessageBoxImage.Warning); }
 
-        var store = new LocalStore(dataDir);
+        DataFolder = dataDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rackline");
+        Client = Infrastructure.ClientSettings.Load(DataFolder);
+        var store = _localStore = new LocalStore(dataDir);
         Infrastructure.L.SetLanguage(store.Db.Settings.Language);   // before any service, view model or view creates text
         Infrastructure.XamlTranslator.Register();
         _hub = new Services.ServiceHub(store, new Infrastructure.DispatcherUiContext(Dispatcher));
-        Model = new MainViewModel(store);
-        _hub.Receiver.AlertsChanged += () => Model.Shell()?.RefreshCounts();
+        Model = new MainViewModel(store, startRemote: Client.IsServer);
+        WireHub();
         if (restored != null) store.SetStartupNotice(restored);
         var settings = store.Db.Settings;
-        _hub.Receiver.Restart();   // Syslog / SNMP traps (after the database is loaded)
+        if (!Client.IsServer) _hub.Receiver.Restart();   // Syslog / SNMP traps (after the database is loaded); the server receives them in server mode
 
         // Started by Windows (--tray) while the user switched autostart off (installer entry for all users): quit quietly.
         if (startHidden && !settings.StartWithWindows && !CustomDataFolder) { Exiting = true; Shutdown(); return; }
@@ -77,14 +85,61 @@ public partial class App : Application
         MainWindow = new MainWindow { DataContext = Model };
         MainWindow.Closing += OnMainWindowClosing;
         _tray = new TrayIcon(ShowMainWindow, ExitApplication);
-        _hub.Notifier.ShowToast = (title, text, error) => Dispatcher.BeginInvoke(() =>
-            _tray?.Balloon(title, text, error, () => { ShowMainWindow(); (Model.Screen as ShellViewModel)?.Navigate("alerts"); }));
 
         // A second start (shortcut, autostart) brings the running window to front.
         var signal = _showSignal;
         new Thread(() => { while (signal.WaitOne()) Dispatcher.BeginInvoke(ShowMainWindow); }) { IsBackground = true, Name = "Rackline.Show" }.Start();
 
         if (!startHidden) MainWindow.Show();
+    }
+
+    private void WireHub()
+    {
+        if (_hub == null) return;
+        _hub.Receiver.AlertsChanged += () => Model.Shell()?.RefreshCounts();
+        _hub.Notifier.ShowToast = Balloon;
+    }
+
+    private void Balloon(string title, string text, bool error) => Dispatcher.BeginInvoke(() =>
+        _tray?.Balloon(title, text, error, () => { ShowMainWindow(); (Model.Screen as ShellViewModel)?.Navigate("alerts"); }));
+
+    /// <summary>Signed in to Rackline Server: the server's database replaces the local one until logout (3.18).</summary>
+    public void UseRemote(RemoteBackend remote)
+    {
+        _remote = remote;
+        var store = new LocalStore(Path.Combine(DataFolder, "server-cache"), null) { Backend = remote };
+        store.Load();
+        _hub?.Dispose();
+        Services.Secrets.Protector = new RemoteProtector(remote);
+        _hub = new Services.ServiceHub(store, new Infrastructure.DispatcherUiContext(Dispatcher), engine: false);
+        _hub.History.Remote = remote;
+        _hub.Backups.Remote = d => remote.BackupAsync(d.Host);
+        WireHub();
+        remote.Toast = Balloon;
+        remote.ClientSettingsChanged += s => { Client.ClientOnly = RecordSync.ClientOnly(s); TrySaveClient(); };
+        Model.UseStore(store, remote);
+    }
+
+    /// <summary>Back to the local database (logout from Rackline Server).</summary>
+    public async void LeaveRemote()
+    {
+        var remote = _remote;
+        if (remote == null || _localStore == null) return;
+        _remote = null;
+        Services.Licensing.Remote = null;
+        _hub?.Dispose();
+        Services.Secrets.Protector = new Services.DpapiUserProtector();
+        _hub = new Services.ServiceHub(_localStore, new Infrastructure.DispatcherUiContext(Dispatcher), engine: true);
+        WireHub();
+        _hub.Receiver.Restart();
+        Model.UseStore(_localStore, null);
+        try { await remote.DisposeAsync(); } catch (Exception) { /* closing */ }
+    }
+
+    public static void TrySaveClient()
+    {
+        try { Client.Save(DataFolder); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* next save */ }
     }
 
     public void ShowMainWindow()

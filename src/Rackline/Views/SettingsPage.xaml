@@ -183,7 +183,7 @@
                     </StackPanel>
                 </StackPanel>
             </Border>
-            <Border Style="{StaticResource Card}" Padding="20" Margin="0,18,0,0">
+            <Border Style="{StaticResource Card}" Padding="20" Margin="0,18,0,0" Visibility="{Binding IsLocal, Converter={StaticResource BoolVis}}">
                 <StackPanel>
                     <TextBlock Text="Dane lokalne" Style="{StaticResource CardTitle}"/>
                     <TextBlock Text="Aplikacja działa bez zewnętrznej bazy. Wszystkie dane są zapisywane w pliku JSON na tym komputerze:" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,8"/>
@@ -592,6 +592,67 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Rackline Server (3.18) -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,20,0,0" Visibility="{Binding IsServerTab, Converter={StaticResource BoolVis}}">
+            <StackPanel MaxWidth="760" HorizontalAlignment="Left">
+                <!-- Local database: move it to a server -->
+                <Border Style="{StaticResource Card}" Padding="20" Visibility="{Binding IsLocal, Converter={StaticResource BoolVis}}">
+                    <StackPanel>
+                        <TextBlock Text="Przenieś bazę na serwer Rackline" Style="{StaticResource CardTitle}"/>
+                        <TextBlock Text="Rackline Server (Windows lub Linux) przejmuje monitoring, kopie i powiadomienia, a aplikacje całego zespołu pracują na jednej, zaszyfrowanej bazie. Baza na tym komputerze zostaje bez zmian."
+                                   Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        <TextBlock Text="Na pustym serwerze podaj kod konfiguracji z pliku setup.code (folder kluczy serwera). Na serwerze, który ma już konta, zaloguj się kontem administratora — dodane zostanie tylko to, czego serwer jeszcze nie ma."
+                                   Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                            <Button Style="{StaticResource BtnPrimary}" Content="Przenieś bazę na serwer…" Command="{Binding MigrateCommand}"/>
+                        </StackPanel>
+                        <Border Style="{StaticResource Tile}" Margin="0,14,0,0" Visibility="{Binding MigrationStatus, Converter={StaticResource NullVis}}">
+                            <TextBlock Text="{Binding MigrationStatus}" TextWrapping="Wrap"/>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- Connected: the connection -->
+                <Border Style="{StaticResource Card}" Padding="20" Visibility="{Binding IsRemote, Converter={StaticResource BoolVis}}">
+                    <StackPanel>
+                        <TextBlock Text="Połączenie z serwerem" Style="{StaticResource CardTitle}"/>
+                        <TextBlock Text="{Binding ServerConnectionText}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        <TextBlock Text="Adres" FontWeight="SemiBold" Margin="0,14,0,4"/>
+                        <Border Style="{StaticResource Tile}"><TextBlock Text="{Binding ServerAddressText}" FontFamily="{StaticResource FontMono}" FontSize="12" TextWrapping="Wrap"/></Border>
+                        <TextBlock Text="Certyfikat serwera (SHA-256)" FontWeight="SemiBold" Margin="0,12,0,4"/>
+                        <Border Style="{StaticResource Tile}"><TextBlock Text="{Binding ServerFingerprintText}" FontFamily="{StaticResource FontMono}" FontSize="11" TextWrapping="Wrap"/></Border>
+                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                            <Button Style="{StaticResource BtnBase}" Content="Wróć do bazy lokalnej" Command="{Binding LeaveServerCommand}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Connected: the server's keys (administrators) -->
+                <Border Style="{StaticResource Card}" Padding="20" Margin="0,18,0,0" Visibility="{Binding IsRemote, Converter={StaticResource BoolVis}}">
+                    <StackPanel>
+                        <TextBlock Text="Bezpieczeństwo serwera" Style="{StaticResource CardTitle}"/>
+                        <TextBlock Text="Baza, historia i kopie konfiguracji są na serwerze zaszyfrowane kluczem danych. Klucz danych jest zabezpieczony kluczem tej instalacji serwera; kopia danych bez folderu kluczy jest nieczytelna."
+                                   Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        <Border Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource WarnBorder}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,14,0,0"
+                                Visibility="{Binding HasRecoveryKey, Converter={StaticResource BoolVis}}">
+                            <StackPanel>
+                                <TextBlock Text="Klucz odzyskiwania — zapisz go teraz" FontWeight="SemiBold" Foreground="{DynamicResource WarnTextStrong}"/>
+                                <TextBlock Text="Pozwala odczytać dane po utracie folderu kluczy (np. przeniesienie na nowy serwer: rackline-server recover). Serwer pokazuje go tylko do potwierdzenia."
+                                           TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource WarnTextStrong}" Margin="0,6,0,0"/>
+                                <TextBox Text="{Binding RecoveryKey, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource FontMono}" FontSize="14" FontWeight="SemiBold"
+                                         BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Text}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                                <Button Style="{StaticResource BtnPrimary}" Height="32" Padding="14,0" Content="Zapisałem klucz" HorizontalAlignment="Left" Margin="0,10,0,0" Command="{Binding AckRecoveryCommand}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Tile}" Margin="0,14,0,0" Visibility="{Binding SecurityInfo, Converter={StaticResource NullVis}}">
+                            <TextBlock Text="{Binding SecurityInfo}" FontFamily="{StaticResource FontMono}" FontSize="12" TextWrapping="Wrap"/>
+                        </Border>
+                        <TextBlock Text="Widoczne dla administratorów." Style="{StaticResource Hint}" Margin="0,10,0,0"/>
                     </StackPanel>
                 </Border>
             </StackPanel>

@@ -14,6 +14,14 @@ namespace Rackline.Data;
 /// a readable key column and the record as JSON (secrets inside stay DPAPI-encrypted / PBKDF2-hashed).
 /// A daily copy goes to backups\ (14 days). An older rackline-db.json is imported once and kept as a backup.
 /// </summary>
+/// <summary>Where the database lives when it is not the local SQLite file: Rackline Server (3.18).</summary>
+public interface IStoreBackend
+{
+    AppDatabase Load();
+    /// <summary>Called on the UI thread after every change; sends what changed.</summary>
+    void Save(AppDatabase db);
+}
+
 public sealed class LocalStore
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = false };
@@ -35,6 +43,10 @@ public sealed class LocalStore
 
     /// <summary>Contents of a new database (default: sample data and the installer's administrator). Rackline Server starts empty.</summary>
     public Func<AppDatabase>? CreateNew { get; init; }
+
+    /// <summary>Rackline Server (3.18): the database is the server's; nothing is written to the local file.</summary>
+    public IStoreBackend? Backend { get; init; }
+    public bool IsRemote => Backend != null;
 
     /// <summary>The data key of an encrypted database (Rackline Server), for the history database next to it.</summary>
     internal byte[]? Key => _key;
@@ -102,6 +114,7 @@ public sealed class LocalStore
     /// <summary>Loads the database: SQLite, else a one-time import of the old JSON file, else sample data.</summary>
     public void Load()
     {
+        if (Backend != null) { Db = Backend.Load(); return; }
         System.IO.Directory.CreateDirectory(Directory);
         if (File.Exists(FilePath))
         {
@@ -230,6 +243,7 @@ public sealed class LocalStore
     /// <summary>Writes all changed tables in a single transaction.</summary>
     public void Save()
     {
+        if (Backend != null) { Backend.Save(Db); Saved?.Invoke(); return; }
         lock (_gate)
         {
             System.IO.Directory.CreateDirectory(Directory);
@@ -287,6 +301,7 @@ public sealed class LocalStore
     /// <summary>Once a day: consistent copy (SQLite online backup) to backups\rackline-yyyyMMdd.db, keeping 14 days.</summary>
     public void BackupIfDue()
     {
+        if (Backend != null) return;   // the server keeps its own copies
         try
         {
             System.IO.Directory.CreateDirectory(BackupsDirectory);
@@ -314,6 +329,7 @@ public sealed class LocalStore
     /// <summary>Writes a complete database (restore from a Rackline backup) into a new rackline.db.</summary>
     public void ReplaceWith(AppDatabase db)
     {
+        if (Backend != null) throw new InvalidOperationException(L.T("Baza jest na serwerze Rackline — tej operacji nie wykonuje się w aplikacji."));
         System.IO.Directory.CreateDirectory(Directory);
         Db = db;
         _lastWritten.Clear();
@@ -326,6 +342,7 @@ public sealed class LocalStore
     /// <summary>Discards all local data and restores the sample data.</summary>
     public void Reset()
     {
+        if (Backend != null) throw new InvalidOperationException(L.T("Baza jest na serwerze Rackline — tej operacji nie wykonuje się w aplikacji."));
         Db = SeedData.Create();
         _lastWritten.Clear();
         Save();

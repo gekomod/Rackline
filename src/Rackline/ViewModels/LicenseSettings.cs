@@ -25,9 +25,20 @@ public sealed partial class SettingsViewModel
     public string LicenseRetention => L.T($"do {Lic.Limits.RetentionDays} dni (ustawione: {Db.Settings.RetentionDays})");
     public string LicenseModules => Lic.Limits.Reports ? L.T("Raporty PDF / e-mail, szablony MikroTik") : L.T("bez raportów i szablonów MikroTik");
     public string LicenseSupport => L.T(Lic.Limits.Support);
-    public string MachineId => Licensing.MachineId;
-    public bool HasLicenseKey => Db.Settings.LicenseKey != null;
-    public bool CanStartTrial => Lic.Tier == Services.LicenseTier.Customer && !Licensing.TrialUsed(Db.Settings);
+    public string MachineId => Shell.Remote?.LicenseMachineId ?? Licensing.MachineId;   // on Rackline Server: the server's installation
+    public bool HasLicenseKey => Shell.Remote?.LicenseHasKey ?? Db.Settings.LicenseKey != null;
+    public bool CanStartTrial => Shell.Remote?.LicenseCanStartTrial ?? (Lic.Tier == Services.LicenseTier.Customer && !Licensing.TrialUsed(Db.Settings));
+
+    /// <summary>Rackline Server: the license is the server's; the app asks the server to change it and reads it back.</summary>
+    private async Task<bool> RemoteLicenseAsync(Func<Data.RemoteBackend, Task<string?>> call, string done)
+    {
+        if (Shell.Remote is not { } r) return false;
+        var err = await call(r);
+        if (err == null) { try { await r.RefreshLicenseAsync(); } catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException) { } }
+        RaiseLicense();
+        Shell.ShowToast(err ?? done, err != null);
+        return true;
+    }
 
     private string _licenseInput = "";
     public string LicenseInput { get => _licenseInput; set => Set(ref _licenseInput, value); }
@@ -53,15 +64,17 @@ public sealed partial class SettingsViewModel
     }, () => Shell.IsAdmin);
     public RelayCommand RemoveLicenseCommand => _removeLic ??= new RelayCommand(() => Shell.Confirm(L.T("Usunąć licencję?"),
         L.T("Rackline wróci do planu Customer (lub trwającej wersji próbnej). Dane i monitoring zostają, ale nie dodasz urządzeń ani użytkowników ponad limity planu. Zachowaj klucz, aby móc go wprowadzić ponownie."),
-        L.T("Usuń licencję"), true, () =>
+        L.T("Usuń licencję"), true, async () =>
         {
+            if (await RemoteLicenseAsync(r => r.DeleteAsync("/api/license"), L.T("Usunięto licencję"))) return;
             Licensing.Remove(Db.Settings);
             Store.Save();
             RaiseLicense();
             Shell.ShowToast(L.T("Usunięto licencję"));
-        }), () => Shell.IsAdmin && Db.Settings.LicenseKey != null);
-    public RelayCommand StartTrialCommand => _trial ??= new RelayCommand(() =>
+        }), () => Shell.IsAdmin && HasLicenseKey);
+    public RelayCommand StartTrialCommand => _trial ??= new RelayCommand(async () =>
     {
+        if (await RemoteLicenseAsync(r => r.PostAsync("/api/license/trial"), L.T($"Włączono wersję próbną Pro na {Licensing.TrialDays} dni"))) return;
         if (Licensing.StartTrial(Db.Settings) is { } err) { Shell.ShowToast(err, true); return; }
         Store.Save();
         RaiseLicense();
@@ -76,6 +89,12 @@ public sealed partial class SettingsViewModel
     private void ActivateLicense(string text)
     {
         if (text.Trim().Length == 0) { Shell.ShowToast(L.T("Wklej klucz licencji albo wczytaj plik .lic"), true); return; }
+        if (Shell.Remote != null)
+        {
+            var key = text;
+            _ = RemoteLicenseAsync(r => r.PostAsync("/api/license", new { key }), L.T("Aktywowano licencję na serwerze Rackline")).ContinueWith(_ => LicenseInput = "", TaskScheduler.FromCurrentSynchronizationContext());
+            return;
+        }
         if (Licensing.Activate(Db.Settings, text) is { } err) { Shell.ShowToast(err, true); return; }
         Store.Save();
         LicenseInput = "";

@@ -35,9 +35,21 @@ public static class Licensing
 
     public static event Action? Changed;
 
+    /// <summary>An app connected to Rackline Server (3.18): the server's license, as the server reports it.</summary>
+    public static LicenseState? Remote { get => _remote; set { _remote = value; Changed?.Invoke(); } }
+    private static LicenseState? _remote;
+
+    /// <summary>The license state from the server's /api/license answer.</summary>
+    public static LicenseState FromServer(string tier, bool trial, string status, string? problem, int maxDevices, int maxUsers)
+    {
+        var t = Enum.TryParse<LicenseTier>(tier, out var parsed) ? parsed : LicenseTier.Customer;
+        return new LicenseState(t, null, trial, null, null, TierLimits.For(t), maxDevices, maxUsers, status, problem == null ? StatusKind.Ok : StatusKind.Warn, problem);
+    }
+
     /// <summary>License for the given settings (cached until the key, the trial or the date changes).</summary>
     public static LicenseState Current(AppSettings s)
     {
+        if (Remote != null) return Remote;
         if (_current != null && _forKey == s.LicenseKey && _forTrial == s.LicenseTrialStarted && _forDay == DateTime.Today) return _current;
         _forKey = s.LicenseKey; _forTrial = s.LicenseTrialStarted; _forDay = DateTime.Today;
         return _current = Evaluate(s.LicenseKey, s.LicenseTrialStarted, DateTime.Today);

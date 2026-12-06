@@ -76,8 +76,24 @@ public sealed class BackupsViewModel : PageViewModel
         ConfigInfo = "";
         if (IsConfigMode && Selected != null)
         {
-            var file = ConfigBackup.LatestFile(Store.ConfigsDirectory, Selected.Host);
-            if (file == null) ConfigInfo = L.T("Brak zapisanej kopii — kliknij „Pobierz teraz”.");
+            var file = Shell.Remote == null ? ConfigBackup.LatestFile(Store.ConfigsDirectory, Selected.Host) : null;
+            if (Shell.Remote is { } remote)
+            {
+                // Rackline Server keeps the backups (encrypted); the app reads the newest one through the API.
+                try
+                {
+                    var latest = remote.ConfigFiles(Selected.Host).LastOrDefault();
+                    if (latest == null) ConfigInfo = L.T("Brak zapisanej kopii — kliknij „Pobierz teraz”.");
+                    else
+                    {
+                        var lines = remote.ConfigText(Selected.Host, latest.Name).Replace("\r\n", "\n").Split('\n');
+                        ConfigInfo = L.T($"{latest.Name} · {lines.Length} linii · {latest.Size / 1024.0:0.#} KB · {latest.Time:dd.MM.yyyy HH:mm} · serwer Rackline");
+                        ConfigLines = lines.Take(5000).Select((t, i) => new DiffLine { Number = (i + 1).ToString(), Kind = ' ', Text = t }).ToList();
+                    }
+                }
+                catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException) { ConfigInfo = L.T($"Brak połączenia z serwerem Rackline: {ex.Message}"); }
+            }
+            else if (file == null) ConfigInfo = L.T("Brak zapisanej kopii — kliknij „Pobierz teraz”.");
             else
             {
                 var lines = Data.FileVault.ReadLines(file);
@@ -191,6 +207,7 @@ public sealed class BackupsViewModel : PageViewModel
     private void OpenFolder()
     {
         if (Selected == null) return;
+        if (Shell.Remote != null) { Shell.ShowToast(L.T("Kopie konfiguracji są na serwerze Rackline — folder jest dostępny na serwerze."), true); return; }
         var dir = ConfigBackup.FolderFor(Store.ConfigsDirectory, Selected.Host);
         if (!Directory.Exists(dir)) { Shell.ShowToast(L.T("Brak zapisanych wersji tego urządzenia."), true); return; }
         Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
@@ -226,7 +243,15 @@ public sealed partial class SettingsViewModel : PageViewModel
         EditCredentialCommand = new RelayCommand(p => { if (p is CredentialRow r) EditCredential(r.Profile); }, _ => Shell.IsAdmin);
         DeleteCredentialCommand = new RelayCommand(p => { if (p is CredentialRow r) DeleteCredential(r.Profile); }, _ => Shell.IsAdmin);
         MonitoringCommand = new RelayCommand(EditMonitoring, () => Shell.IsAdmin);
-        PollNowCommand = new RelayCommand(() => { Hub.Poller.PollNow(); Shell.ShowToast(L.T("Rozpoczęto odczyt wszystkich urządzeń")); });
+        PollNowCommand = new RelayCommand(async () =>
+        {
+            if (Shell.Remote is { } remote)
+            {
+                if (await remote.PostAsync("/api/poll") is { } err) { Shell.ShowToast(err, true); return; }
+            }
+            else Hub.Poller.PollNow();
+            Shell.ShowToast(L.T("Rozpoczęto odczyt wszystkich urządzeń"));
+        });
         // A file (rackline.db, history.db) is shown selected in its folder; a folder is opened.
         OpenFolderCommand = new RelayCommand(p =>
         {
@@ -241,7 +266,7 @@ public sealed partial class SettingsViewModel : PageViewModel
             Store.Save();
             Shell.ShowToast(L.T("Przywrócono dane przykładowe — zaloguj się ponownie"));
             App.Model.Logout();
-        }), () => Shell.IsAdmin);
+        }), () => Shell.IsAdmin && !Shell.IsRemote);
         ChangePasswordCommand = new RelayCommand(() => SetPassword(Shell.User));
         EditClientCommand = new RelayCommand(p => { if (p is ClientSummary c) EditClient(c.Client); }, _ => Shell.IsAdmin);
         DeleteClientCommand = new RelayCommand(p => { if (p is ClientSummary c) DeleteClient(c.Client); }, _ => Shell.IsAdmin);
@@ -259,8 +284,11 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public override string Title => L.T("Ustawienia");
     public override string NavKey => "settings";
-    public IReadOnlyList<string> Tabs { get; } = new[] { "Ogólne", "Użytkownicy i role", "Klienci", "Sejf poświadczeń", "Sondy", "Powiadomienia", "Progi alertów", "Kopia Rackline", "Licencja" };
-    public string Tab { get => _tab; set { if (Set(ref _tab, value)) foreach (var p in new[] { nameof(IsGeneral), nameof(IsUsers), nameof(IsClients), nameof(IsVault), nameof(IsProbes), nameof(IsNotify), nameof(IsThresholds), nameof(IsFullBackup), nameof(IsLicense) }) OnPropertyChanged(p); if (value == "Kopia Rackline") RaiseBackup(); if (value == "Licencja") RaiseLicense(); } }
+    /// <summary>Connected to Rackline Server the full backup is the server's (its folder, its schedule): no "Kopia Rackline" tab.</summary>
+    public IReadOnlyList<string> Tabs => Shell.IsRemote
+        ? new[] { "Ogólne", "Użytkownicy i role", "Klienci", "Sejf poświadczeń", "Sondy", "Powiadomienia", "Progi alertów", "Licencja", ServerTab }
+        : new[] { "Ogólne", "Użytkownicy i role", "Klienci", "Sejf poświadczeń", "Sondy", "Powiadomienia", "Progi alertów", "Kopia Rackline", "Licencja", ServerTab };
+    public string Tab { get => _tab; set { if (Set(ref _tab, value)) foreach (var p in new[] { nameof(IsGeneral), nameof(IsUsers), nameof(IsClients), nameof(IsVault), nameof(IsProbes), nameof(IsNotify), nameof(IsThresholds), nameof(IsFullBackup), nameof(IsLicense), nameof(IsServerTab) }) OnPropertyChanged(p); if (value == "Kopia Rackline") RaiseBackup(); if (value == "Licencja") RaiseLicense(); if (value == ServerTab) RaiseServer(); } }
     public bool IsNotify => Tab == "Powiadomienia";
     public bool IsThresholds => Tab == "Progi alertów";
     public bool IsGeneral => Tab == "Ogólne";
@@ -737,6 +765,14 @@ public sealed partial class SettingsViewModel : PageViewModel
         {
             if (v["pass"].Length < 8) return L.T("Hasło musi mieć co najmniej 8 znaków.");
             if (v["pass"] != v["pass2"]) return L.T("Hasła nie są identyczne.");
+            if (Shell.Remote is { } remote && u == Shell.User)
+            {
+                // Rackline Server: every account changes its own password there (other accounts: the administrators' table).
+                var pass = v["pass"];
+                _ = Task.Run(() => remote.PostAsync("/api/me/password", new { password = pass })).ContinueWith(t =>
+                    Shell.ShowToast(t.Result ?? L.T("Hasło zostało zmienione"), t.Result != null), TaskScheduler.FromCurrentSynchronizationContext());
+                return null;
+            }
             (u.PasswordSalt, u.PasswordHash) = PasswordHasher.Hash(v["pass"]);
             Shell.Save();
             Shell.ShowToast(L.T("Hasło zostało zmienione"));

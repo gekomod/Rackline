@@ -51,6 +51,15 @@ public static partial class DataApi
             return Results.StatusCode(result);
         }).RequirePermission(Access.Console);
 
+        // "Pobierz teraz" in the app: the server makes the backup (its credentials, its folder) and the rows reach every app.
+        api.MapPost("/devices/{host}/backup", async (string host, Engine e) =>
+        {
+            var run = await e.Thread.InvokeAsync(() => e.Store.Db.Devices.FirstOrDefault(x => x.Host == host) is { } d ? e.Hub.Backups.RunAsync(d) : null);
+            if (run == null) return Results.NotFound();
+            var o = await run;
+            return Results.Ok(new { changed = o.Changed, versions = o.Versions, error = o.Error });
+        }).RequirePermission(Access.Operate);
+
         api.MapGet("/history/query", (string host, int minutes, int? maxPoints, Engine e) =>
             Results.Ok(e.Hub.History.Query(host, TimeSpan.FromMinutes(Math.Clamp(minutes, 1, 60 * 24 * 400)), maxPoints ?? 240)));
         api.MapGet("/history/range", (string host, DateTime from, DateTime to, Engine e) => Results.Ok(e.Hub.History.Range(host, from, to)));
@@ -77,7 +86,7 @@ public static partial class DataApi
         api.MapGet("/license", async (Engine e) => Results.Ok(await e.Thread.InvokeAsync(() =>
         {
             var lic = Licensing.Current(e.Store.Db.Settings);
-            return new { tier = lic.TierName, status = lic.Status, problem = lic.Problem, trial = lic.IsTrial, machineId = Licensing.MachineId, installId = e.InstallId,
+            return new { tier = lic.TierName, tierId = lic.Tier.ToString(), status = lic.Status, problem = lic.Problem, trial = lic.IsTrial, machineId = Licensing.MachineId, installId = e.InstallId,
                          hasKey = e.Store.Db.Settings.LicenseKey != null, canStartTrial = lic.Tier == LicenseTier.Customer && !Licensing.TrialUsed(e.Store.Db.Settings),
                          devices = Licensing.CountDevices(e.Store.Db), maxDevices = lic.MaxDevices, users = Licensing.CountUsers(e.Store.Db), maxUsers = lic.MaxUsers };
         })));

@@ -11,7 +11,8 @@ public sealed class ServiceHub : IDisposable
 {
     public static ServiceHub Current { get; private set; } = null!;
 
-    public ServiceHub(LocalStore store, IUiContext ui)
+    /// <param name="engine">False in an app connected to Rackline Server (3.18): the server runs the schedules.</param>
+    public ServiceHub(LocalStore store, IUiContext ui, bool engine = true)
     {
         Store = store;
         Metrics = new HistoryStore(store.Directory, store.Key);
@@ -22,22 +23,25 @@ public sealed class ServiceHub : IDisposable
         Receiver = new EventReceiver(store, Metrics, ui);
         Scheduler = new Scheduler(store, Metrics, ui);
         _fullBackupTimer = ui.CreateTimer(TimeSpan.FromMinutes(20), () => FullBackupIfDueAsync());
-        _fullBackupTimer.Start();
-        Alerts.Changed += (alert, device, detail, resolved) =>
+        if (engine) _fullBackupTimer.Start();
+        else Notifier.Detach();   // Rackline Server sends e-mail / webhook notifications; the app shows its toasts
+        _onAlert = (alert, device, detail, resolved) =>
         {
             try
             {
                 Metrics.AddEvent(device.Host, device.Client, "alert", resolved ? StatusKind.Ok : alert.Severity,
                     resolved ? L.T($"{alert.Message} — rozwiązano") : alert.Message, detail.Split('|')[0]);
             }
-            catch (Microsoft.Data.Sqlite.SqliteException) { }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException or InvalidOperationException) { }
         };
+        Alerts.Changed += _onAlert;
         // 3.9: hardware alerts used to be titled differently from their key and were never matched (re-raised, not resolved).
         foreach (var a in store.Db.Alerts.Where(a => !a.IsResolved && a.Message is "Krytyczny stan sprzętu" or "Ostrzeżenie sprzętowe"))
             a.Message = a.Message == "Krytyczny stan sprzętu" ? "Stan sprzętu: krytyczny" : "Stan sprzętu: ostrzeżenie";
         Current = this;
     }
 
+    private readonly Action<Alert, Device, string, bool> _onAlert;
     public Discovery Discovery { get; }
     public Notifier Notifier { get; }
     private readonly IUiTimer _fullBackupTimer;
@@ -96,6 +100,8 @@ public sealed class ServiceHub : IDisposable
     public void Dispose()
     {
         _fullBackupTimer.Stop();
+        Notifier.Detach();
+        Alerts.Changed -= _onAlert;   // a new hub replaces this one when the app connects to / leaves Rackline Server
         Poller.Dispose();
         Receiver.Dispose();
         try { Metrics.Flush(); } catch { /* best effort on exit */ }
@@ -509,11 +515,15 @@ public sealed class BackupService
         _ui = ui;
     }
 
+    /// <summary>An app connected to Rackline Server (3.18): backups are made by the server.</summary>
+    public Func<Device, Task<ConfigBackup.Outcome>>? Remote { get; set; }
+
     public bool CanBackup(Device d) => !d.IsDemo && d.Access != "xiaomi" && Creds.For(_store.Db, d) is { Username.Length: > 0 };
 
     /// <summary>Backs up one device; applies the result to the database on the UI thread.</summary>
     public async Task<ConfigBackup.Outcome> RunAsync(Device d)
     {
+        if (Remote != null) return await Remote(d);   // Rackline Server makes the backup and sends the rows back
         var cred = Creds.For(_store.Db, d);
         ConfigBackup.Outcome outcome;
         if (d.IsDemo) outcome = new(false, 0, null, L.T("Urządzenie przykładowe — kopia niedostępna."));
