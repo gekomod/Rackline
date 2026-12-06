@@ -28,10 +28,22 @@ public sealed class FakeRedfish : IDisposable
     public bool Expand { get; set; } = true;
     public string ETag { get; set; } = "W/\"1234\"";
     public List<string> Inventory { get; } = new();
-    /// <summary>JSON bodies of the task, one per GET; the last one repeats. "404" answers Not Found, "down" drops the connection.</summary>
+    /// <summary>JSON bodies of the task, one per GET; the last one repeats. "404" answers Not Found, "down" drops the connection,
+    /// "503" / "401" answer that status, "202|{json}" answers the body with that status.</summary>
     public List<string> TaskStates { get; } = new();
     public string TaskPath { get; set; } = "/redfish/v1/TaskService/Tasks/JID_100";
     public string UploadError { get; set; } = "";
+    public string SimpleUpdateError { get; set; } = "";
+    /// <summary>$expand answers 501 Not Implemented (iDRAC8).</summary>
+    public bool ExpandUnsupported { get; set; }
+    /// <summary>No UpdateService in the service root; inventory under /Systems/…/FirmwareInventory in the iLO 4 OEM format.</summary>
+    public string? Ilo4Inventory { get; set; }
+    public string[] ResetTypes { get; set; } = { "On", "GracefulRestart", "ForceRestart" };
+    /// <summary>Location of the started update ("TaskMonitors/…" on some DMTF services); the body may carry the Task id.</summary>
+    public string? UploadLocation { get; set; }
+    public string UploadBody { get; set; } = "{}";
+    public List<string> Deletes { get; } = new();
+    public List<string> RequestContentTypes { get; } = new();
 
     public sealed record Part(string Name, string? FileName, string ContentType, byte[] Data) { public string Text => Encoding.UTF8.GetString(Data); }
     public sealed record Upload(string Path, Dictionary<string, string> Headers, List<Part> Parts);
@@ -91,11 +103,14 @@ public sealed class FakeRedfish : IDisposable
         {
             switch (path)
             {
-                case "/redfish/v1": Json(c, $"{{\"Systems\":{Ref("/redfish/v1/Systems")},\"Managers\":{Ref("/redfish/v1/Managers")},\"UpdateService\":{Ref("/redfish/v1/UpdateService")}}}"); return true;
+                case "/redfish/v1":
+                    Json(c, $"{{\"Systems\":{Ref("/redfish/v1/Systems")},\"Managers\":{Ref("/redfish/v1/Managers")}{(Ilo4Inventory == null ? $",\"UpdateService\":{Ref("/redfish/v1/UpdateService")}" : "")}}}");
+                    return true;
+                case "/redfish/v1/Systems/System.Embedded.1/FirmwareInventory" when Ilo4Inventory != null: Json(c, Ilo4Inventory); return true;
                 case "/redfish/v1/Systems": Json(c, $"{{\"Members\":[{Ref("/redfish/v1/Systems/System.Embedded.1")}]}}"); return true;
                 case "/redfish/v1/Systems/System.Embedded.1":
                     var oem = DellSystemId is int id ? $",\"Oem\":{{\"Dell\":{{\"DellSystem\":{{\"SystemID\":{id}}}}}}}" : "";
-                    Json(c, $"{{\"Manufacturer\":\"{Manufacturer}\",\"Model\":\"{Model}\",\"PowerState\":\"On\",\"Actions\":{{\"#ComputerSystem.Reset\":{{\"target\":\"/redfish/v1/Systems/System.Embedded.1/Actions/ComputerSystem.Reset\",\"ResetType@Redfish.AllowableValues\":[\"On\",\"GracefulRestart\",\"ForceRestart\"]}}}}{oem}}}");
+                    Json(c, $"{{\"Manufacturer\":\"{Manufacturer}\",\"Model\":\"{Model}\",\"PowerState\":\"On\",\"Actions\":{{\"#ComputerSystem.Reset\":{{\"target\":\"/redfish/v1/Systems/System.Embedded.1/Actions/ComputerSystem.Reset\",\"ResetType@Redfish.AllowableValues\":[{string.Join(",", ResetTypes.Select(t => "\"" + t + "\""))}]}}}}{oem}}}");
                     return true;
                 case "/redfish/v1/Managers": Json(c, $"{{\"Members\":[{Ref("/redfish/v1/Managers/1")}]}}"); return true;
                 case "/redfish/v1/Managers/1": Json(c, $"{{\"Model\":\"{ManagerModel}\",\"FirmwareVersion\":\"{ManagerFirmware}\"}}"); return true;
@@ -107,6 +122,7 @@ public sealed class FakeRedfish : IDisposable
                     Json(c, "{" + string.Join(",", props) + "}");
                     return true;
                 case "/redfish/v1/UpdateService/FirmwareInventory":
+                    if (ExpandUnsupported && query.Contains("expand")) { Json(c, "{\"error\":{\"message\":\"Query parameter $expand is not supported\"}}", 501); return true; }
                     c.Response.Headers["ETag"] = ETag;
                     var expanded = Expand && query.Contains("expand");
                     var members = Inventory.Select(i => expanded ? i : Ref(JsonDocument.Parse(i).RootElement.GetProperty("@odata.id").GetString()!));
@@ -125,7 +141,8 @@ public sealed class FakeRedfish : IDisposable
                 var state = TaskStates.Count == 0 ? "{\"TaskState\":\"Completed\"}" : TaskStates[Math.Min(_taskReads, TaskStates.Count - 1)];
                 _taskReads++;
                 if (state == "down") return false;
-                if (state == "404") { Json(c, "{}", 404); return true; }
+                if (state is "404" or "503" or "401") { Json(c, "{}", int.Parse(state)); return true; }
+                if (state.Contains('|')) { var code = state[..state.IndexOf('|')]; Json(c, state[(state.IndexOf('|') + 1)..], int.Parse(code)); return true; }
                 Json(c, state);
                 return true;
             }
@@ -137,6 +154,7 @@ public sealed class FakeRedfish : IDisposable
             if (path == "/redfish/v1/UpdateService/Actions/UpdateService.SimpleUpdate")
             {
                 SimpleUpdates.Add(new StreamReader(c.Request.InputStream).ReadToEnd());
+                if (SimpleUpdateError.Length > 0) { Json(c, SimpleUpdateError, 400); return true; }
                 c.Response.Headers["Location"] = TaskPath;
                 Json(c, "{}", 202);
                 return true;
@@ -150,6 +168,7 @@ public sealed class FakeRedfish : IDisposable
             if (path == MultipartUri || path == PushUri)
             {
                 var headers = c.Request.Headers.AllKeys.Where(k => k != null).ToDictionary(k => k!, k => c.Request.Headers[k]!);
+                RequestContentTypes.Add(c.Request.ContentType ?? "");
                 using var ms = new MemoryStream();
                 c.Request.InputStream.CopyTo(ms);
                 Uploads.Add(new Upload(path, headers, ParseMultipart(c.Request.ContentType ?? "", ms.ToArray())));
@@ -161,10 +180,16 @@ public sealed class FakeRedfish : IDisposable
                     Json(c, "{\"Id\":\"Available-159-2.29.3\"}", 201);
                     return true;
                 }
-                c.Response.Headers["Location"] = TaskPath;
-                Json(c, "{}", 202);
+                c.Response.Headers["Location"] = UploadLocation ?? TaskPath;
+                Json(c, UploadBody, 202);
                 return true;
             }
+        }
+        if (method == "DELETE")
+        {
+            Deletes.Add(path);
+            Json(c, "{}", 200);
+            return true;
         }
         Json(c, "{}", 405);
         return true;
@@ -173,7 +198,9 @@ public sealed class FakeRedfish : IDisposable
     private static List<Part> ParseMultipart(string contentType, byte[] body)
     {
         var parts = new List<Part>();
-        var b = Regex.Match(contentType, "boundary=\"?([^\";]+)\"?").Groups[1].Value;
+        // Some BMCs do not accept a quoted boundary.
+        if (contentType.Contains("boundary=\"")) return parts;
+        var b = Regex.Match(contentType, "boundary=([^\";]+)").Groups[1].Value;
         if (b.Length == 0) return parts;
         var text = Encoding.Latin1.GetString(body);
         foreach (var chunk in text.Split("--" + b))
@@ -183,8 +210,11 @@ public sealed class FakeRedfish : IDisposable
             var head = chunk[..sep];
             var data = chunk[(sep + 4)..];
             if (data.EndsWith("\r\n")) data = data[..^2];
-            var name = Regex.Match(head, "name=\"?([^\";\r\n]+)\"?").Groups[1].Value;
-            var file = Regex.Match(head, "filename=\"?([^\";\r\n]+)\"?") is { Success: true } f ? f.Groups[1].Value : null;
+            // Strict like BMC parsers: quoted name/filename, no RFC 5987 filename*.
+            if (head.Contains("filename*")) continue;
+            var name = Regex.Match(head, "; name=\"([^\"]+)\"").Groups[1].Value;
+            if (name.Length == 0) continue;
+            var file = Regex.Match(head, "filename=\"([^\"]+)\"") is { Success: true } f ? f.Groups[1].Value : null;
             var type = Regex.Match(head, "Content-Type:\\s*([^\r\n]+)", RegexOptions.IgnoreCase).Groups[1].Value;
             parts.Add(new Part(name, file, type, Encoding.Latin1.GetBytes(data)));
         }

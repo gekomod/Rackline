@@ -28,12 +28,24 @@ public sealed class FirmwareCatalogStore
     /// <summary>HttpClient for vendor downloads: normal certificate checks, generic agent name, long timeout for packages.</summary>
     public static HttpClient NewClient()
     {
-        var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+        // Dell DUPs reach 1 GB (RAID, iDRAC): 2 h covers a slow link; a stalled transfer ends as a readable timeout error.
+        var http = new HttpClient { Timeout = TimeSpan.FromHours(2) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("Rackline");
         return http;
     }
 
     public async Task<FwCatalogResult> ForAsync(FwController c, bool refresh, CancellationToken ct)
+    {
+        try { return await Load(c, refresh, ct); }
+        catch (Exception ex) when (ex is InvalidDataException or System.Xml.XmlException or System.Text.Json.JsonException or EndOfStreamException)
+        {
+            // A proxy page or a cut download in the cache: drop it so the next refresh fetches a fresh copy.
+            foreach (var f in Directory.Exists(_dir) ? Directory.GetFiles(_dir, c.Vendor + "-*") : Array.Empty<string>()) try { File.Delete(f); } catch (IOException) { }
+            return new(null, $"Katalog producenta jest uszkodzony ({ex.Message}) — kliknij „Odśwież”, aby pobrać go ponownie.");
+        }
+    }
+
+    private async Task<FwCatalogResult> Load(FwController c, bool refresh, CancellationToken ct)
     {
         switch (c.Vendor)
         {
@@ -94,18 +106,37 @@ public static class FirmwareDownload
 
     public static bool IsPackageFile(string name) => Extensions.Any(e => name.EndsWith(e, StringComparison.OrdinalIgnoreCase));
 
+    private const long ReportEvery = 1 << 20;
+    public static readonly TimeSpan KeepDownloads = TimeSpan.FromDays(1);
+
+    /// <summary>Removes per-install folders left behind by a crash or a closed app.</summary>
+    private static void CleanUp(string folder)
+    {
+        if (!Directory.Exists(folder)) return;
+        foreach (var d in Directory.GetDirectories(folder))
+            if (DateTime.Now - Directory.GetLastWriteTime(d) > KeepDownloads)
+                try { Directory.Delete(d, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Downloads into its own subfolder of <paramref name="folder"/>, so two installs of the same package never share a file.</summary>
     public static async Task<string> DownloadAsync(HttpClient http, FwPackage p, string folder, IProgress<long>? progress, CancellationToken ct)
     {
         var uri = new Uri(p.Url);
         if (uri.Scheme != Uri.UriSchemeHttps && !uri.IsLoopback) throw new InvalidDataException("Pakiet musi być pobierany przez HTTPS.");
-        Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, string.Concat(p.FileName.Split(Path.GetInvalidFileNameChars())));
+        // Only .fwpkg (signed ZIP checked by iLO) may come without a checksum; Dell lists SHA-256 / MD5 for every DUP.
+        if (p.Sha256 == null && p.Md5 == null && !p.FileName.EndsWith(".fwpkg", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"Katalog nie podaje sumy kontrolnej pakietu {p.FileName} — instalacja z katalogu przerwana. Możesz pobrać pakiet sam i wgrać go z pliku.");
+        CleanUp(folder);
+        var dir = Path.Combine(folder, Guid.NewGuid().ToString("N")[..12]);
+        Directory.CreateDirectory(dir);
+        var name = string.Concat(p.FileName.Split(Path.GetInvalidFileNameChars())).Trim('.', ' ');
+        var path = Path.Combine(dir, name.Length > 0 ? name : "package.bin");
         var tmp = path + ".part";
         try
         {
             using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
-            long total = 0;
+            long total = 0, reported = 0;
             var head = new byte[4];
             var headLen = 0;
             using (var resp = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct))
@@ -122,9 +153,10 @@ public static class FirmwareDownload
                     md5.AppendData(buf, 0, n);
                     await dst.WriteAsync(buf.AsMemory(0, n), ct);
                     total += n;
-                    progress?.Report(total);
+                    if (total - reported >= ReportEvery) { reported = total; progress?.Report(total); }
                 }
             }
+            if (reported != total) progress?.Report(total);
             if (p.Size > 0 && total != p.Size) throw new InvalidDataException($"Pobrany plik ma {total} B, katalog podaje {p.Size} B — instalacja przerwana.");
             if (p.Sha256 != null && Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant() != p.Sha256)
                 throw new InvalidDataException("Suma SHA-256 pobranego pliku nie zgadza się z katalogiem producenta — instalacja przerwana.");
@@ -137,9 +169,11 @@ public static class FirmwareDownload
             File.Move(tmp, path, overwrite: true);
             return path;
         }
-        catch
+        catch (Exception ex)
         {
-            try { File.Delete(tmp); } catch (IOException) { }
+            try { Directory.Delete(dir, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            if (ex is OperationCanceledException && !ct.IsCancellationRequested)
+                throw new HttpRequestException($"Pobieranie {p.FileName} przerwane — przekroczono czas oczekiwania na serwer producenta. Spróbuj ponownie.", ex);
             throw;
         }
     }

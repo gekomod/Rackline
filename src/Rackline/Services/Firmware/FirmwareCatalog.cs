@@ -55,14 +55,17 @@ public static class DellCatalog
             // ReadFrom leaves the reader on the node after the element — no extra Read().
             var c = (XElement)XNode.ReadFrom(reader);
             var models = c.Element("SupportedSystems")?.Descendants("Model").ToList() ?? new List<XElement>();
-            var fits = models.Count == 0 || models.Any(m =>
+            // Components without systems are generic tools; applications (APAC), drivers and non-DUP files are not firmware for the controller.
+            var type = (string?)c.Element("ComponentType")?.Attribute("value");
+            if (type != null && type is not ("BIOS" or "FRMW")) continue;
+            var fits = models.Count > 0 && models.Any(m =>
                 (systemId != null && string.Equals((string?)m.Attribute("systemID"), systemId, StringComparison.OrdinalIgnoreCase))
                 || (systemId == null && shortModel.Length > 0 && string.Equals(m.Element("Display")?.Value.Trim(), shortModel, StringComparison.OrdinalIgnoreCase)));
             if (!fits) continue;
             var ids = c.Element("SupportedDevices")?.Elements("Device").Select(d => (string?)d.Attribute("componentID") ?? "").Where(s => s.Length > 0).Distinct().ToList() ?? new List<string>();
             var path = (string?)c.Attribute("path") ?? "";
-            if (path.Length == 0) continue;
-            if (models.Count > 0 && ((string?)c.Element("ComponentType")?.Attribute("value") == "BIOS" || ids.Contains("159"))) covered = true;
+            if (!path.EndsWith(".EXE", StringComparison.OrdinalIgnoreCase)) continue;
+            if (type == "BIOS" || ids.Contains("159")) covered = true;
             var crit = (string?)c.Element("Criticality")?.Attribute("value") switch { "2" => FwCriticality.Urgent, "3" => FwCriticality.Optional, _ => FwCriticality.Recommended };
             var hashAlg = (string?)c.Attribute("hashAlgorithm");
             list.Add(new FwPackage(
@@ -107,7 +110,7 @@ public static class HpeRepo
                 DateTime.TryParseExact(S("date"), "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null,
                 FwCriticality.Recommended, S("reboot_required").Equals("yes", StringComparison.OrdinalIgnoreCase),
                 (packageBase ?? Base(generation)) + Uri.EscapeDataString(p.Name), null, null, 0, "", Array.Empty<string>(), targets,
-                Regex.Match(description, @"\(([A-Z]\d{2})\)") is { Success: true } f ? f.Groups[1].Value : ""));
+                Regex.Match(description, @"\(([A-Z]\d{2}(?:/[A-Z]\d{2})*)\)") is { Success: true } f ? f.Groups[1].Value : ""));
         }
         return list;
     }

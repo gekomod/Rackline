@@ -7,7 +7,8 @@ namespace Rackline.Services.Firmware;
 /// <param name="Targets">HPE Oem.Hpe.Targets GUIDs (lower case).</param>
 public sealed record FwInstalled(string Id, string Name, string Version, bool Updateable, string ComponentId, IReadOnlyList<string> Targets);
 
-public enum FwStatus { Current, Update, NotInCatalog }
+/// <summary>Incomparable: the catalog has a package, but one of the versions has no dotted number ("A00") — never offered as an update.</summary>
+public enum FwStatus { Current, Update, NotInCatalog, Incomparable }
 
 public sealed record FwMatch(FwInstalled Item, FwPackage? Package, FwStatus Status);
 
@@ -50,13 +51,17 @@ public static class FirmwareMatch
             var candidates = item.ComponentId.Length > 0
                 ? all.Where(p => p.ComponentIds.Contains(item.ComponentId)).ToList()
                 : item.Targets.Count > 0 ? all.Where(p => p.Targets.Any(item.Targets.Contains)).ToList() : new List<FwPackage>();
-            // HPE system ROMs share one target GUID: keep the ROM family of this server ("U30").
-            if (Family(item.Version) is { } family && candidates.Any(p => p.Family.Length > 0))
-                candidates = candidates.Where(p => p.Family == family).ToList();
+            // HPE system ROMs share one target GUID: keep only packages of this server's ROM family ("U30"); a ROM whose
+            // family is unknown gets none — flashing another server's ROM is worse than not offering an update.
+            if (candidates.Any(p => p.Family.Length > 0))
+            {
+                var family = Family(item.Version);
+                candidates = candidates.Where(p => p.Family.Length > 0 && family != null && p.Family.Split('/').Contains(family)).ToList();
+            }
             var best = candidates.OrderByDescending(p => p, Comparer<FwPackage>.Create((p, q) => Compare(p.Version, q.Version) ?? 0))
                 .ThenByDescending(p => p.Released).FirstOrDefault();
             if (best == null) { result.Add(new FwMatch(item, null, FwStatus.NotInCatalog)); continue; }
-            result.Add(new FwMatch(item, best, Compare(best.Version, item.Version) > 0 ? FwStatus.Update : FwStatus.Current));
+            result.Add(new FwMatch(item, best, Compare(best.Version, item.Version) switch { > 0 => FwStatus.Update, null => FwStatus.Incomparable, _ => FwStatus.Current }));
         }
         return result;
     }

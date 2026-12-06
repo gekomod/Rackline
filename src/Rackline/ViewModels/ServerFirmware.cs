@@ -39,11 +39,13 @@ public sealed class ServerFirmwareViewModel : ObservableObject
         _delay = delay ?? ((t, ct) => Task.Delay(t, ct));
         RefreshCommand = new RelayCommand(() => _ = LoadAsync(refreshCatalog: true), () => !Busy);
         InstallFileCommand = new RelayCommand(InstallFile, () => !Busy && CanInstall);
-        RestartCommand = new RelayCommand(Restart, () => !Busy && CanRestart);
+        RestartCommand = new RelayCommand(Restart, () => !Busy && CanRestart && !IsInstalling);
         OpenPanelCommand = new RelayCommand(() => Open($"https://{_device.Ip}"));
     }
 
     public static bool Supported(Device d, CredentialProfile? cred) => RedfishProbe.CanUse(d, cred);
+
+    private bool IsInstalling { get { lock (Installing) return Installing.Contains(_device); } }
 
     public bool Busy { get => _busy; private set { if (Set(ref _busy, value)) CommandManager.InvalidateRequerySuggested(); } }
     public string? Error { get => _error; private set => Set(ref _error, value); }
@@ -80,10 +82,12 @@ public sealed class ServerFirmwareViewModel : ObservableObject
         if (s == null) { Error = "Brak loginu kontrolera (iDRAC / iLO) — uzupełnij w edycji urządzenia."; return false; }
         Busy = true; Error = null; Message = what;
         try { await work(s); Message = null; return true; }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             Message = null;
-            Error = ex is RestException or InvalidOperationException or InvalidDataException or System.Net.Http.HttpRequestException or IOException ? ex.Message : $"{what.TrimEnd('…')}: {ex.Message}";
+            // Nothing here is cancelled by the user: a cancellation is an HttpClient timeout.
+            Error = ex is OperationCanceledException ? $"{what.TrimEnd('…')}: przekroczono czas oczekiwania — spróbuj ponownie."
+                : ex is RestException or InvalidOperationException or InvalidDataException or System.Net.Http.HttpRequestException or IOException ? ex.Message : $"{what.TrimEnd('…')}: {ex.Message}";
             return false;
         }
         finally { Busy = false; }
@@ -108,7 +112,7 @@ public sealed class ServerFirmwareViewModel : ObservableObject
         Rows.Clear();
         foreach (var m in matches.OrderBy(m => m.Status == FwStatus.Update ? 0 : 1).ThenByDescending(m => m.Package?.Criticality).ThenBy(m => m.Item.Name, StringComparer.CurrentCultureIgnoreCase))
             Rows.Add(new FirmwareItemRow(m, packages.Count > 0,
-                m.Status == FwStatus.Update && CanInstall ? new RelayCommand(() => Install(m), () => !Busy) : null,
+                m.Status == FwStatus.Update && CanInstall && m.Item.Updateable ? new RelayCommand(() => Install(m), () => !Busy) : null,
                 m.Status == FwStatus.Update && !CanInstall && m.Package != null ? new RelayCommand(() => Open(m.Package.Url)) : null,
                 m.Package is { InfoUrl.Length: > 0 } p ? new RelayCommand(() => Open(p.InfoUrl)) : null));
         var updates = matches.Count(m => m.Status == FwStatus.Update);
@@ -129,6 +133,13 @@ public sealed class ServerFirmwareViewModel : ObservableObject
         foreach (var n in new[] { nameof(HasRows), nameof(Title), nameof(ControllerText), nameof(CatalogText), nameof(MethodText), nameof(CanInstall) }) OnPropertyChanged(n);
         CommandManager.InvalidateRequerySuggested();
     }
+
+    /// <summary>
+    /// iLO and other DMTF services finish an OnReset task as "Completed" once the package is staged: when the version read
+    /// afterwards is still the old one, the update is waiting for the next boot.
+    /// </summary>
+    public static FwTaskState Outcome(FwTaskState state, bool applyNow, string before, string? after) =>
+        state == FwTaskState.Done && !applyNow && before.Length > 0 && after == before ? FwTaskState.Scheduled : state;
 
     /// <summary>"1 komponent", "3 komponenty", "5 komponentów", "22 komponenty".</summary>
     public static string Plural(int n, string one, string few, string many) =>
@@ -201,7 +212,12 @@ public sealed class ServerFirmwareViewModel : ObservableObject
                 _shell.ShowToast($"{_device.Host}: {Error}", true);
                 return;
             }
-            var (kind, text) = result!.State switch
+            // Read the controller again first: the versions decide the outcome, and the reload must not wipe the result's error.
+            await LoadAsync(refreshCatalog: false);
+            var after = _controller?.Items.FirstOrDefault(i => i.Id == item.Id && i.Id.Length > 0)?.Version
+                ?? _controller?.Items.FirstOrDefault(i => i.Name == item.Name)?.Version;
+            var state = Outcome(result!.State, applyNow, item.Version, after);
+            var (kind, text) = state switch
             {
                 FwTaskState.Done => (StatusKind.Info, $"Zaktualizowano firmware: {item.Name} ({versions})"),
                 FwTaskState.Scheduled => (StatusKind.Warn, $"Firmware {item.Name} ({versions}) zostanie zainstalowane przy następnym uruchomieniu serwera"),
@@ -209,20 +225,34 @@ public sealed class ServerFirmwareViewModel : ObservableObject
                 _ => (StatusKind.Warn, $"Nieznany wynik aktualizacji firmware: {item.Name}"),
             };
             ServiceHub.Current.Event(_device, "action", kind, text, $"{result.Message} · użytkownik Rackline: {_shell.User.Name}".TrimStart(' ', '·'));
-            _shell.ShowToast($"{_device.Host}: {text}{(result.State is FwTaskState.Failed or FwTaskState.Unknown && result.Message.Length > 0 ? " — " + result.Message : "")}", result.State == FwTaskState.Failed);
-            if (result.State == FwTaskState.Failed) Error = $"{text}: {result.Message}";
-            if (result.State == FwTaskState.Unknown) Error = result.Message;
-            CanRestart = CanRestart || result.State == FwTaskState.Scheduled;
-            await LoadAsync(refreshCatalog: false);
+            _shell.ShowToast($"{_device.Host}: {text}{(state is FwTaskState.Failed or FwTaskState.Unknown && result.Message.Length > 0 ? " — " + result.Message : "")}", state == FwTaskState.Failed);
+            if (state == FwTaskState.Failed) Error = $"{text}: {result.Message}";
+            if (state == FwTaskState.Unknown) Error = result.Message;
+            if (state == FwTaskState.Scheduled) Message = text + ".";
+            CanRestart = CanRestart || state == FwTaskState.Scheduled;
         }
         finally
         {
             if (file != null && !ownFile) TryDelete(file);
             lock (Installing) Installing.Remove(_device);
+            CommandManager.InvalidateRequerySuggested();
         }
     }
 
-    private static void TryDelete(string file) { try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+    /// <summary>Deletes a downloaded package and its per-install folder.</summary>
+    private void TryDelete(string file)
+    {
+        try
+        {
+            File.Delete(file);
+            var dir = Path.GetDirectoryName(file);
+            var parent = Path.GetDirectoryName(dir);
+            if (dir != null && parent != null && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(_downloads)), StringComparison.OrdinalIgnoreCase)
+                && !Directory.EnumerateFileSystemEntries(dir).Any())
+                Directory.Delete(dir);
+        }
+        catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
 
     private void Restart() => _shell.Confirm("Uruchomić serwer ponownie?",
         $"{_device.Host} uruchomi się ponownie (łagodnie, przez system operacyjny), a kontroler zainstaluje zaplanowane aktualizacje firmware. Usługi na serwerze będą niedostępne przez kilka–kilkanaście minut.",
@@ -249,6 +279,7 @@ public sealed class FirmwareItemRow
         {
             FwStatus.Update => m.Package!.Criticality == FwCriticality.Urgent ? "pilna aktualizacja" : "aktualizacja",
             FwStatus.Current => "aktualne",
+            FwStatus.Incomparable => "nie można porównać",
             _ => hasCatalog ? "brak w katalogu" : "",
         };
         Tone = m.Status switch { FwStatus.Update => m.Package!.Criticality == FwCriticality.Urgent ? "bad" : "warn", FwStatus.Current => "ok", _ => "" };
@@ -256,10 +287,11 @@ public sealed class FirmwareItemRow
     public FwMatch Match { get; }
     public string Name => Match.Item.Name;
     public string Installed => Match.Item.Version;
-    public string Available => Match.Status == FwStatus.Update ? Match.Package!.Version : "";
+    public string Available => Match.Status is FwStatus.Update or FwStatus.Incomparable ? Match.Package!.Version : "";
     public string Detail => Match.Package is { } p && Match.Status == FwStatus.Update
         ? string.Join(" · ", new[] { p.Released is DateTime d ? d.ToString("dd.MM.yyyy") : "", p.Criticality switch { FwCriticality.Urgent => "pilna", FwCriticality.Optional => "opcjonalna", _ => "zalecana" },
             p.RebootRequired ? "wymaga restartu" : "", p.Size > 0 ? Format.Bytes(p.Size) : "" }.Where(x => x.Length > 0))
+        : Match.Status == FwStatus.Incomparable ? "inny format numeru wersji — porównaj ręcznie"
         : Match.Item.Updateable ? "" : "nieaktualizowalny przez kontroler";
     public string Status { get; }
     public string Tone { get; }
