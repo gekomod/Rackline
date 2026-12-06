@@ -221,3 +221,52 @@ public class DiagnosticsTests
     public void Ssh_output_is_cleaned_of_terminal_codes()
         => Assert.Equal("SEQ HOST\n0 8.8.8.8", Diagnostics.CleanCli("\u001b[9999B SEQ HOST\r\n\u001b[m0 8.8.8.8\r\n\r\n"));
 }
+
+public class Review315Tests
+{
+    [Fact]
+    public void Ecmp_route_flags_with_plus_are_parsed()
+    {
+        var row = MikroTikPortDriver.ParseTerse("*1 As+ dst-address=0.0.0.0/0 gateway=10.0.0.1,10.0.0.2 distance=1").Single();
+        var r = Routing.Parse(row);
+        Assert.True(r.Active);
+        Assert.Equal("statyczna", r.Kind);
+        Assert.NotNull(Routing.Warning(r, null));
+    }
+
+    [Fact]
+    public void Bgp_established_flag_from_terse_output()
+    {
+        var row = MikroTikPortDriver.ParseTerse("*1 E name=\"isp-1\" remote.address=10.0.0.1 remote.as=65001").Single();
+        Assert.True(Routing.ParseBgp(row).Established);
+    }
+
+    [Theory]
+    [InlineData("::1%a;b")]
+    [InlineData("::1%a\"b")]
+    [InlineData("::1%a{b")]
+    [InlineData("::1%a$b")]
+    [InlineData("1.2.3")]
+    [InlineData("10")]
+    public void Ping_rejects_unsafe_or_partial_addresses(string address)
+        => Assert.Throws<ArgumentException>(() => Diagnostics.Ping(address, 3));
+
+    [Theory]
+    [InlineData("8.8.8.8")]
+    [InlineData("google.com")]
+    [InlineData("2001:db8::1")]
+    [InlineData("fe80::1%ether1")]
+    public void Ping_accepts_valid_targets(string address)
+        => Assert.Contains("address=", Diagnostics.Ping(address, 3).Cli);
+
+    [Theory]
+    [InlineData("99999999999G")]
+    [InlineData("999999999999999999999999999999999")]
+    public void Huge_rate_is_not_a_rate(string s) => Assert.Null(Queues.ParseRate(s));
+
+    [Theory]
+    [InlineData("192.168.1")]
+    [InlineData("192.168.88.5/24")]
+    public void Queue_target_typos_are_rejected(string target)
+        => Assert.Throws<ArgumentException>(() => Queues.Add("q", target, "1M", "1M", "", Array.Empty<SimpleQueue>()));
+}

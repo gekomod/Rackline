@@ -20,6 +20,7 @@ public sealed record TorchFlow(string Src, string Dst, string Service, long Tx, 
 public static class Diagnostics
 {
     private static readonly CultureInfo Pl = CultureInfo.GetCultureInfo("pl-PL");
+    private static readonly Regex V6 = new(@"^[0-9A-Fa-f:.]+(%[A-Za-z0-9._-]+)?$");
     private static readonly Regex Host = new(@"^[A-Za-z0-9]([A-Za-z0-9-]{0,62})(\.[A-Za-z0-9-]{1,63})*\.?$");
 
     private static string G(Dictionary<string, string> d, string k) => d.TryGetValue(k, out var v) ? v : "";
@@ -28,7 +29,11 @@ public static class Diagnostics
     private static string Target(string address)
     {
         address = address.Trim();
-        if (!(IPAddress.TryParse(address, out _) && !address.Any(char.IsWhiteSpace) || Host.IsMatch(address)))
+        // Only characters that are safe unquoted in the RouterOS CLI; digits-and-dots must be a full IPv4 address ("10", "1.2.3" are not).
+        var ok = RosValidate.IsIPv4(address)
+            || V6.IsMatch(address) && IPAddress.TryParse(address, out var a) && a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6
+            || Host.IsMatch(address) && !Regex.IsMatch(address, @"^[\d.]+$");
+        if (!ok)
             throw new ArgumentException($"Nieprawidłowy adres: „{address}” — podaj IP albo nazwę, np. 8.8.8.8 lub google.com.");
         return address;
     }

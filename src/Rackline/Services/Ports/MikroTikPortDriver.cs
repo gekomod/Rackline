@@ -80,7 +80,7 @@ public sealed class MikroTikPortDriver : IPortDriver
             foreach (var h in head)
                 if (h.StartsWith('*')) row[".id"] = h;
                 // Flags: X/D/R as booleans; all of them (also lower case: route kinds "DAc", "As", "Do") kept in "flags".
-                else if (Regex.IsMatch(h, "^[A-Za-z]+$"))
+                else if (Regex.IsMatch(h, @"^[A-Za-z]+\+?$")) // "+" = ECMP route (several gateways)
                 {
                     row["flags"] = (row.TryGetValue("flags", out var f) ? f : "") + h;
                     if (h.Contains('X')) row["disabled"] = "true";

@@ -42,7 +42,7 @@ public static class Routing
         new(G(d, "instance"), G(d, "area"), G(d, "address"), G(d, "interface"), G(d, "router-id"), G(d, "state"));
 
     public static BgpSession ParseBgp(Dictionary<string, string> d) =>
-        new(G(d, "name"), G(d, "remote.address"), G(d, "remote.as"), B(d, "established"), G(d, "uptime"), long.TryParse(G(d, "prefix-count"), out var p) ? p : null);
+        new(G(d, "name"), G(d, "remote.address"), G(d, "remote.as"), B(d, "established") || G(d, "flags").Contains('E'), G(d, "uptime"), long.TryParse(G(d, "prefix-count"), out var p) ? p : null);
 
     private static uint? Ip(string s) => RosValidate.IsIPv4(s) && IPAddress.TryParse(s, out var a) ? (uint)IPAddress.NetworkToHostOrder(BitConverter.ToInt32(a.GetAddressBytes(), 0)) : null;
 
@@ -59,19 +59,26 @@ public static class Routing
     private static bool Covers(string dst, string ip) =>
         Network(dst) is var (net, len) && Ip(ip) is uint a && (a & Mask(len)) == (net & Mask(len));
 
+    /// <summary>"10.50.0.0/16" as given, a plain address as /32; throws on bad CIDR or host bits set ("chodziło o …?").</summary>
+    internal static string CheckNetwork(string s, string what)
+    {
+        s = s.Trim();
+        if (RosValidate.IsIPv4(s)) s += "/32";
+        if (Network(s) is not var (net, len))
+            throw new ArgumentException($"Nieprawidłowa {what}: „{s}” — podaj np. 10.50.0.0/16, 0.0.0.0/0 albo pojedynczy adres.");
+        if ((net & Mask(len)) != net)
+        {
+            var fixedNet = new IPAddress(BitConverter.GetBytes(IPAddress.HostToNetworkOrder((int)(net & Mask(len))))).ToString();
+            throw new ArgumentException($"Sieć „{s}” ma ustawione bity hosta — chodziło o {fixedNet}/{len}?");
+        }
+        return s;
+    }
+
     private static readonly Regex TableName = new("^[A-Za-z0-9_.-]{1,64}$");
 
     public static RosOp AddStatic(string dst, string gateway, string distance, string table, string comment, IEnumerable<RouteEntry> existing)
     {
-        dst = dst.Trim();
-        if (RosValidate.IsIPv4(dst)) dst += "/32";
-        if (Network(dst) is not var (net, len))
-            throw new ArgumentException($"Nieprawidłowa sieć docelowa: „{dst}” — podaj np. 10.50.0.0/16, 0.0.0.0/0 albo pojedynczy adres.");
-        if ((net & Mask(len)) != net)
-        {
-            var fixedNet = new IPAddress(BitConverter.GetBytes(IPAddress.HostToNetworkOrder((int)(net & Mask(len))))).ToString();
-            throw new ArgumentException($"Sieć „{dst}” ma ustawione bity hosta — chodziło o {fixedNet}/{len}?");
-        }
+        dst = CheckNetwork(dst, "sieć docelowa");
         gateway = gateway.Trim();
         if (gateway.Length == 0) throw new ArgumentException("Podaj bramę: adres następnego routera (np. 192.168.88.2) albo interfejs (np. wg1).");
         if (!RosValidate.IsIPv4(gateway)) gateway = RosValidate.Interface(gateway);

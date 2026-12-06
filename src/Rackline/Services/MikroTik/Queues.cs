@@ -23,9 +23,10 @@ public static class Queues
     public static long? ParseRate(string s)
     {
         var m = Rate.Match(s.Trim());
-        if (!m.Success) return null;
+        if (!m.Success || m.Groups[1].Value.Length > 15) return null;
         var mult = m.Groups[2].Value switch { "k" or "K" => 1_000m, "M" => 1_000_000m, "G" => 1_000_000_000m, _ => 1m };
-        return (long)Math.Round(decimal.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) * mult);
+        var bps = decimal.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) * mult;
+        return bps > 1_000_000_000_000m ? null : (long)Math.Round(bps); // over 1 Tb/s is a typo
     }
 
     public static string FormatRate(long bps)
@@ -63,8 +64,9 @@ public static class Queues
         var parts = s.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length == 0) throw new ArgumentException("Podaj cel kolejki: adres (192.168.88.50), sieć (192.168.88.0/24) albo interfejs (ether5).");
         return string.Join(",", parts.Select(p =>
-            RosValidate.IsIPv4(p) ? p + "/32"
-            : p.Contains('/') || p.Count(c => c == '.') == 3 ? RosValidate.Address(p, "cel") is var a && a.Contains('-') ? throw new ArgumentException($"Zakres adresów nie jest celem kolejki: „{p}”.") : a
+            p.Contains('-') && System.Text.RegularExpressions.Regex.IsMatch(p, @"^[\d./-]+$") ? throw new ArgumentException($"Zakres adresów nie jest celem kolejki: „{p}”.")
+            // Digits, dots and "/" are an address or network (a typo like "192.168.1" is not an interface name).
+            : System.Text.RegularExpressions.Regex.IsMatch(p, @"^[\d./]+$") ? Routing.CheckNetwork(p, "cel kolejki")
             : RosValidate.Interface(p)));
     }
 

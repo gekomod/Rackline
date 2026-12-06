@@ -343,7 +343,10 @@ public sealed class MikroTikToolsViewModel : ObservableObject
         var name = Tool;
         RosToolOutput? output = null;
         var what = name == "Torch" ? $"Torch na {TorchInterface} przez {TorchDuration} s…" : $"{name} {ToolAddress.Trim()}…";
-        if (!await Run(what, async r => output = await r.ToolAsync(tool, default))) return;
+        var ok = await Run(what, async r => output = await r.ToolAsync(tool, default));
+        // A tab opened while the tool was running could not load then (Busy) — load it now.
+        if (!_loaded.Contains(Section) && Error == null) _ = LoadAsync(Section);
+        if (!ok) return;
         PingRows.Clear(); TraceRows.Clear(); TorchRows.Clear();
         ToolText = output!.Text.Length > 0 ? output.Text : null;
         if (ToolText != null) { Shown = ""; ToolTitle = $"{name} {ToolAddress.Trim()} · wynik z konsoli routera"; return; }
