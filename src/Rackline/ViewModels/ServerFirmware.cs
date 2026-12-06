@@ -79,14 +79,14 @@ public sealed class ServerFirmwareViewModel : ObservableObject
     private async Task<bool> Run(string what, Func<IFirmwareService, Task> work)
     {
         var s = _service();
-        if (s == null) { Error = "Brak loginu kontrolera (iDRAC / iLO) — uzupełnij w edycji urządzenia."; return false; }
+        if (s == null) { Error = L.T("Brak loginu kontrolera (iDRAC / iLO) — uzupełnij w edycji urządzenia."); return false; }
         Busy = true; Error = null; Message = what;
         try { await work(s); Message = null; return true; }
         catch (Exception ex)
         {
             Message = null;
             // Nothing here is cancelled by the user: a cancellation is an HttpClient timeout.
-            Error = ex is OperationCanceledException ? $"{what.TrimEnd('…')}: przekroczono czas oczekiwania — spróbuj ponownie."
+            Error = ex is OperationCanceledException ? L.T($"{what.TrimEnd('…')}: przekroczono czas oczekiwania — spróbuj ponownie.")
                 : ex is RestException or InvalidOperationException or InvalidDataException or System.Net.Http.HttpRequestException or IOException ? ex.Message : $"{what.TrimEnd('…')}: {ex.Message}";
             return false;
         }
@@ -96,16 +96,16 @@ public sealed class ServerFirmwareViewModel : ObservableObject
     public async Task LoadAsync(bool refreshCatalog)
     {
         FwCatalogResult? cat = null;
-        if (!await Run("Odczyt firmware z kontrolera…", async s =>
+        if (!await Run(L.T("Odczyt firmware z kontrolera…"), async s =>
             {
                 _controller = await s.ReadAsync(default);
-                Message = "Sprawdzanie katalogu producenta…";
+                Message = L.T("Sprawdzanie katalogu producenta…");
                 cat = await _catalogs.ForAsync(_controller, refreshCatalog, default);
             })) return;
         _loaded = true;
         var c = _controller!;
         Warning = cat?.Warning ?? (cat?.Catalog is { ModelCovered: false }
-            ? $"Producent nie publikuje już katalogu firmware dla modelu {c.Model} — porównanie wersji nie jest dostępne. Najnowsze pakiety znajdziesz na stronie wsparcia {(c.Vendor == "dell" ? "Dell" : "HPE")}; możesz je wgrać przyciskiem „Wgraj z pliku”."
+            ? L.T($"Producent nie publikuje już katalogu firmware dla modelu {c.Model} — porównanie wersji nie jest dostępne. Najnowsze pakiety znajdziesz na stronie wsparcia {(c.Vendor == "dell" ? "Dell" : "HPE")}; możesz je wgrać przyciskiem „Wgraj z pliku”.")
             : null);
         var packages = cat?.Catalog is { ModelCovered: true } covered ? covered.Packages : Array.Empty<FwPackage>();
         var matches = FirmwareMatch.Match(c.Items, packages);
@@ -118,17 +118,17 @@ public sealed class ServerFirmwareViewModel : ObservableObject
         var updates = matches.Count(m => m.Status == FwStatus.Update);
         var urgent = matches.Count(m => m.Status == FwStatus.Update && m.Package!.Criticality == FwCriticality.Urgent);
         Title = packages.Count == 0 ? $"Firmware · {Plural(Rows.Count, "komponent", "komponenty", "komponentów")}"
-            : updates == 0 ? $"Firmware · {Plural(Rows.Count, "komponent", "komponenty", "komponentów")} · wszystko aktualne"
+            : updates == 0 ? L.T($"Firmware · {Plural(Rows.Count, "komponent", "komponenty", "komponentów")} · wszystko aktualne")
             : $"Firmware · {Plural(updates, "aktualizacja", "aktualizacje", "aktualizacji")}{(urgent > 0 ? $" ({Plural(urgent, "pilna", "pilne", "pilnych")})" : "")}";
         ControllerText = $"{c.Manufacturer} {c.Model}".Trim() + $" · {c.ControllerName}{(c.ControllerVersion.Length > 0 ? " " + c.ControllerVersion : "")}";
         CatalogText = cat?.Catalog is { ModelCovered: true } k
-            ? k.Source == "HPE" ? $"Repozytorium HPE{(k.Published is DateTime hd ? " (pobrane " + hd.ToString("dd.MM.yyyy") + ")" : "")}"
-            : $"Katalog {k.Source}{(k.Published is DateTime d ? " z " + d.ToString("dd.MM.yyyy") : "")}" : "";
+            ? k.Source == "HPE" ? L.T("Repozytorium HPE") + (k.Published is DateTime hd ? L.T($" (pobrane {hd.ToString("dd.MM.yyyy")})") : "")
+            : L.T($"Katalog {k.Source}") + (k.Published is DateTime d ? L.T($" z {d.ToString("dd.MM.yyyy")}") : "") : "";
         MethodText = c.Method switch
         {
-            FwMethod.Multipart => "Instalacja przez Redfish: pakiet trafia do kontrolera, a ten instaluje go sam.",
-            FwMethod.DellPush => "Instalacja przez Redfish (iDRAC): pakiet trafia do iDRAC, komponenty wymagające restartu czekają na ponowne uruchomienie serwera.",
-            _ => $"{c.ControllerName} nie przyjmuje pakietów przez Redfish — pobierz pakiet i wgraj go w panelu WWW kontrolera.",
+            FwMethod.Multipart => L.T("Instalacja przez Redfish: pakiet trafia do kontrolera, a ten instaluje go sam."),
+            FwMethod.DellPush => L.T("Instalacja przez Redfish (iDRAC): pakiet trafia do iDRAC, komponenty wymagające restartu czekają na ponowne uruchomienie serwera."),
+            _ => L.T($"{c.ControllerName} nie przyjmuje pakietów przez Redfish — pobierz pakiet i wgraj go w panelu WWW kontrolera."),
         };
         foreach (var n in new[] { nameof(HasRows), nameof(Title), nameof(ControllerText), nameof(CatalogText), nameof(MethodText), nameof(CanInstall) }) OnPropertyChanged(n);
         CommandManager.InvalidateRequerySuggested();
@@ -141,21 +141,22 @@ public sealed class ServerFirmwareViewModel : ObservableObject
     public static FwTaskState Outcome(FwTaskState state, bool applyNow, string before, string? after) =>
         state == FwTaskState.Done && !applyNow && before.Length > 0 && after == before ? FwTaskState.Scheduled : state;
 
-    /// <summary>"1 komponent", "3 komponenty", "5 komponentów", "22 komponenty".</summary>
+    /// <summary>"1 komponent", "3 komponenty", "5 komponentów", "22 komponenty"; in English the translated one / many form.</summary>
     public static string Plural(int n, string one, string few, string many) =>
-        $"{n} {(n == 1 ? one : n % 10 is >= 2 and <= 4 && n % 100 is < 12 or > 14 ? few : many)}";
+        !L.IsPolish ? $"{n} {L.T(n == 1 ? one : many)}"
+        : $"{n} {(n == 1 ? one : n % 10 is >= 2 and <= 4 && n % 100 is < 12 or > 14 ? few : many)}";
 
     private void Install(FwMatch m)
     {
         var p = m.Package!;
         var text = $"{m.Item.Name}: {m.Item.Version} → {p.Version}\n{p.Name}" + (p.Released is DateTime d ? $" ({d:dd.MM.yyyy})" : "")
-            + (p.RebootRequired ? "\n\nTen komponent wymaga ponownego uruchomienia serwera." : "")
-            + "\n\nNie wyłączaj zasilania serwera ani kontrolera w trakcie aktualizacji. Pakiet zostanie pobrany od producenta i sprawdzony (rozmiar, suma kontrolna) przed wysłaniem.";
-        Confirm($"Zainstalować firmware {p.Version}?", text, p.RebootRequired, applyNow => _ = InstallAsync(m.Item, $"{m.Item.Version} → {p.Version}", async (s, ct) =>
+            + (p.RebootRequired ? "\n\n" + L.T("Ten komponent wymaga ponownego uruchomienia serwera.") : "")
+            + "\n\n" + L.T("Nie wyłączaj zasilania serwera ani kontrolera w trakcie aktualizacji. Pakiet zostanie pobrany od producenta i sprawdzony (rozmiar, suma kontrolna) przed wysłaniem.");
+        Confirm(L.T($"Zainstalować firmware {p.Version}?"), text, p.RebootRequired, applyNow => _ = InstallAsync(m.Item, $"{m.Item.Version} → {p.Version}", async (s, ct) =>
         {
-            Message = $"Pobieranie {p.FileName}…";
+            Message = L.T($"Pobieranie {p.FileName}…");
             var total = p.Size;
-            return await FirmwareDownload.DownloadAsync(_http, p, _downloads, new Progress<long>(n => Message = $"Pobieranie {p.FileName}… {Format.Bytes(n)}{(total > 0 ? " / " + Format.Bytes(total) : "")}"), ct);
+            return await FirmwareDownload.DownloadAsync(_http, p, _downloads, new Progress<long>(n => Message = L.T($"Pobieranie {p.FileName}… {Format.Bytes(n)}") + (total > 0 ? " / " + Format.Bytes(total) : "")), ct);
         }, applyNow));
     }
 
@@ -163,18 +164,18 @@ public sealed class ServerFirmwareViewModel : ObservableObject
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Title = $"Pakiet firmware dla {_device.Host}",
-            Filter = "Pakiety firmware (*.exe;*.fwpkg;*.bin;*.signed.flash;*.pldm;*.d9)|*.exe;*.fwpkg;*.bin;*.signed.flash;*.pldm;*.d9|Wszystkie pliki (*.*)|*.*",
+            Title = L.T($"Pakiet firmware dla {_device.Host}"),
+            Filter = L.T("Pakiety firmware (*.exe;*.fwpkg;*.bin;*.signed.flash;*.pldm;*.d9)|*.exe;*.fwpkg;*.bin;*.signed.flash;*.pldm;*.d9|Wszystkie pliki (*.*)|*.*"),
         };
         if (dlg.ShowDialog() != true) return;
         var file = dlg.FileName;
-        if (!FirmwareDownload.IsPackageFile(file)) { _shell.ShowToast("To nie wygląda na pakiet firmware (oczekiwano .exe, .fwpkg, .bin, .signed.flash, .pldm).", true); return; }
+        if (!FirmwareDownload.IsPackageFile(file)) { _shell.ShowToast(L.T("To nie wygląda na pakiet firmware (oczekiwano .exe, .fwpkg, .bin, .signed.flash, .pldm)."), true); return; }
         var size = new FileInfo(file).Length;
-        if (size is 0 or > FirmwareDownload.MaxOwnFile) { _shell.ShowToast("Plik jest pusty albo większy niż 2 GB.", true); return; }
+        if (size is 0 or > FirmwareDownload.MaxOwnFile) { _shell.ShowToast(L.T("Plik jest pusty albo większy niż 2 GB."), true); return; }
         var name = Path.GetFileName(file);
         var item = new FwInstalled("", name, "", true, "", Array.Empty<string>());
-        Confirm($"Wgrać {name}?", $"{name} ({Format.Bytes(size)}) trafi do {_controller!.ControllerName} na {_device.Host}. Kontroler sam sprawdzi podpis pakietu i wybierze komponent.\n\nUpewnij się, że pakiet jest przeznaczony dla tego modelu ({_controller.Model}). Nie wyłączaj zasilania w trakcie aktualizacji.",
-            true, applyNow => _ = InstallAsync(item, "pakiet z pliku", (_, _) => Task.FromResult(file), applyNow, ownFile: true));
+        Confirm(L.T($"Wgrać {name}?"), L.T($"{name} ({Format.Bytes(size)}) trafi do {_controller!.ControllerName} na {_device.Host}. Kontroler sam sprawdzi podpis pakietu i wybierze komponent.") + "\n\n" + L.T($"Upewnij się, że pakiet jest przeznaczony dla tego modelu ({_controller.Model}). Nie wyłączaj zasilania w trakcie aktualizacji."),
+            true, applyNow => _ = InstallAsync(item, L.T("pakiet z pliku"), (_, _) => Task.FromResult(file), applyNow, ownFile: true));
     }
 
     /// <summary>Danger confirmation; for multipart uploads the user also picks when the controller applies the package.</summary>
@@ -182,33 +183,34 @@ public sealed class ServerFirmwareViewModel : ObservableObject
     {
         if (_controller!.Method == FwMethod.Multipart)
         {
-            var when = new FormField { Key = "when", Label = "Kiedy zainstalować", Options = new[] { "Przy następnym uruchomieniu serwera", reboot ? "Od razu — serwer uruchomi się ponownie" : "Od razu" } };
-            _shell.ShowDialog(new FormDialogViewModel(_shell, title, text, "Zainstaluj", new[] { when }, v => { go(v["when"].StartsWith("Od razu")); return null; }));
+            // The options stay Polish (compared below); the combo translates them on screen.
+            var when = new FormField { Key = "when", Label = L.T("Kiedy zainstalować"), Options = new[] { "Przy następnym uruchomieniu serwera", reboot ? "Od razu — serwer uruchomi się ponownie" : "Od razu" } };
+            _shell.ShowDialog(new FormDialogViewModel(_shell, title, text, L.T("Zainstaluj"), new[] { when }, v => { go(v["when"].StartsWith("Od razu")); return null; }));
         }
-        else _shell.Confirm(title, text, "Zainstaluj", true, () => go(false));
+        else _shell.Confirm(title, text, L.T("Zainstaluj"), true, () => go(false));
     }
 
     private async Task InstallAsync(FwInstalled item, string versions, Func<IFirmwareService, CancellationToken, Task<string>> getFile, bool applyNow, bool ownFile = false)
     {
         lock (Installing)
-            if (!Installing.Add(_device)) { _shell.ShowToast($"{_device.Host}: inna aktualizacja firmware jeszcze trwa.", true); return; }
+            if (!Installing.Add(_device)) { _shell.ShowToast(L.T($"{_device.Host}: inna aktualizacja firmware jeszcze trwa."), true); return; }
         string? file = null;
         FwTaskStatus? result = null;
         try
         {
-            var ok = await Run("Przygotowanie…", async s =>
+            var ok = await Run(L.T("Przygotowanie…"), async s =>
             {
                 file = await getFile(s, default);
-                ServiceHub.Current.Event(_device, "action", StatusKind.Info, $"Rozpoczęto aktualizację firmware: {item.Name} ({versions})", $"użytkownik Rackline: {_shell.User.Name}");
+                ServiceHub.Current.Event(_device, "action", StatusKind.Info, L.T($"Rozpoczęto aktualizację firmware: {item.Name} ({versions})"), L.T($"użytkownik Rackline: {_shell.User.Name}"));
                 var size = new FileInfo(file).Length;
-                var task = await s.StartAsync(_controller!, file, applyNow, new Progress<long>(n => Message = $"Wysyłanie do {_controller!.ControllerName}… {Format.Bytes(n)} / {Format.Bytes(size)}"), default);
+                var task = await s.StartAsync(_controller!, file, applyNow, new Progress<long>(n => Message = L.T($"Wysyłanie do {_controller!.ControllerName}… {Format.Bytes(n)} / {Format.Bytes(size)}")), default);
                 if (!ownFile) TryDelete(file);
-                Message = "Instalacja…";
-                result = await FirmwareService.WaitAsync(s, task, st => Message = $"Instalacja{(st.Percent is int pc ? $" {pc}%" : "")}…{(st.Message.Length > 0 ? " " + st.Message : "")}", _delay, MaxWait, default);
+                Message = L.T("Instalacja…");
+                result = await FirmwareService.WaitAsync(s, task, st => Message = (st.Percent is int pc ? L.T($"Instalacja {pc}%…") : L.T("Instalacja…")) + (st.Message.Length > 0 ? " " + st.Message : ""), _delay, MaxWait, default);
             });
             if (!ok)
             {
-                ServiceHub.Current.Event(_device, "action", StatusKind.Down, $"Aktualizacja firmware nie powiodła się: {item.Name}", $"{Error} · użytkownik Rackline: {_shell.User.Name}");
+                ServiceHub.Current.Event(_device, "action", StatusKind.Down, L.T($"Aktualizacja firmware nie powiodła się: {item.Name}"), L.T($"{Error} · użytkownik Rackline: {_shell.User.Name}"));
                 _shell.ShowToast($"{_device.Host}: {Error}", true);
                 return;
             }
@@ -219,12 +221,12 @@ public sealed class ServerFirmwareViewModel : ObservableObject
             var state = Outcome(result!.State, applyNow, item.Version, after);
             var (kind, text) = state switch
             {
-                FwTaskState.Done => (StatusKind.Info, $"Zaktualizowano firmware: {item.Name} ({versions})"),
-                FwTaskState.Scheduled => (StatusKind.Warn, $"Firmware {item.Name} ({versions}) zostanie zainstalowane przy następnym uruchomieniu serwera"),
-                FwTaskState.Failed => (StatusKind.Down, $"Aktualizacja firmware nie powiodła się: {item.Name}"),
-                _ => (StatusKind.Warn, $"Nieznany wynik aktualizacji firmware: {item.Name}"),
+                FwTaskState.Done => (StatusKind.Info, L.T($"Zaktualizowano firmware: {item.Name} ({versions})")),
+                FwTaskState.Scheduled => (StatusKind.Warn, L.T($"Firmware {item.Name} ({versions}) zostanie zainstalowane przy następnym uruchomieniu serwera")),
+                FwTaskState.Failed => (StatusKind.Down, L.T($"Aktualizacja firmware nie powiodła się: {item.Name}")),
+                _ => (StatusKind.Warn, L.T($"Nieznany wynik aktualizacji firmware: {item.Name}")),
             };
-            ServiceHub.Current.Event(_device, "action", kind, text, $"{result.Message} · użytkownik Rackline: {_shell.User.Name}".TrimStart(' ', '·'));
+            ServiceHub.Current.Event(_device, "action", kind, text, L.T($"{result.Message} · użytkownik Rackline: {_shell.User.Name}").TrimStart(' ', '·'));
             _shell.ShowToast($"{_device.Host}: {text}{(state is FwTaskState.Failed or FwTaskState.Unknown && result.Message.Length > 0 ? " — " + result.Message : "")}", state == FwTaskState.Failed);
             if (state == FwTaskState.Failed) Error = $"{text}: {result.Message}";
             if (state == FwTaskState.Unknown) Error = result.Message;
@@ -254,17 +256,17 @@ public sealed class ServerFirmwareViewModel : ObservableObject
         catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
-    private void Restart() => _shell.Confirm("Uruchomić serwer ponownie?",
-        $"{_device.Host} uruchomi się ponownie (łagodnie, przez system operacyjny), a kontroler zainstaluje zaplanowane aktualizacje firmware. Usługi na serwerze będą niedostępne przez kilka–kilkanaście minut.",
-        "Uruchom ponownie", true, () => _ = RestartAsync());
+    private void Restart() => _shell.Confirm(L.T("Uruchomić serwer ponownie?"),
+        L.T($"{_device.Host} uruchomi się ponownie (łagodnie, przez system operacyjny), a kontroler zainstaluje zaplanowane aktualizacje firmware. Usługi na serwerze będą niedostępne przez kilka–kilkanaście minut."),
+        L.T("Uruchom ponownie"), true, () => _ = RestartAsync());
 
     private async Task RestartAsync()
     {
-        if (await Run("Ponowne uruchamianie serwera…", s => s.RestartServerAsync(default)))
+        if (await Run(L.T("Ponowne uruchamianie serwera…"), s => s.RestartServerAsync(default)))
         {
             CanRestart = false;
-            ServiceHub.Current.Event(_device, "action", StatusKind.Warn, "Ponowne uruchomienie serwera (instalacja zaplanowanych aktualizacji firmware)", $"użytkownik Rackline: {_shell.User.Name}");
-            _shell.ShowToast($"{_device.Host}: serwer uruchamia się ponownie — aktualizacje zainstalują się podczas startu.");
+            ServiceHub.Current.Event(_device, "action", StatusKind.Warn, L.T("Ponowne uruchomienie serwera (instalacja zaplanowanych aktualizacji firmware)"), L.T($"użytkownik Rackline: {_shell.User.Name}"));
+            _shell.ShowToast(L.T($"{_device.Host}: serwer uruchamia się ponownie — aktualizacje zainstalują się podczas startu."));
         }
         else _shell.ShowToast($"{_device.Host}: {Error}", true);
     }
@@ -277,10 +279,10 @@ public sealed class FirmwareItemRow
         Match = m; InstallCommand = install; DownloadCommand = download; InfoCommand = info;
         Status = m.Status switch
         {
-            FwStatus.Update => m.Package!.Criticality == FwCriticality.Urgent ? "pilna aktualizacja" : "aktualizacja",
-            FwStatus.Current => "aktualne",
-            FwStatus.Incomparable => "nie można porównać",
-            _ => hasCatalog ? "brak w katalogu" : "",
+            FwStatus.Update => m.Package!.Criticality == FwCriticality.Urgent ? L.T("pilna aktualizacja") : L.T("aktualizacja"),
+            FwStatus.Current => L.T("aktualne"),
+            FwStatus.Incomparable => L.T("nie można porównać"),
+            _ => hasCatalog ? L.T("brak w katalogu") : "",
         };
         Tone = m.Status switch { FwStatus.Update => m.Package!.Criticality == FwCriticality.Urgent ? "bad" : "warn", FwStatus.Current => "ok", _ => "" };
     }
@@ -289,10 +291,10 @@ public sealed class FirmwareItemRow
     public string Installed => Match.Item.Version;
     public string Available => Match.Status is FwStatus.Update or FwStatus.Incomparable ? Match.Package!.Version : "";
     public string Detail => Match.Package is { } p && Match.Status == FwStatus.Update
-        ? string.Join(" · ", new[] { p.Released is DateTime d ? d.ToString("dd.MM.yyyy") : "", p.Criticality switch { FwCriticality.Urgent => "pilna", FwCriticality.Optional => "opcjonalna", _ => "zalecana" },
-            p.RebootRequired ? "wymaga restartu" : "", p.Size > 0 ? Format.Bytes(p.Size) : "" }.Where(x => x.Length > 0))
-        : Match.Status == FwStatus.Incomparable ? "inny format numeru wersji — porównaj ręcznie"
-        : Match.Item.Updateable ? "" : "nieaktualizowalny przez kontroler";
+        ? string.Join(" · ", new[] { p.Released is DateTime d ? d.ToString("dd.MM.yyyy") : "", p.Criticality switch { FwCriticality.Urgent => L.T("pilna"), FwCriticality.Optional => L.T("opcjonalna"), _ => L.T("zalecana") },
+            p.RebootRequired ? L.T("wymaga restartu") : "", p.Size > 0 ? Format.Bytes(p.Size) : "" }.Where(x => x.Length > 0))
+        : Match.Status == FwStatus.Incomparable ? L.T("inny format numeru wersji — porównaj ręcznie")
+        : Match.Item.Updateable ? "" : L.T("nieaktualizowalny przez kontroler");
     public string Status { get; }
     public string Tone { get; }
     public bool HasStatus => Status.Length > 0;

@@ -1,0 +1,19 @@
+{
+ "dziś": "today",
+ "Automatycznie (jak Windows)": "Automatic (as Windows)",
+ "Język · Language": "Language · Język",
+ "Język interfejsu. Zmiana działa po ponownym uruchomieniu Rackline.": "Interface language. The change takes effect after restarting Rackline.",
+ "Naładowanie": "Charge",
+ "{0} prefiksów": "{0} prefixes",
+ "Pobieranie ": "Download ",
+ "Wysyłanie ": "Upload ",
+ "• Podsumowanie: średnia dostępność, liczba urządzeń, awarie i ostrzeżenia, kopie udane / nieudane": "• Summary: average availability, number of devices, outages and warnings, successful / failed backups",
+ "• Dostępność każdego urządzenia (% odczytów z odpowiedzią), szacowany przestój, średnie CPU i RAM": "• Availability of each device (% of polls answered), estimated downtime, average CPU and RAM",
+ "• Incydenty: początek, urządzenie, zdarzenie, czas trwania do rozwiązania": "• Incidents: start, device, event, time to resolution",
+ "• Łącze WAN routerów: średni i szczytowy ruch, ilość przesłanych danych": "• Router WAN links: average and peak traffic, data transferred",
+ "• Kopie konfiguracji: udane, nieudane, wykryte zmiany": "• Configuration backups: successful, failed, changes detected",
+ "Dane przykładowe z projektu": "Sample data from the project",
+ " — urządzenia, alerty, kopie i mapa „Hotel Bałtyk” są pokazowe i nie są odpytywane.": " — devices, alerts, backups and the “Hotel Bałtyk” map are for demonstration and are not polled.",
+ "snmp-server community <nazwa> RO": "snmp-server community <name> RO",
+ "set snmp community <nazwa> authorization read-only": "set snmp community <name> authorization read-only"
+}

@@ -3,6 +3,7 @@ using System.Net.NetworkInformation;
 using System.Windows.Threading;
 using Rackline.Data;
 using Rackline.Models;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services;
 
@@ -28,7 +29,7 @@ public sealed class ServiceHub : IDisposable
             try
             {
                 Metrics.AddEvent(device.Host, device.Client, "alert", resolved ? StatusKind.Ok : alert.Severity,
-                    resolved ? $"{alert.Message} — rozwiązano" : alert.Message, detail.Split('|')[0]);
+                    resolved ? L.T($"{alert.Message} — rozwiązano") : alert.Message, detail.Split('|')[0]);
             }
             catch (Microsoft.Data.Sqlite.SqliteException) { }
         };
@@ -67,7 +68,7 @@ public sealed class ServiceHub : IDisposable
         {
             s.LastFullBackupError = $"{DateTime.Now:dd.MM HH:mm}: {ex.Message}";
             Store.Save();
-            if (!force) Alerts.Raise(Store.Db, new Device { Host = "Rackline", Client = "" }, StatusKind.Warn, "Kopia Rackline", "Kopia Rackline nieudana", ex.Message);
+            if (!force) Alerts.Raise(Store.Db, new Device { Host = "Rackline", Client = "" }, StatusKind.Warn, "Kopia Rackline", L.T("Kopia Rackline nieudana"), ex.Message);
             if (force) throw;
             return null;
         }
@@ -112,13 +113,18 @@ public static class Alerts
 
     /// <summary>Opens an alert unless one with the same key is already open for the host (or the device is in
     /// maintenance mode). Returns true when created.</summary>
+    /// <summary>True when the alert was raised with this key. 3.17 stores the Polish key on the alert (its message is in the
+    /// interface language of that moment); older alerts match by message prefix, in Polish or any translation.</summary>
+    public static bool Matches(Alert a, string key) =>
+        a.Key is { Length: > 0 } k ? k == key : L.Forms(key).Any(f => a.Message.StartsWith(f, StringComparison.Ordinal));
+
     public static bool Raise(AppDatabase db, Device d, StatusKind severity, string key, string message, string detail)
     {
         if (d.InMaintenance && severity != StatusKind.Info) return false;
-        if (db.Alerts.Any(a => a.Host == d.Host && !a.IsResolved && a.Message.StartsWith(key))) return false;
+        if (db.Alerts.Any(a => a.Host == d.Host && !a.IsResolved && Matches(a, key))) return false;
         var alert = new Alert
         {
-            Time = Now, Severity = severity, Host = d.Host, Client = d.Client, Message = message, State = "Nowy",
+            Time = Now, Severity = severity, Host = d.Host, Client = d.Client, Message = message, Key = key, State = "Nowy",
             Location = d.Location.Length > 0 ? $"{d.Client} · {d.Location}" : d.Client,
         };
         alert.Timeline.Add(new TimelineEntry { Time = Now, Message = detail, Kind = severity });
@@ -129,7 +135,7 @@ public static class Alerts
 
     public static void Resolve(AppDatabase db, Device d, string key, string detail)
     {
-        foreach (var a in db.Alerts.Where(a => a.Host == d.Host && !a.IsResolved && a.Message.StartsWith(key)).ToList())
+        foreach (var a in db.Alerts.Where(a => a.Host == d.Host && !a.IsResolved && Matches(a, key)).ToList())
         {
             var was = a.Severity;
             a.Severity = StatusKind.Ok;
@@ -249,11 +255,11 @@ public sealed class PollingService : IDisposable
         {
             try { result = await XiaomiRouter.CollectAsync(d, cred, d.Live, Math.Max(timeout, 6000)); }
             catch (RestException ex) { error = ex.Message; }
-            catch (Exception ex) { error = "Router Xiaomi: " + ex.Message; }
+            catch (Exception ex) { error = L.T($"Router Xiaomi: {ex.Message}"); }
         }
         else if (d.Access == "ssh")
         {
-            if (cred == null || cred.Username.Length == 0) error = "Brak loginu SSH — uzupełnij w edycji urządzenia.";
+            if (cred == null || cred.Username.Length == 0) error = L.T("Brak loginu SSH — uzupełnij w edycji urządzenia.");
             else
                 try
                 {
@@ -284,12 +290,12 @@ public sealed class PollingService : IDisposable
         {
             try { result = await Task.Run(() => DeviceProbe.Collect(d, cred, d.Live, timeout)); }
             catch (Lextm.SharpSnmpLib.Messaging.TimeoutException) { error = cred?.SnmpVersion == "v3"
-                ? "SNMP v3 nie odpowiada — sprawdź użytkownika, protokoły (SHA/MD5, AES/DES) i hasła oraz listę dostępu na urządzeniu."
-                : "SNMP nie odpowiada — sprawdź community i listę dostępu na urządzeniu."; }
+                ? L.T("SNMP v3 nie odpowiada — sprawdź użytkownika, protokoły (SHA/MD5, AES/DES) i hasła oraz listę dostępu na urządzeniu.")
+                : L.T("SNMP nie odpowiada — sprawdź community i listę dostępu na urządzeniu."); }
             catch (Lextm.SharpSnmpLib.Messaging.ErrorException ex) { error = ex.Body is Lextm.SharpSnmpLib.Messaging.ReportMessage
-                ? "SNMP v3: " + ReportText(ex) : "SNMP: urządzenie odrzuciło zapytanie — sprawdź uprawnienia użytkownika / widok MIB."; }
+                ? "SNMP v3: " + ReportText(ex) : L.T("SNMP: urządzenie odrzuciło zapytanie — sprawdź uprawnienia użytkownika / widok MIB."); }
             catch (SnmpAccessException ex) { error = ex.Message; }
-            catch (Lextm.SharpSnmpLib.Security.DecryptionException) { error = "SNMP v3: błąd odszyfrowania — sprawdź hasło i protokół szyfrowania (AES/DES)."; }
+            catch (Lextm.SharpSnmpLib.Security.DecryptionException) { error = L.T("SNMP v3: błąd odszyfrowania — sprawdź hasło i protokół szyfrowania (AES/DES)."); }
             catch (Exception ex) { error = "SNMP: " + ex.Message; }
         }
         // Server management controller (iLO / iDRAC) with a login: Redfish adds power, PSU voltage, NICs and logs —
@@ -300,7 +306,7 @@ public sealed class PollingService : IDisposable
             await RedfishProbe.EnrichAsync(d, cred!, target, d.Live, tp => _ui.Invoke(() => { d.CertThumbprint = tp; }));
             if (result == null && target.RedfishTime != null && target.RedfishError == null)
             {
-                result = new DeviceProbe.Result(target, d.SysDescr ?? (target.HardwareModel is { } hm ? "Kontroler serwera · " + hm : "Kontroler serwera (Redfish)"));
+                result = new DeviceProbe.Result(target, d.SysDescr ?? (target.HardwareModel is { } hm ? L.T($"Kontroler serwera · {hm}") : L.T("Kontroler serwera (Redfish)")));
                 if (error != null) error = null;   // SNMP failed, but the controller answers over Redfish
             }
         }
@@ -342,11 +348,11 @@ public sealed class PollingService : IDisposable
     private static string ReportText(Lextm.SharpSnmpLib.Messaging.ErrorException ex)
     {
         var text = ex.Message + " " + (ex.Body is { } body ? string.Join(" ", Lextm.SharpSnmpLib.Messaging.SnmpMessageExtension.Variables(body).Select(v => v.Id.ToString())) : "");
-        return text.Contains("1.3.6.1.6.3.15.1.1.3") ? "nieznany użytkownik."
-            : text.Contains("1.3.6.1.6.3.15.1.1.5") ? "błędne hasło uwierzytelniania (auth) lub protokół SHA/MD5."
-            : text.Contains("1.3.6.1.6.3.15.1.1.6") ? "błąd odszyfrowania — sprawdź hasło i protokół szyfrowania (AES/DES)."
-            : text.Contains("1.3.6.1.6.3.15.1.1.1") ? "nieobsługiwany poziom bezpieczeństwa (np. wymagane szyfrowanie)."
-            : "urządzenie odrzuciło uwierzytelnienie.";
+        return text.Contains("1.3.6.1.6.3.15.1.1.3") ? L.T("nieznany użytkownik.")
+            : text.Contains("1.3.6.1.6.3.15.1.1.5") ? L.T("błędne hasło uwierzytelniania (auth) lub protokół SHA/MD5.")
+            : text.Contains("1.3.6.1.6.3.15.1.1.6") ? L.T("błąd odszyfrowania — sprawdź hasło i protokół szyfrowania (AES/DES).")
+            : text.Contains("1.3.6.1.6.3.15.1.1.1") ? L.T("nieobsługiwany poziom bezpieczeństwa (np. wymagane szyfrowanie).")
+            : L.T("urządzenie odrzuciło uwierzytelnienie.");
     }
 
     private void Apply(Device d, DeviceProbe.Result? result, string? error, bool pingOk)
@@ -373,13 +379,13 @@ public sealed class PollingService : IDisposable
         if (d.Access == "check")
         {
             var what = ServiceProbe.Describe(d);
-            if (result != null) Alerts.Resolve(db, d, "Usługa niedostępna", $"Usługa działa ({result.Live.CheckResult})");
-            else if (fails >= 2) Alerts.Raise(db, d, StatusKind.Down, "Usługa niedostępna", $"Usługa niedostępna: {what}", error ?? "Brak odpowiedzi");
+            if (result != null) Alerts.Resolve(db, d, "Usługa niedostępna", L.T($"Usługa działa ({result.Live.CheckResult})"));
+            else if (fails >= 2) Alerts.Raise(db, d, StatusKind.Down, "Usługa niedostępna", L.T($"Usługa niedostępna: {what}"), error ?? L.T("Brak odpowiedzi"));
             var slow = d.Check?.SlowMs ?? 0;
             if (result?.Live.ResponseMs is { } ms && slow > 0 && ms >= slow)
-                Alerts.Raise(db, d, StatusKind.Warn, "Wolna odpowiedź usługi", $"Wolna odpowiedź usługi ({ms:0} ms)", $"{what}: {ms:0} ms — próg {slow} ms");
+                Alerts.Raise(db, d, StatusKind.Warn, "Wolna odpowiedź usługi", L.T($"Wolna odpowiedź usługi ({ms:0} ms)"), L.T($"{what}: {ms:0} ms — próg {slow} ms"));
             else if (result?.Live.ResponseMs is { } ms2 && (slow <= 0 || ms2 < slow * 0.8))
-                Alerts.Resolve(db, d, "Wolna odpowiedź usługi", $"Czas odpowiedzi {ms2:0} ms");
+                Alerts.Resolve(db, d, "Wolna odpowiedź usługi", L.T($"Czas odpowiedzi {ms2:0} ms"));
             d.PollError = result == null ? error : null;
             d.Status = result != null ? (result.Live.ResponseMs is { } r && slow > 0 && r >= slow ? StatusKind.Warn : StatusKind.Ok) : fails >= 2 ? StatusKind.Down : d.Status;
             return;
@@ -389,32 +395,32 @@ public sealed class PollingService : IDisposable
         if (result?.Live is { BatteryPercent: not null } or { OnBattery: not null } && result.Live is var ups)
         {
             if (ups.OnBattery == true)
-                Alerts.Raise(db, d, StatusKind.Down, "Zasilanie z baterii UPS", "Zasilanie z baterii UPS — brak prądu w sieci",
-                    $"Bateria {ups.BatteryPercent:0}%{(ups.RuntimeMin is { } rm ? $", podtrzymanie ok. {Rackline.Infrastructure.Format.Minutes(rm)}" : "")}");
-            else if (ups.OnBattery == false) Alerts.Resolve(db, d, "Zasilanie z baterii UPS", "Zasilanie sieciowe przywrócone");
-            if (ups.BatteryPercent is < 30 || ups.RuntimeMin is < 5 || ups.Hardware.Any(h => h.Kind == "battery" && h.Name == "Naładowanie" && h.Status == "critical"))
-                Alerts.Raise(db, d, StatusKind.Down, "Niski poziom baterii UPS", $"Niski poziom baterii UPS ({ups.BatteryPercent:0}%)",
-                    ups.RuntimeMin is { } rm2 ? $"Pozostało ok. {Rackline.Infrastructure.Format.Minutes(rm2)} pracy" : "Bateria rozładowana");
-            else if (ups.BatteryPercent is >= 40) Alerts.Resolve(db, d, "Niski poziom baterii UPS", $"Bateria {ups.BatteryPercent:0}%");
-            if (ups.BatteryReplace == true) Alerts.Raise(db, d, StatusKind.Warn, "Bateria UPS do wymiany", "Bateria UPS do wymiany", "UPS zgłasza potrzebę wymiany baterii");
-            else if (ups.BatteryReplace == false) Alerts.Resolve(db, d, "Bateria UPS do wymiany", "Bateria sprawna");
-            if (ups.LoadPercent is >= 90) Alerts.Raise(db, d, StatusKind.Warn, "Przeciążenie UPS", $"Przeciążenie UPS ({ups.LoadPercent:0}%)", $"Obciążenie wyjścia {ups.LoadPercent:0}% — przy zaniku zasilania czas podtrzymania będzie krótki");
-            else if (ups.LoadPercent is < 85) Alerts.Resolve(db, d, "Przeciążenie UPS", $"Obciążenie {ups.LoadPercent:0}%");
+                Alerts.Raise(db, d, StatusKind.Down, "Zasilanie z baterii UPS", L.T("Zasilanie z baterii UPS — brak prądu w sieci"),
+                    L.T($"Bateria {ups.BatteryPercent:0}%") + (ups.RuntimeMin is { } rm ? L.T($", podtrzymanie ok. {Rackline.Infrastructure.Format.Minutes(rm)}") : ""));
+            else if (ups.OnBattery == false) Alerts.Resolve(db, d, "Zasilanie z baterii UPS", L.T("Zasilanie sieciowe przywrócone"));
+            if (ups.BatteryPercent is < 30 || ups.RuntimeMin is < 5 || ups.Hardware.Any(h => h.Kind == "battery" && L.Forms("Naładowanie").Contains(h.Name) && h.Status == "critical"))
+                Alerts.Raise(db, d, StatusKind.Down, "Niski poziom baterii UPS", L.T($"Niski poziom baterii UPS ({ups.BatteryPercent:0}%)"),
+                    ups.RuntimeMin is { } rm2 ? L.T($"Pozostało ok. {Rackline.Infrastructure.Format.Minutes(rm2)} pracy") : L.T("Bateria rozładowana"));
+            else if (ups.BatteryPercent is >= 40) Alerts.Resolve(db, d, "Niski poziom baterii UPS", L.T($"Bateria {ups.BatteryPercent:0}%"));
+            if (ups.BatteryReplace == true) Alerts.Raise(db, d, StatusKind.Warn, "Bateria UPS do wymiany", L.T("Bateria UPS do wymiany"), L.T("UPS zgłasza potrzebę wymiany baterii"));
+            else if (ups.BatteryReplace == false) Alerts.Resolve(db, d, "Bateria UPS do wymiany", L.T("Bateria sprawna"));
+            if (ups.LoadPercent is >= 90) Alerts.Raise(db, d, StatusKind.Warn, "Przeciążenie UPS", L.T($"Przeciążenie UPS ({ups.LoadPercent:0}%)"), L.T($"Obciążenie wyjścia {ups.LoadPercent:0}% — przy zaniku zasilania czas podtrzymania będzie krótki"));
+            else if (ups.LoadPercent is < 85) Alerts.Resolve(db, d, "Przeciążenie UPS", L.T($"Obciążenie {ups.LoadPercent:0}%"));
         }
 
         // Reachability
         if (reachable)
-            Alerts.Resolve(db, d, "Urządzenie nie odpowiada", "Urządzenie ponownie odpowiada");
+            Alerts.Resolve(db, d, "Urządzenie nie odpowiada", L.T("Urządzenie ponownie odpowiada"));
         else if (fails >= 2)
         {
-            Alerts.Raise(db, d, StatusKind.Down, "Urządzenie nie odpowiada", "Urządzenie nie odpowiada", "Brak odpowiedzi (odczyt i ping) w dwóch kolejnych odczytach");
+            Alerts.Raise(db, d, StatusKind.Down, "Urządzenie nie odpowiada", L.T("Urządzenie nie odpowiada"), L.T("Brak odpowiedzi (odczyt i ping) w dwóch kolejnych odczytach"));
         }
 
         // SNMP failing while ping works
         if (monitored && result == null && pingOk)
-            Alerts.Raise(db, d, StatusKind.Warn, "Brak odczytu", $"Brak odczytu {method}", error ?? $"{method} nie odpowiada");
+            Alerts.Raise(db, d, StatusKind.Warn, "Brak odczytu", L.T($"Brak odczytu {method}"), error ?? L.T($"{method} nie odpowiada"));
         else if (result != null)
-            Alerts.Resolve(db, d, "Brak odczytu", $"Odczyt {method} przywrócony");
+            Alerts.Resolve(db, d, "Brak odczytu", L.T($"Odczyt {method} przywrócony"));
 
         var live = result?.Live;
         var th = AlertThresholds.Effective(db.Settings.Thresholds, db.Clients.FirstOrDefault(c => c.Name == d.Client)?.Thresholds, d.Thresholds);
@@ -423,13 +429,13 @@ public sealed class PollingService : IDisposable
         void Threshold(double? value, double? limit, double hysteresis, string key, Func<double, string> message, Func<double, string> cleared)
         {
             if (value is not { } v) return;
-            if (limit is { } l && l > 0 && v >= l) { over = true; Alerts.Raise(db, d, StatusKind.Warn, key, message(v), $"{message(v)} — próg {l:0.#}"); }
+            if (limit is { } l && l > 0 && v >= l) { over = true; Alerts.Raise(db, d, StatusKind.Warn, key, message(v), L.T($"{message(v)} — próg {l:0.#}")); }
             else if (limit is not { } l2 || l2 <= 0 || v < l2 - hysteresis) Alerts.Resolve(db, d, key, cleared(v));
         }
-        Threshold(live?.Cpu, th.Cpu, 10, "Wysokie obciążenie CPU", v => $"Wysokie obciążenie CPU ({v:0}%)", v => $"CPU spadło do {v:0}%");
-        Threshold(live?.Memory, th.Memory, 10, "Wysokie użycie pamięci", v => $"Wysokie użycie pamięci ({v:0}%)", v => $"Pamięć {v:0}%");
-        Threshold(live?.Temperature, th.Temperature, 5, "Wysoka temperatura", v => $"Wysoka temperatura ({v:0.#} °C)", v => $"Temperatura {v:0.#} °C");
-        Threshold(live?.WanInBps / 1e6, th.WanMbps, Math.Max(1, (th.WanMbps ?? 0) * 0.1), "Wysoki ruch WAN", v => $"Wysoki ruch WAN ({v:0} Mb/s)", v => $"Ruch WAN {v:0} Mb/s");
+        Threshold(live?.Cpu, th.Cpu, 10, "Wysokie obciążenie CPU", v => L.T($"Wysokie obciążenie CPU ({v:0}%)"), v => L.T($"CPU spadło do {v:0}%"));
+        Threshold(live?.Memory, th.Memory, 10, "Wysokie użycie pamięci", v => L.T($"Wysokie użycie pamięci ({v:0}%)"), v => L.T($"Pamięć {v:0}%"));
+        Threshold(live?.Temperature, th.Temperature, 5, "Wysoka temperatura", v => L.T($"Wysoka temperatura ({v:0.#} °C)"), v => L.T($"Temperatura {v:0.#} °C"));
+        Threshold(live?.WanInBps / 1e6, th.WanMbps, Math.Max(1, (th.WanMbps ?? 0) * 0.1), "Wysoki ruch WAN", v => L.T($"Wysoki ruch WAN ({v:0} Mb/s)"), v => L.T($"Ruch WAN {v:0} Mb/s"));
         if (live != null)
         {
             var disks = live.Hardware.Where(h => h.Kind is "disk" or "vol" && h.UsedPercent != null).ToList();
@@ -438,32 +444,32 @@ public sealed class PollingService : IDisposable
             {
                 over = true;
                 var text = string.Join(", ", full.Select(h => $"{h.Name} {h.UsedPercent:0}%"));
-                Alerts.Raise(db, d, StatusKind.Warn, "Mało miejsca na dysku", $"Mało miejsca na dysku ({text})", $"Zajętość powyżej {th.Disk:0}%: {text}");
+                Alerts.Raise(db, d, StatusKind.Warn, "Mało miejsca na dysku", L.T($"Mało miejsca na dysku ({text})"), L.T($"Zajętość powyżej {th.Disk:0}%: {text}"));
             }
             else if (disks.Count > 0 && (th.Disk is not > 0 || disks.All(h => h.UsedPercent < th.Disk - 3)))
-                Alerts.Resolve(db, d, "Mało miejsca na dysku", "Zajętość dysków poniżej progu");
+                Alerts.Resolve(db, d, "Mało miejsca na dysku", L.T("Zajętość dysków poniżej progu"));
         }
 
         // Server hardware health (iDRAC / iLO, NAS, hypervisors) — UPS has its own alerts above
         if (live?.BatteryPercent != null || live?.OnBattery != null) { }
         else if (live?.HardwareStatus is "warn" or "critical")
             Alerts.Raise(db, d, live.HardwareStatus == "critical" ? StatusKind.Down : StatusKind.Warn, "Stan sprzętu",
-                d.Access == "hv" ? (live.HardwareStatus == "critical" ? "Stan sprzętu: problem krytyczny w wirtualizacji" : "Stan sprzętu: ostrzeżenie wirtualizacji")
-                : live.HardwareStatus == "critical" ? "Stan sprzętu: krytyczny" : "Stan sprzętu: ostrzeżenie",
+                d.Access == "hv" ? (live.HardwareStatus == "critical" ? L.T("Stan sprzętu: problem krytyczny w wirtualizacji") : L.T("Stan sprzętu: ostrzeżenie wirtualizacji"))
+                : live.HardwareStatus == "critical" ? L.T("Stan sprzętu: krytyczny") : L.T("Stan sprzętu: ostrzeżenie"),
                 live.Hardware.Where(h => h.Status is "warn" or "critical").Select(h => $"{h.Name}: {h.Value}").ToList() is { Count: > 0 } bad
-                    ? "Wymaga uwagi: " + string.Join(", ", bad.Take(5)) + (bad.Count > 5 ? $" i {bad.Count - 5} więcej" : "")
-                    : "Kontroler zarządzania (iDRAC / iLO) zgłasza problem — sprawdź dziennik sprzętu.");
+                    ? L.T($"Wymaga uwagi: {string.Join(", ", bad.Take(5))}") + (bad.Count > 5 ? L.T($" i {bad.Count - 5} więcej") : "")
+                    : L.T("Kontroler zarządzania (iDRAC / iLO) zgłasza problem — sprawdź dziennik sprzętu."));
         else if (live?.HardwareStatus == "ok")
-            Alerts.Resolve(db, d, "Stan sprzętu", "Stan sprzętu OK");
+            Alerts.Resolve(db, d, "Stan sprzętu", L.T("Stan sprzętu OK"));
 
         // WAN link
         if (live?.WanName is { } wan)
         {
             var wanIf = live.Interfaces.FirstOrDefault(i => i.Name == wan);
             if (wanIf is { AdminUp: true, OperUp: false })
-                Alerts.Raise(db, d, StatusKind.Down, "Interfejs WAN", $"Interfejs WAN {wan} nieaktywny", $"{wan}: brak linku");
+                Alerts.Raise(db, d, StatusKind.Down, "Interfejs WAN", L.T($"Interfejs WAN {wan} nieaktywny"), L.T($"{wan}: brak linku"));
             else if (wanIf?.OperUp == true)
-                Alerts.Resolve(db, d, "Interfejs WAN", $"{wan}: link aktywny");
+                Alerts.Resolve(db, d, "Interfejs WAN", L.T($"{wan}: link aktywny"));
         }
 
         // Status
@@ -511,9 +517,9 @@ public sealed class BackupService
     {
         var cred = Creds.For(_store.Db, d);
         ConfigBackup.Outcome outcome;
-        if (d.IsDemo) outcome = new(false, 0, null, "Urządzenie przykładowe — kopia niedostępna.");
-        else if (d.Access == "xiaomi") outcome = new(false, 0, null, "Routery Xiaomi nie udostępniają konfiguracji przez SSH — kopia niedostępna.");
-        else if (cred is not { Username.Length: > 0 }) outcome = new(false, 0, null, "Brak poświadczenia SSH — przypisz je w edycji urządzenia.");
+        if (d.IsDemo) outcome = new(false, 0, null, L.T("Urządzenie przykładowe — kopia niedostępna."));
+        else if (d.Access == "xiaomi") outcome = new(false, 0, null, L.T("Routery Xiaomi nie udostępniają konfiguracji przez SSH — kopia niedostępna."));
+        else if (cred is not { Username.Length: > 0 }) outcome = new(false, 0, null, L.T("Brak poświadczenia SSH — przypisz je w edycji urządzenia."));
         else
         {
             // Background job: trust on first use, never accept a changed key without the user.
@@ -533,13 +539,13 @@ public sealed class BackupService
         db.BackupLog.Insert(0, new BackupLogEntry
         {
             Time = DateTime.Now, Host = d.Host, Ok = o.Error == null, Changed = o.Changed, Command = o.Command, File = o.File, Bytes = o.Bytes, Lines = o.Lines,
-            Message = o.Error ?? (o.Changed ? $"Zapisano nową wersję (+{o.Diff?.Added ?? 0} / −{o.Diff?.Removed ?? 0} linii)" : o.Versions <= 1 ? "Pierwsza kopia zapisana" : "Bez zmian od poprzedniej wersji"),
+            Message = o.Error ?? (o.Changed ? L.T($"Zapisano nową wersję (+{o.Diff?.Added ?? 0} / −{o.Diff?.Removed ?? 0} linii)") : o.Versions <= 1 ? L.T("Pierwsza kopia zapisana") : L.T("Bez zmian od poprzedniej wersji")),
         });
         if (db.BackupLog.Count > 1000) db.BackupLog.RemoveRange(1000, db.BackupLog.Count - 1000);
         try
         {
             ServiceHub.Current?.History.AddEvent(d.Host, d.Client, "backup", o.Error != null ? StatusKind.Down : o.Changed ? StatusKind.Info : StatusKind.Ok,
-                o.Error != null ? "Kopia konfiguracji nieudana" : o.Changed ? "Kopia konfiguracji — wykryto zmianę" : "Kopia konfiguracji wykonana", o.Error ?? db.BackupLog[0].Message);
+                o.Error != null ? L.T("Kopia konfiguracji nieudana") : o.Changed ? L.T("Kopia konfiguracji — wykryto zmianę") : L.T("Kopia konfiguracji wykonana"), o.Error ?? db.BackupLog[0].Message);
         }
         catch (Microsoft.Data.Sqlite.SqliteException) { }
         var entry = db.Backups.FirstOrDefault(b => b.Host == d.Host);
@@ -555,9 +561,9 @@ public sealed class BackupService
         {
             entry.Status = StatusKind.Down;
             entry.Result = "Błąd";
-            d.LastBackup = "Błąd · " + now;
+            d.LastBackup = "Błąd · " + now;   // stored in Polish, translated on screen
             d.LastBackupFailed = true;
-            Alerts.Raise(db, d, StatusKind.Warn, "Kopia konfiguracji nieudana", "Kopia konfiguracji nieudana", o.Error);
+            Alerts.Raise(db, d, StatusKind.Warn, "Kopia konfiguracji nieudana", L.T("Kopia konfiguracji nieudana"), o.Error);
         }
         else
         {
@@ -566,9 +572,9 @@ public sealed class BackupService
             if (o.Diff != null) entry.Diff = o.Diff;
             d.LastBackup = "dziś " + now;
             d.LastBackupFailed = false;
-            Alerts.Resolve(db, d, "Kopia konfiguracji nieudana", "Kopia wykonana poprawnie");
-            if (o.Changed) Alerts.Raise(db, d, StatusKind.Info, "Wykryto zmianę konfiguracji", "Wykryto zmianę konfiguracji",
-                $"+{o.Diff?.Added ?? 0} / −{o.Diff?.Removed ?? 0} linii");
+            Alerts.Resolve(db, d, "Kopia konfiguracji nieudana", L.T("Kopia wykonana poprawnie"));
+            if (o.Changed) Alerts.Raise(db, d, StatusKind.Info, "Wykryto zmianę konfiguracji", L.T("Wykryto zmianę konfiguracji"),
+                L.T($"+{o.Diff?.Added ?? 0} / −{o.Diff?.Removed ?? 0} linii"));
         }
         _store.Save();
     }

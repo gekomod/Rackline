@@ -27,11 +27,11 @@ public sealed class AuditViewModel : PageViewModel
         RunCommand = new RelayCommand(async () => await Run(), () => !Busy);
         ExportCommand = new RelayCommand(Export, () => _last is { Count: > 0 });
         OpenDeviceCommand = new RelayCommand(p => { if (p is AuditRow r) Shell.Navigate("device", r.Device); });
-        Status = _lastRun is { } t ? $"Ostatni audyt: {t:dd.MM HH:mm}" : "Audyt tylko odczytuje dane (porty, certyfikaty, SNMP, konfigurację MikroTik przez REST) — niczego nie zmienia.";
+        Status = _lastRun is { } t ? L.T($"Ostatni audyt: {t:dd.MM HH:mm}") : L.T("Audyt tylko odczytuje dane (porty, certyfikaty, SNMP, konfigurację MikroTik przez REST) — niczego nie zmienia.");
         Build();
     }
 
-    public override string Title => "Audyt bezpieczeństwa";
+    public override string Title => L.T("Audyt bezpieczeństwa");
     public override string NavKey => "audit";
     public bool Busy { get => _busy; private set { if (Set(ref _busy, value)) System.Windows.Input.CommandManager.InvalidateRequerySuggested(); } }
     public double Progress { get => _progress; private set => Set(ref _progress, value); }
@@ -49,18 +49,18 @@ public sealed class AuditViewModel : PageViewModel
     private async Task Run()
     {
         var devices = Db.Devices.Where(d => !d.IsDemo && Shell.InScope(d.Client)).ToList();
-        if (devices.Count == 0) { Shell.ShowToast("Brak urządzeń do sprawdzenia.", true); return; }
+        if (devices.Count == 0) { Shell.ShowToast(L.T("Brak urządzeń do sprawdzenia."), true); return; }
         Busy = true; Progress = 0;
         try
         {
             _last = await SecurityAudit.RunAsync(Db, devices, Hub.CredentialFor, (done, total, host) =>
-                System.Windows.Application.Current.Dispatcher.BeginInvoke(() => { Progress = done * 100.0 / total; Status = $"Sprawdzono {done}/{total} · {host}"; }));
+                System.Windows.Application.Current.Dispatcher.BeginInvoke(() => { Progress = done * 100.0 / total; Status = L.T($"Sprawdzono {done}/{total} · {host}"); }));
             _lastRun = DateTime.Now;
             var crit = _last.Count(f => f.Severity == StatusKind.Down); var warn = _last.Count(f => f.Severity == StatusKind.Warn);
-            Status = $"Audyt zakończony {_lastRun:HH:mm} · {devices.Count} {Fmt.Pl(devices.Count, "urządzenie", "urządzenia", "urządzeń")}";
+            Status = L.T($"Audyt zakończony {_lastRun:HH:mm} · {devices.Count} {Fmt.Pl(devices.Count, "urządzenie", "urządzenia", "urządzeń")}");
             foreach (var d in devices.Where(d => _last.Any(f => f.Device == d && f.Severity == StatusKind.Down)))
-                Hub.Event(d, "action", StatusKind.Warn, "Audyt bezpieczeństwa: problemy krytyczne", string.Join("; ", _last.Where(f => f.Device == d && f.Severity == StatusKind.Down).Select(f => f.Title)));
-            Shell.ShowToast($"Audyt: krytyczne {crit}, ostrzeżenia {warn}", crit > 0);
+                Hub.Event(d, "action", StatusKind.Warn, L.T("Audyt bezpieczeństwa: problemy krytyczne"), string.Join("; ", _last.Where(f => f.Device == d && f.Severity == StatusKind.Down).Select(f => f.Title)));
+            Shell.ShowToast(L.T($"Audyt: krytyczne {crit}, ostrzeżenia {warn}"), crit > 0);
         }
         finally { Busy = false; Build(); }
     }
@@ -76,28 +76,28 @@ public sealed class AuditViewModel : PageViewModel
             _ => list,
         };
         Rows = list.Select(f => new AuditRow(f.Device.Host, f.Device.Ip, f.Severity,
-            f.Severity switch { StatusKind.Down => "Krytyczne", StatusKind.Warn => "Ostrzeżenie", StatusKind.Info => "Informacja", _ => "Uwaga" },
+            L.T(f.Severity switch { StatusKind.Down => "Krytyczne", StatusKind.Warn => "Ostrzeżenie", StatusKind.Info => "Informacja", _ => "Uwaga" }),
             f.Category, f.Title, f.Detail, f.Fix, f.Device)).ToList();
         if (_last != null)
         {
             var all = _last.Where(f => Shell.InScope(f.Device.Client)).ToList();
             var crit = all.Count(f => f.Severity == StatusKind.Down); var warn = all.Count(f => f.Severity == StatusKind.Warn); var info = all.Count(f => f.Severity == StatusKind.Info);
             Score = Math.Max(0, 100 - crit * 15 - warn * 5 - info).ToString();
-            Counts = $"krytyczne {crit} · ostrzeżenia {warn} · informacje {info}";
+            Counts = L.T($"krytyczne {crit} · ostrzeżenia {warn} · informacje {info}");
         }
         foreach (var p in new[] { nameof(Rows), nameof(Score), nameof(Counts), nameof(HasResults) }) OnPropertyChanged(p);
     }
 
     private void Export()
     {
-        var dlg = new SaveFileDialog { Title = "Eksport audytu", Filter = "CSV (*.csv)|*.csv", FileName = $"rackline-audyt-{DateTime.Now:yyyyMMdd-HHmm}.csv" };
+        var dlg = new SaveFileDialog { Title = L.T("Eksport audytu"), Filter = "CSV (*.csv)|*.csv", FileName = $"rackline-audyt-{DateTime.Now:yyyyMMdd-HHmm}.csv" };
         if (dlg.ShowDialog() != true) return;
         static string Q(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
-        var sb = new StringBuilder("urządzenie;adres;klient;ważność;kategoria;problem;szczegóły;zalecenie\r\n");
+        var sb = new StringBuilder(L.T("urządzenie;adres;klient;ważność;kategoria;problem;szczegóły;zalecenie") + "\r\n");
         foreach (var f in _last!.Where(f => Shell.InScope(f.Device.Client)))
-            sb.Append(Q(f.Device.Host)).Append(';').Append(f.Device.Ip).Append(';').Append(Q(f.Device.Client)).Append(';').Append(f.Severity switch { StatusKind.Down => "krytyczne", StatusKind.Warn => "ostrzeżenie", _ => "informacja" })
+            sb.Append(Q(f.Device.Host)).Append(';').Append(f.Device.Ip).Append(';').Append(Q(f.Device.Client)).Append(';').Append(L.T(f.Severity switch { StatusKind.Down => "krytyczne", StatusKind.Warn => "ostrzeżenie", _ => "informacja" }))
               .Append(';').Append(Q(f.Category)).Append(';').Append(Q(f.Title)).Append(';').Append(Q(f.Detail)).Append(';').Append(Q(f.Fix)).Append("\r\n");
         File.WriteAllText(dlg.FileName, sb.ToString(), new UTF8Encoding(true));
-        Shell.ShowToast("Zapisano: " + Path.GetFileName(dlg.FileName));
+        Shell.ShowToast(L.T($"Zapisano: {Path.GetFileName(dlg.FileName)}"));
     }
 }

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Rackline.Services.Ports;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services.MikroTik;
 
@@ -49,7 +50,7 @@ public static class Capsman
     }
 
     public static string SignalText(int? dbm) => dbm is not int s ? "—"
-        : $"{s} dBm · {(s >= -60 ? "bardzo dobry" : s >= -70 ? "dobry" : s >= -80 ? "słaby" : "bardzo słaby")}";
+        : $"{s} dBm · {(s >= -60 ? L.T("bardzo dobry") : s >= -70 ? L.T("dobry") : s >= -80 ? L.T("słaby") : L.T("bardzo słaby"))}";
 
     public static RosOp Provision(CapsVariant v, string id) => new($"{v.RemoteCap}/provision", new Dictionary<string, string> { [".id"] = id });
     public static RosOp SetRadioDisabled(CapsVariant v, string id, bool disabled) => Firewall.SetDisabled(v.Interfaces, id, disabled);

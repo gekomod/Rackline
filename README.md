@@ -45,6 +45,7 @@
 - **Network topology** — discovered from LLDP/CDP at layer 2 and 3.
 - **Alerts and on-call** — thresholds, maintenance windows, Teams / e-mail / SMS.
 - **Multi-client** — separate client environments, roles, credential vault, Microsoft Entra ID sign-in.
+- **English and Polish interface** — follows the Windows language or the choice in Settings → General.
 
 ## Supported vendors
 

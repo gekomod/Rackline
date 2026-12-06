@@ -98,14 +98,14 @@
                                                 <Run Text="{Binding Dst, Mode=OneWay}" FontFamily="{StaticResource FontMono}" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding Table, Mode=OneWay}" Foreground="{DynamicResource Muted}" FontSize="11.5"/>
                                             </TextBlock>
                                             <TextBlock Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap">
-                                                <Run Text="→"/> <Run Text="{Binding Gateway, Mode=OneWay}" FontFamily="{StaticResource FontMono}"/><Run Text=" "/><Run Text="{Binding Via, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Distance, Mode=OneWay, StringFormat=dystans {0}}"/>
+                                                <Run Text="→"/> <Run Text="{Binding Gateway, Mode=OneWay}" FontFamily="{StaticResource FontMono}"/><Run Text=" "/><Run Text="{Binding Via, Mode=OneWay}"/><Run Text=" · "/><Run Text="dystans "/><Run Text="{Binding Distance, Mode=OneWay}"/>
                                             </TextBlock>
                                         </StackPanel>
                                         <Border Grid.Column="1" Style="{StaticResource ToneBadge}" VerticalAlignment="Center" Margin="0,0,16,0">
                                             <TextBlock Text="{Binding State}" Style="{StaticResource ToneText}"/>
                                         </Border>
                                         <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,12,0">
-                                            <TextBlock Text="{Binding Kind}"/>
+                                            <TextBlock Text="{Binding Kind, Converter={StaticResource Tr}}"/>
                                             <TextBlock Text="{Binding Comment}" Style="{StaticResource Caption}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Comment}" Visibility="{Binding Comment, Converter={StaticResource NullVis}}"/>
                                         </StackPanel>
                                         <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" Visibility="{Binding CanEdit, Converter={StaticResource BoolVis}}">
@@ -180,7 +180,7 @@
                                             <Run Text="{Binding RemoteAddress, Mode=OneWay}"/><Run Text=" · AS "/><Run Text="{Binding RemoteAs, Mode=OneWay}"/>
                                         </TextBlock>
                                         <TextBlock Grid.Column="2" VerticalAlignment="Center">
-                                            <Run Text="{Binding Uptime, Mode=OneWay, StringFormat=od {0}}"/><Run Text=" · "/><Run Text="{Binding Prefixes, Mode=OneWay, StringFormat={}{0:N0} prefiksów}"/>
+                                            <Run Text="od "/><Run Text="{Binding Uptime, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding PrefixesText, Mode=OneWay}"/>
                                         </TextBlock>
                                     </Grid>
                                 </Border>

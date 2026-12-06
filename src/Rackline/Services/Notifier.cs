@@ -8,6 +8,7 @@ using MailKit.Security;
 using MimeKit;
 using Rackline.Data;
 using Rackline.Models;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services;
 
@@ -87,9 +88,9 @@ public sealed class Notifier
         return f <= e ? now >= f && now < e : now >= f || now < e;   // window may cross midnight
     }
 
-    private static string Title(Item i) => i.Resolved ? "Rozwiązano" : i.Severity switch
+    private static string Title(Item i) => i.Resolved ? L.T("Rozwiązano") : i.Severity switch
     {
-        StatusKind.Down => "AWARIA", StatusKind.Warn => "Ostrzeżenie", _ => "Informacja",
+        StatusKind.Down => L.T("AWARIA"), StatusKind.Warn => L.T("Ostrzeżenie"), _ => L.T("Informacja"),
     };
 
     private void Flush()
@@ -121,9 +122,9 @@ public sealed class Notifier
         if (items.Count == 1)
         {
             var i = items[0];
-            subject = $"[Rackline] {Title(i)}: {i.Device.Host} — {(i.Resolved ? i.Alert.Message + " (rozwiązano)" : i.Alert.Message)}";
+            subject = $"[Rackline] {Title(i)}: {i.Device.Host} — {(i.Resolved ? i.Alert.Message + L.T(" (rozwiązano)") : i.Alert.Message)}";
         }
-        else subject = $"[Rackline] {items.Count} zdarzeń{(worst == StatusKind.Down ? " — AWARIA" : "")}: {string.Join(", ", items.Select(i => i.Device.Host).Distinct().Take(4))}";
+        else subject = L.T($"[Rackline] {items.Count} zdarzeń{(worst == StatusKind.Down ? L.T(" — AWARIA") : "")}: {string.Join(", ", items.Select(i => i.Device.Host).Distinct().Take(4))}");
 
         var sb = new StringBuilder();
         foreach (var i in items)
@@ -149,12 +150,12 @@ public sealed class Notifier
 
     private static string Describe(Exception ex) => ex switch
     {
-        AuthenticationException => "logowanie do serwera SMTP odrzucone — sprawdź użytkownika i hasło (dla Gmail/Microsoft 365 hasło aplikacji)",
-        SslHandshakeException => "błąd SSL/TLS — sprawdź port i tryb zabezpieczeń (587 = STARTTLS, 465 = SSL)",
-        HttpRequestException h => "błąd połączenia: " + h.Message,
-        TaskCanceledException => "przekroczono czas",
-        TimeoutException or System.IO.IOException => "serwer nie odpowiada w czasie — sprawdź adres, port i tryb zabezpieczeń (zapora / antywirus mogą blokować SMTP)",
-        System.Net.Sockets.SocketException so => "nie można połączyć: " + so.Message,
+        AuthenticationException => L.T("logowanie do serwera SMTP odrzucone — sprawdź użytkownika i hasło (dla Gmail/Microsoft 365 hasło aplikacji)"),
+        SslHandshakeException => L.T("błąd SSL/TLS — sprawdź port i tryb zabezpieczeń (587 = STARTTLS, 465 = SSL)"),
+        HttpRequestException h => L.T($"błąd połączenia: {h.Message}"),
+        TaskCanceledException => L.T("przekroczono czas"),
+        TimeoutException or System.IO.IOException => L.T("serwer nie odpowiada w czasie — sprawdź adres, port i tryb zabezpieczeń (zapora / antywirus mogą blokować SMTP)"),
+        System.Net.Sockets.SocketException so => L.T($"nie można połączyć: {so.Message}"),
         _ => ex.Message,
     };
 
@@ -167,12 +168,12 @@ public sealed class Notifier
     {
         var s = S;
         var to = recipients.Split(',', ';', ' ').Where(x => x.Contains('@')).ToList();
-        if (s.SmtpHost.Length == 0) throw new InvalidOperationException("Skonfiguruj serwer SMTP w Ustawienia → Powiadomienia.");
-        if (to.Count == 0) throw new InvalidOperationException("Podaj adresatów.");
+        if (s.SmtpHost.Length == 0) throw new InvalidOperationException(L.T("Skonfiguruj serwer SMTP w Ustawienia → Powiadomienia."));
+        if (to.Count == 0) throw new InvalidOperationException(L.T("Podaj adresatów."));
         var msg = new MimeMessage();
         var from = s.EmailFrom.Trim().Length > 0 ? s.EmailFrom.Trim() : s.SmtpUser.Trim();
         if (!from.Contains('@') || !MailboxAddress.TryParse(from, out var sender))
-            throw new InvalidOperationException("Podaj adres nadawcy (pole „Od”) w Ustawienia → Powiadomienia.");
+            throw new InvalidOperationException(L.T("Podaj adres nadawcy (pole „Od”) w Ustawienia → Powiadomienia."));
         msg.From.Add(sender);
         foreach (var t in to) msg.To.Add(MailboxAddress.Parse(t));
         msg.Subject = subject;
@@ -194,7 +195,7 @@ public sealed class Notifier
     private async Task SendTelegramAsync(string text)
     {
         var token = Secrets.Unprotect(S.TelegramTokenEnc);
-        if (token.Length == 0 || S.TelegramChatId.Length == 0) throw new InvalidOperationException("Uzupełnij token bota i Chat ID.");
+        if (token.Length == 0 || S.TelegramChatId.Length == 0) throw new InvalidOperationException(L.T("Uzupełnij token bota i Chat ID."));
         var payload = JsonSerializer.Serialize(new { chat_id = S.TelegramChatId, text, disable_web_page_preview = true });
         using var resp = await Http.PostAsync($"https://api.telegram.org/bot{token}/sendMessage", new StringContent(payload, Encoding.UTF8, "application/json"));
         if (!resp.IsSuccessStatusCode)
@@ -208,7 +209,7 @@ public sealed class Notifier
     private async Task SendDiscordAsync(string text)
     {
         var url = Secrets.Unprotect(S.DiscordWebhookEnc);
-        if (!url.StartsWith("https://")) throw new InvalidOperationException("Uzupełnij adres webhooka Discord.");
+        if (!url.StartsWith("https://")) throw new InvalidOperationException(L.T("Uzupełnij adres webhooka Discord."));
         var payload = JsonSerializer.Serialize(new { content = text.Length > 1900 ? text[..1900] + "…" : text, username = "Rackline" });
         using var resp = await Http.PostAsync(url, new StringContent(payload, Encoding.UTF8, "application/json"));
         if (!resp.IsSuccessStatusCode) throw new InvalidOperationException($"Discord HTTP {(int)resp.StatusCode}: {await resp.Content.ReadAsStringAsync()}");
@@ -217,8 +218,8 @@ public sealed class Notifier
     /// <summary>Sends a test message through one channel right away (ignores quiet hours); returns null or the error.</summary>
     public async Task<string?> TestAsync(string channel)
     {
-        var subject = "[Rackline] Test powiadomień";
-        var body = $"To jest wiadomość testowa z Rackline ({Environment.MachineName}, {DateTime.Now:dd.MM.yyyy HH:mm}).\nJeśli ją widzisz, kanał „{channel}” działa.";
+        var subject = L.T("[Rackline] Test powiadomień");
+        var body = L.T($"To jest wiadomość testowa z Rackline ({Environment.MachineName}, {DateTime.Now:dd.MM.yyyy HH:mm}).\nJeśli ją widzisz, kanał „{channel}” działa.");
         try
         {
             switch (channel)
@@ -226,7 +227,7 @@ public sealed class Notifier
                 case "E-mail": await SendEmailAsync(subject, body); break;
                 case "Telegram": await SendTelegramAsync(subject + "\n\n" + body); break;
                 case "Discord": await SendDiscordAsync($"**{subject}**\n{body}"); break;
-                default: ShowToast?.Invoke("Test powiadomień", "Powiadomienia Windows działają.", false); break;
+                default: ShowToast?.Invoke(L.T("Test powiadomień"), L.T("Powiadomienia Windows działają."), false); break;
             }
             AddLog(channel, true, subject);
             return null;

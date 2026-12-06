@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
 using Rackline.Services.Ports;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services.MikroTik;
 
@@ -31,7 +32,7 @@ public static class Queues
 
     public static string FormatRate(long bps)
     {
-        if (bps <= 0) return "bez limitu";
+        if (bps <= 0) return L.T("bez limitu");
         var (v, unit) = bps >= 1_000_000_000 ? (bps / 1_000_000_000m, "Gb/s") : bps >= 1_000_000 ? (bps / 1_000_000m, "Mb/s") : bps >= 1_000 ? (bps / 1_000m, "kb/s") : (bps, "b/s");
         return $"{v.ToString("0.#", Pl)} {unit}";
     }
@@ -55,16 +56,16 @@ public static class Queues
     {
         s = s.Trim();
         if (ParseRate(s) is not long bps)
-            throw new ArgumentException($"Nieprawidłowy limit {what}: „{s}” — podaj np. 512k, 10M, 1G albo 0 (bez limitu).");
+            throw new ArgumentException(L.T($"Nieprawidłowy limit {L.T(what)}: „{s}” — podaj np. 512k, 10M, 1G albo 0 (bez limitu)."));
         return s.Contains('.') ? bps.ToString(CultureInfo.InvariantCulture) : s.Replace('K', 'k');
     }
 
     private static string Target(string s)
     {
         var parts = s.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length == 0) throw new ArgumentException("Podaj cel kolejki: adres (192.168.88.50), sieć (192.168.88.0/24) albo interfejs (ether5).");
+        if (parts.Length == 0) throw new ArgumentException(L.T("Podaj cel kolejki: adres (192.168.88.50), sieć (192.168.88.0/24) albo interfejs (ether5)."));
         return string.Join(",", parts.Select(p =>
-            p.Contains('-') && System.Text.RegularExpressions.Regex.IsMatch(p, @"^[\d./-]+$") ? throw new ArgumentException($"Zakres adresów nie jest celem kolejki: „{p}”.")
+            p.Contains('-') && System.Text.RegularExpressions.Regex.IsMatch(p, @"^[\d./-]+$") ? throw new ArgumentException(L.T($"Zakres adresów nie jest celem kolejki: „{p}”."))
             // Digits, dots and "/" are an address or network (a typo like "192.168.1" is not an interface name).
             : System.Text.RegularExpressions.Regex.IsMatch(p, @"^[\d./]+$") ? Routing.CheckNetwork(p, "cel kolejki")
             : RosValidate.Interface(p)));
@@ -73,15 +74,15 @@ public static class Queues
     private static string Name(string s)
     {
         s = s.Trim();
-        if (s.Length == 0) throw new ArgumentException("Podaj nazwę kolejki.");
-        if (s.Length > 64 || s.Any(c => char.IsControl(c) || c is '"' or '\\')) throw new ArgumentException($"Nieprawidłowa nazwa kolejki: „{s}”.");
+        if (s.Length == 0) throw new ArgumentException(L.T("Podaj nazwę kolejki."));
+        if (s.Length > 64 || s.Any(c => char.IsControl(c) || c is '"' or '\\')) throw new ArgumentException(L.T($"Nieprawidłowa nazwa kolejki: „{s}”."));
         return s;
     }
 
     public static RosOp Add(string name, string target, string up, string down, string comment, IEnumerable<SimpleQueue> existing)
     {
         name = Name(name);
-        if (existing.Any(q => string.Equals(q.Name, name, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException($"Kolejka „{name}” już istnieje.");
+        if (existing.Any(q => string.Equals(q.Name, name, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException(L.T($"Kolejka „{name}” już istnieje."));
         return new RosOp($"{Simple}/add", RosValidate.Args(("name", name), ("target", Target(target)),
             ("max-limit", $"{Limit(up, "wysyłania")}/{Limit(down, "pobierania")}"), ("comment", RosValidate.Comment(comment))));
     }

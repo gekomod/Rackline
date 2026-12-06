@@ -15,7 +15,7 @@ public enum SessionState { Connecting, Connected, Closed }
 public sealed class SessionVm : ObservableObject, IDisposable
 {
     private SessionState _state = SessionState.Connecting;
-    private string _stateText = "Łączenie…";
+    private string _stateText = L.T("Łączenie…");
     private bool _isActive;
     private int _seconds;
     private string? _cipher;
@@ -44,11 +44,12 @@ public sealed class SessionVm : ObservableObject, IDisposable
     public string? LogPath { get; private set; }
 
     public string CredentialName => Credential.Name.Length > 0 ? $"{Credential.Name} / {Credential.Username}" : Credential.Username;
-    public string CredentialMeta => Credential.PrivateKeyPath != null ? "Klucz prywatny · " + Path.GetFileName(Credential.PrivateKeyPath) : "Hasło (sejf, DPAPI)";
+    public string CredentialMeta => Credential.PrivateKeyPath != null ? L.T($"Klucz prywatny · {Path.GetFileName(Credential.PrivateKeyPath)}") : L.T("Hasło (sejf, DPAPI)");
     public string Endpoint => $"{Address}:{Port}";
 
     public SessionState State { get => _state; set { if (Set(ref _state, value)) { OnPropertyChanged(nameof(IsConnected)); OnPropertyChanged(nameof(IsClosed)); OnPropertyChanged(nameof(Dot)); } } }
-    public string StateText { get => _stateText; set => Set(ref _stateText, value); }
+    public string StateText { get => _stateText; set { if (Set(ref _stateText, value)) OnPropertyChanged(nameof(InactiveText)); } }
+    public string InactiveText => L.T($"Sesja nieaktywna · {StateText}");
     public bool IsConnected => State == SessionState.Connected;
     public bool IsClosed => State == SessionState.Closed;
     public StatusKind Dot => State switch { SessionState.Connected => StatusKind.Ok, SessionState.Connecting => StatusKind.Warn, _ => StatusKind.Down };
@@ -56,7 +57,7 @@ public sealed class SessionVm : ObservableObject, IDisposable
     public string? Cipher { get => _cipher; set { if (Set(ref _cipher, value)) OnPropertyChanged(nameof(Protocol)); } }
     public string Protocol => Cipher != null ? $"SSH-2.0 · {Cipher}" : "SSH-2.0";
     public int Seconds { get => _seconds; set { if (Set(ref _seconds, value)) OnPropertyChanged(nameof(Connected)); } }
-    public string Connected => IsConnected ? $"Połączono {TimeSpan.FromSeconds(Seconds):hh\\:mm\\:ss}" : StateText;
+    public string Connected => IsConnected ? L.T($"Połączono {TimeSpan.FromSeconds(Seconds):hh\\:mm\\:ss}") : StateText;
 
     public event Action? Updated;
 
@@ -74,7 +75,7 @@ public sealed class SessionVm : ObservableObject, IDisposable
         Directory.CreateDirectory(dir);
         LogPath = Path.Combine(dir, $"{string.Concat(Host.Split(Path.GetInvalidFileNameChars()))}-{DateTime.Now:yyyyMMdd-HHmmss}.log");
         _log = new StreamWriter(LogPath, append: true, new System.Text.UTF8Encoding(true)) { AutoFlush = true };
-        _log.WriteLine($"# Rackline · sesja SSH {Host} ({Endpoint}) · {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        _log.WriteLine(L.T($"# Rackline · sesja SSH {Host} ({Endpoint}) · {DateTime.Now:yyyy-MM-dd HH:mm:ss}"));
     }
 
     public void Dispose()
@@ -112,10 +113,11 @@ public sealed class ConsoleViewModel : PageViewModel
         OpenDeviceCommand = new RelayCommand(p => { if (p is Device d) OpenSession(d); });
     }
 
-    public override string Title => "Konsola";
+    public override string Title => L.T("Konsola");
     public override string NavKey => "console";
     public ObservableCollection<SessionVm> Sessions { get; } = new();
-    public SessionVm? Active { get => _active; private set { if (Set(ref _active, value)) OnPropertyChanged(nameof(HasSessions)); } }
+    public SessionVm? Active { get => _active; private set { if (Set(ref _active, value)) { OnPropertyChanged(nameof(HasSessions)); OnPropertyChanged(nameof(ActiveCredentialMeta)); } } }
+    public string ActiveCredentialMeta => Active?.CredentialMeta ?? L.T("brak aktywnej sesji");
     public bool HasSessions => Sessions.Count > 0;
     public SessionVm? Split { get => _split; private set { if (Set(ref _split, value)) OnPropertyChanged(nameof(IsSplit)); } }
     public bool IsSplit => Split != null;
@@ -150,7 +152,7 @@ public sealed class ConsoleViewModel : PageViewModel
     {
         if (d.IsDemo)
         {
-            Shell.ShowToast("To urządzenie przykładowe — dodaj własne urządzenie, aby połączyć się przez SSH.", true);
+            Shell.ShowToast(L.T("To urządzenie przykładowe — dodaj własne urządzenie, aby połączyć się przez SSH."), true);
             return;
         }
         var existing = Sessions.FirstOrDefault(s => s.Device == d && !s.IsClosed);
@@ -164,15 +166,15 @@ public sealed class ConsoleViewModel : PageViewModel
     }
 
     private void AskLogin(Device? d, string name, string address, int port, string? user) =>
-        Shell.ShowDialog(new FormDialogViewModel(Shell, $"Logowanie SSH · {name}", $"{address}:{port} · dane nie zostaną zapisane (stałe poświadczenie dodasz w Sejfie).", "Połącz",
+        Shell.ShowDialog(new FormDialogViewModel(Shell, L.T($"Logowanie SSH · {name}"), L.T($"{address}:{port} · dane nie zostaną zapisane (stałe poświadczenie dodasz w Sejfie)."), L.T("Połącz"),
             new[]
             {
-                new FormField { Key = "user", Label = "Użytkownik", Value = user ?? "" },
-                new FormField { Key = "pass", Label = "Hasło", IsSecret = true },
+                new FormField { Key = "user", Label = L.T("Użytkownik"), Value = user ?? "" },
+                new FormField { Key = "pass", Label = L.T("Hasło"), IsSecret = true },
             },
             v =>
             {
-                if (v["user"].Length == 0) return "Podaj nazwę użytkownika.";
+                if (v["user"].Length == 0) return L.T("Podaj nazwę użytkownika.");
                 var temp = new CredentialProfile { Name = "", Username = v["user"], PasswordEnc = Secrets.Protect(v["pass"]) };
                 _ = StartAsync(d, name, address, port, temp);
                 return null;
@@ -183,7 +185,7 @@ public sealed class ConsoleViewModel : PageViewModel
         var vendor = d != null ? Vendors_(d) : "Linux";
         var s = new SessionVm(d, name, address, port, cred, vendor);
         Sessions.Add(s);
-        if (d != null) Hub.Event(d, "ssh", StatusKind.Info, $"Sesja konsoli SSH ({cred.Username}@{address}:{port})", $"użytkownik Rackline: {Shell.User.Name}");
+        if (d != null) Hub.Event(d, "ssh", StatusKind.Info, L.T($"Sesja konsoli SSH ({cred.Username}@{address}:{port})"), L.T($"użytkownik Rackline: {Shell.User.Name}"));
         OnPropertyChanged(nameof(HasSessions));
         Activate(s);
         Shell.RefreshCounts();
@@ -196,9 +198,9 @@ public sealed class ConsoleViewModel : PageViewModel
     {
         s.Terminal?.Dispose();
         s.State = SessionState.Connecting;
-        s.StateText = "Łączenie…";
+        s.StateText = L.T("Łączenie…");
         s.Seconds = 0;
-        s.Note($"Łączenie z {s.Endpoint} jako {s.Credential.Username}…");
+        s.Note(L.T($"Łączenie z {s.Endpoint} jako {s.Credential.Username}…"));
 
         var ui = Application.Current.Dispatcher;
         var terminal = new SshTerminal();
@@ -206,13 +208,13 @@ public sealed class ConsoleViewModel : PageViewModel
         {
             var client = SshConnector.Create(s.Address, s.Port, s.Device, s.Credential,
                 (stored, presented) => stored == null || ui.Invoke(() => MessageBox.Show(
-                    $"UWAGA: klucz hosta {s.Host} zmienił się!\n\nZapisany: {stored}\nOtrzymany: {presented}\n\n" +
-                    "Może to oznaczać wymianę urządzenia, reinstalację systemu albo atak typu man-in-the-middle.\nCzy zaufać nowemu kluczowi?",
-                    "Rackline — zmiana klucza hosta", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes),
+                    L.T($"UWAGA: klucz hosta {s.Host} zmienił się!\n\nZapisany: {stored}\nOtrzymany: {presented}\n\n") +
+                    L.T("Może to oznaczać wymianę urządzenia, reinstalację systemu albo atak typu man-in-the-middle.\nCzy zaufać nowemu kluczowi?"),
+                    L.T("Rackline — zmiana klucza hosta"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes),
                 fp => ui.Invoke(() =>
                 {
                     if (s.Device != null) { s.Device.HostKey = fp; Shell.Store.Save(); }
-                    s.Note($"Zaufano kluczowi hosta {fp}");
+                    s.Note(L.T($"Zaufano kluczowi hosta {fp}"));
                 }));
 
             terminal.DataReceived += text => ui.BeginInvoke(() => s.Feed(text));
@@ -220,23 +222,23 @@ public sealed class ConsoleViewModel : PageViewModel
             {
                 if (s.State == SessionState.Closed) return;
                 s.State = SessionState.Closed;
-                s.StateText = reason ?? "Rozłączono";
-                s.Note($"Połączenie zakończone{(reason != null ? ": " + reason : "")}. Użyj „Połącz ponownie”.");
+                s.StateText = reason ?? L.T("Rozłączono");
+                s.Note(L.T($"Połączenie zakończone{(reason != null ? ": " + reason : "")}. Użyj „Połącz ponownie”."));
             });
 
             await terminal.ConnectAsync(client);
             s.Terminal = terminal;
             s.Cipher = terminal.Cipher;
             s.State = SessionState.Connected;
-            s.StateText = "Połączono";
+            s.StateText = L.T("Połączono");
             if (Db.Settings.RecordSessions) s.StartLog(Store.SessionsDirectory);
         }
         catch (Exception ex)
         {
             terminal.Dispose();
             s.State = SessionState.Closed;
-            s.StateText = "Błąd połączenia";
-            s.Note("Nie udało się połączyć: " + SshConnector.Describe(ex));
+            s.StateText = L.T("Błąd połączenia");
+            s.Note(L.T($"Nie udało się połączyć: {SshConnector.Describe(ex)}"));
         }
     }
 
@@ -269,11 +271,11 @@ public sealed class ConsoleViewModel : PageViewModel
     private void NewSession()
     {
         var devices = QuickConnect.Select(d => d.Host).ToList();
-        Shell.ShowDialog(new FormDialogViewModel(Shell, "Nowa sesja SSH", "Wybierz urządzenie z inwentarza albo podaj dowolny host.", "Połącz",
+        Shell.ShowDialog(new FormDialogViewModel(Shell, L.T("Nowa sesja SSH"), L.T("Wybierz urządzenie z inwentarza albo podaj dowolny host."), L.T("Połącz"),
             new[]
             {
-                new FormField { Key = "device", Label = "Urządzenie", Options = devices.Append(OtherHost).ToList() },
-                new FormField { Key = "host", Label = "Host / IP (dla „inny host”)", Placeholder = "np. 192.168.88.1" },
+                new FormField { Key = "device", Label = L.T("Urządzenie"), Options = devices.Append(OtherHost).ToList() },
+                new FormField { Key = "host", Label = L.T("Host / IP (dla „inny host”)"), Placeholder = L.T("np. 192.168.88.1") },
                 new FormField { Key = "port", Label = "Port", Value = "22" },
             },
             v =>
@@ -285,24 +287,24 @@ public sealed class ConsoleViewModel : PageViewModel
                     OpenSession(Db.Devices.First(d => d.Host == v["device"]));
                     return FormDialogViewModel.KeepDialog;
                 }
-                if (v["host"].Length == 0) return "Podaj host lub adres IP.";
-                if (!int.TryParse(v["port"], out var port) || port is < 1 or > 65535) return "Nieprawidłowy port.";
+                if (v["host"].Length == 0) return L.T("Podaj host lub adres IP.");
+                if (!int.TryParse(v["port"], out var port) || port is < 1 or > 65535) return L.T("Nieprawidłowy port.");
                 Shell.CloseDialog();
                 AskLogin(null, v["host"], v["host"], port, null);
                 return FormDialogViewModel.KeepDialog;
             }));
     }
 
-    private void NewSnippet() => Shell.ShowDialog(new FormDialogViewModel(Shell, "Nowy fragment polecenia", "Kliknięcie fragmentu wpisuje polecenie w aktywnej sesji (bez Enter).", "Zapisz",
+    private void NewSnippet() => Shell.ShowDialog(new FormDialogViewModel(Shell, L.T("Nowy fragment polecenia"), L.T("Kliknięcie fragmentu wpisuje polecenie w aktywnej sesji (bez Enter)."), L.T("Zapisz"),
         new[]
         {
-            new FormField { Key = "vendor", Label = "Producent", Options = Vendors.OrderBy(v => v != Vendor).ToList() },
-            new FormField { Key = "name", Label = "Nazwa", Placeholder = "np. Tablica ARP" },
-            new FormField { Key = "cmd", Label = "Polecenie", Placeholder = "np. show ip arp" },
+            new FormField { Key = "vendor", Label = L.T("Producent"), Options = Vendors.OrderBy(v => v != Vendor).ToList() },
+            new FormField { Key = "name", Label = L.T("Nazwa"), Placeholder = L.T("np. Tablica ARP") },
+            new FormField { Key = "cmd", Label = L.T("Polecenie"), Placeholder = L.T("np. show ip arp") },
         },
         v =>
         {
-            if (v["name"].Length == 0 || v["cmd"].Length == 0) return "Podaj nazwę i polecenie.";
+            if (v["name"].Length == 0 || v["cmd"].Length == 0) return L.T("Podaj nazwę i polecenie.");
             Db.Snippets.Add(new Snippet { Vendor = v["vendor"], Name = v["name"], Command = v["cmd"] });
             Shell.Save();
             Vendor = v["vendor"];
@@ -313,9 +315,9 @@ public sealed class ConsoleViewModel : PageViewModel
     private void SaveRecording()
     {
         if (Active == null) return;
-        var dlg = new SaveFileDialog { Title = "Zapisz przebieg sesji", FileName = $"{Active.Host}-{DateTime.Now:yyyyMMdd-HHmm}.log", Filter = "Log sesji (*.log)|*.log|Tekst (*.txt)|*.txt" };
+        var dlg = new SaveFileDialog { Title = L.T("Zapisz przebieg sesji"), FileName = $"{Active.Host}-{DateTime.Now:yyyyMMdd-HHmm}.log", Filter = L.T("Log sesji (*.log)|*.log|Tekst (*.txt)|*.txt") };
         if (dlg.ShowDialog() != true) return;
         File.WriteAllLines(dlg.FileName, Active.Buffer.AllLines());
-        Shell.ShowToast("Zapisano przebieg sesji: " + Path.GetFileName(dlg.FileName));
+        Shell.ShowToast(L.T($"Zapisano przebieg sesji: {Path.GetFileName(dlg.FileName)}"));
     }
 }

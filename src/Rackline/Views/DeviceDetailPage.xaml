@@ -44,7 +44,7 @@
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Text="{Binding Port}" FontFamily="{StaticResource FontMono}" FontSize="12" FontWeight="Medium" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" ToolTip="{Binding Port}"/>
                                             <TextBlock Grid.Column="1" Text="{Binding Description}" FontWeight="Medium" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                            <c:StatusPill Grid.Column="2" Kind="{Binding Status}" Text="{Binding State}"/>
+                                            <c:StatusPill Grid.Column="2" Kind="{Binding Status}" Text="{Binding State, Converter={StaticResource Tr}}"/>
                                             <TextBlock Grid.Column="3" Text="{Binding Vlan}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
                                             <TextBlock Grid.Column="4" Text="{Binding Speed}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
                                             <TextBlock Grid.Column="5" Text="{Binding Traffic}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
@@ -71,7 +71,7 @@
 
         <StackPanel>
             <TextBlock Foreground="{DynamicResource Muted}">
-                <Hyperlink Command="{Binding BackCommand}" Foreground="{DynamicResource Primary}" TextDecorations="None">Urządzenia</Hyperlink>
+                <Hyperlink Command="{Binding BackCommand}" Foreground="{DynamicResource Primary}" TextDecorations="None"><Run Text="Urządzenia"/></Hyperlink>
                 <Run Text="{Binding Breadcrumb, StringFormat='› {0}', Mode=OneWay}"/>
             </TextBlock>
             <Grid Margin="0,14,0,0">
@@ -82,7 +82,7 @@
                     <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{Binding Device.Host}" FontSize="24" FontWeight="Bold"/>
-                            <c:StatusPill Kind="{Binding Device.Status}" Text="{Binding Device.StatusLabel}" Margin="10,0,0,0"/>
+                            <c:StatusPill Kind="{Binding Device.Status}" Text="{Binding Device.StatusLabel, Converter={StaticResource Tr}}" Margin="10,0,0,0"/>
                         </StackPanel>
                         <TextBlock Text="{Binding Headline}" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
                     </StackPanel>
@@ -435,7 +435,7 @@
                                 <StackPanel>
                                     <TextBlock Text="Firmware RouterBOARD" Style="{StaticResource CardTitle}"/>
                                     <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap">
-                                        <Run Text="{Binding FwBoard, Mode=OneWay}"/> · bieżący <Run Text="{Binding FwCurrent, Mode=OneWay}" FontWeight="SemiBold"/> · dostępny <Run Text="{Binding FwUpgrade, Mode=OneWay}" FontWeight="SemiBold"/>
+                                        <Run Text="{Binding FwBoard, Mode=OneWay}"/><Run Text=" · bieżący "/><Run Text="{Binding FwCurrent, Mode=OneWay}" FontWeight="SemiBold"/><Run Text=" · dostępny "/><Run Text="{Binding FwUpgrade, Mode=OneWay}" FontWeight="SemiBold"/>
                                     </TextBlock>
                                     <TextBlock Text="Po aktualizacji RouterOS firmware płyty zwykle też wymaga aktualizacji i restartu." Style="{StaticResource Hint}" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                 </StackPanel>

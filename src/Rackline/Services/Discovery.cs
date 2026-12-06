@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using System.Windows.Threading;
 using Lextm.SharpSnmpLib;
 using Rackline.Data;
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Services;
@@ -38,10 +39,10 @@ public sealed class ScanResult
             if (XiaomiModel != null) return (DeviceType.Router, "Xiaomi " + XiaomiModel);
             if (SnmpOk) return Discovery.Classify(SysDescr + " " + SysName + " " + DnsName);
             var vendor = IsMikroTik ? "MikroTik" : Discovery.VendorFromMac(Mac);
-            if (IsGateway) return (DeviceType.Router, vendor != null ? vendor + " · brama sieci" : "brama sieci");
-            if (IsMikroTik) return (DeviceType.Router, Winbox ? "MikroTik (Winbox)" : SshBanner?.Contains("ROSSSH") == true ? "MikroTik (SSH)" : "MikroTik (wg adresu MAC)");
+            if (IsGateway) return (DeviceType.Router, vendor != null ? L.T($"{vendor} · brama sieci") : L.T("brama sieci"));
+            if (IsMikroTik) return (DeviceType.Router, Winbox ? "MikroTik (Winbox)" : SshBanner?.Contains("ROSSSH") == true ? "MikroTik (SSH)" : L.T("MikroTik (wg adresu MAC)"));
             if (SshBanner?.Contains("OpenSSH") == true) return (DeviceType.Server, SshBanner.Replace("SSH-2.0-", ""));
-            if (vendor == "Ubiquiti") return (DeviceType.AccessPoint, "Ubiquiti (wg adresu MAC)");
+            if (vendor == "Ubiquiti") return (DeviceType.AccessPoint, L.T("Ubiquiti (wg adresu MAC)"));
             var (type, _) = Discovery.Classify(DnsName ?? "");
             return (type, vendor ?? "");
         }
@@ -111,10 +112,10 @@ public sealed class Discovery
     {
         error = null;
         var parts = cidr.Trim().Split('/');
-        if (!IPAddress.TryParse(parts[0], out var ip) || ip.AddressFamily != AddressFamily.InterNetwork) { error = "Podaj sieć IPv4, np. 192.168.1.0/24."; return null; }
+        if (!IPAddress.TryParse(parts[0], out var ip) || ip.AddressFamily != AddressFamily.InterNetwork) { error = L.T("Podaj sieć IPv4, np. 192.168.1.0/24."); return null; }
         var prefix = 32;
-        if (parts.Length > 1 && (!int.TryParse(parts[1], out prefix) || prefix is < 0 or > 32)) { error = "Nieprawidłowa maska (np. /24)."; return null; }
-        if (prefix < 20) { error = "Zakres zbyt duży — maksymalnie /20 (4094 adresy)."; return null; }
+        if (parts.Length > 1 && (!int.TryParse(parts[1], out prefix) || prefix is < 0 or > 32)) { error = L.T("Nieprawidłowa maska (np. /24)."); return null; }
+        if (prefix < 20) { error = L.T("Zakres zbyt duży — maksymalnie /20 (4094 adresy)."); return null; }
         var net = ToUInt(Network(ip, prefix));
         var size = 1u << (32 - prefix);
         if (prefix >= 31) return Enumerable.Range(0, (int)size).Select(i => FromUInt(net + (uint)i).ToString()).ToList();
@@ -321,7 +322,7 @@ public sealed class Discovery
             var found = new List<(ScanResult R, string? Client)>();
             foreach (var (cidr, client) in ranges)
             {
-                Progress = $"Skanowanie {cidr}…";
+                Progress = L.T($"Skanowanie {cidr}…");
                 try { found.AddRange((await ScanAsync(cidr, creds, 161, null, ct)).Select(r => (r, client))); }
                 catch (ArgumentException) { }
             }

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Rackline.Infrastructure;
 using Rackline.Models;
 using Renci.SshNet;
 
@@ -79,9 +80,9 @@ public static class LinuxUpdates
     {
         if (packages != null)
         {
-            if (packages.Count == 0) throw new ArgumentException("Nie wybrano pakietów.");
+            if (packages.Count == 0) throw new ArgumentException(L.T("Nie wybrano pakietów."));
             foreach (var p in packages)
-                if (!SafeName.IsMatch(p)) throw new ArgumentException($"Nieprawidłowa nazwa pakietu: „{p}”.");
+                if (!SafeName.IsMatch(p)) throw new ArgumentException(L.T($"Nieprawidłowa nazwa pakietu: „{p}”."));
         }
         var list = packages == null ? "" : " " + string.Join(" ", packages);
         return m switch
@@ -99,11 +100,11 @@ public static class LinuxUpdates
     public static string? SudoError(string output)
     {
         if (output.Contains("incorrect password", StringComparison.OrdinalIgnoreCase) || output.Contains("Sorry, try again", StringComparison.Ordinal))
-            return "sudo odrzucił hasło — sprawdź hasło w danych logowania urządzenia.";
+            return L.T("sudo odrzucił hasło — sprawdź hasło w danych logowania urządzenia.");
         if (output.Contains("not in the sudoers", StringComparison.OrdinalIgnoreCase) || output.Contains("is not allowed to run sudo", StringComparison.OrdinalIgnoreCase))
-            return "Użytkownik nie może używać sudo — dodaj go do grupy sudo / wheel albo zaloguj się jako root.";
+            return L.T("Użytkownik nie może używać sudo — dodaj go do grupy sudo / wheel albo zaloguj się jako root.");
         if (output.Contains("a password is required", StringComparison.OrdinalIgnoreCase) || output.Contains("a terminal is required", StringComparison.OrdinalIgnoreCase))
-            return "sudo wymaga hasła — podaj hasło w danych logowania urządzenia.";
+            return L.T("sudo wymaga hasła — podaj hasło w danych logowania urządzenia.");
         return null;
     }
 
@@ -157,7 +158,7 @@ public static class LinuxUpdates
     /// <summary>sudo reads one line; a password with a line break would leak its rest into the command.</summary>
     private static string Password(string? pw) =>
         pw != null && (pw.Contains('\n') || pw.Contains('\r'))
-            ? throw new InvalidOperationException("Hasło urządzenia zawiera znak nowej linii — sudo nie może go użyć. Zmień hasło albo zaloguj się jako root.")
+            ? throw new InvalidOperationException(L.T("Hasło urządzenia zawiera znak nowej linii — sudo nie może go użyć. Zmień hasło albo zaloguj się jako root."))
             : (pw ?? "") + "\n";
 
     private const string UpgradeLog = "/var/log/rackline-upgrade.log", UpgradeRc = "/var/log/rackline-upgrade.rc";
@@ -170,7 +171,7 @@ public static class LinuxUpdates
         var root = sec.GetValueOrDefault("uid")?.Trim() == "0";
         var os = sec.GetValueOrDefault("os")?.Trim() ?? "";
         var pm = Detect(sec.GetValueOrDefault("pm") ?? "")
-                 ?? throw new InvalidOperationException("Na serwerze nie znaleziono apt-get, dnf ani yum — aktualizacje obsługują Debian / Ubuntu / Proxmox oraz RHEL / Rocky / Alma / Fedora / CentOS.");
+                 ?? throw new InvalidOperationException(L.T("Na serwerze nie znaleziono apt-get, dnf ani yum — aktualizacje obsługują Debian / Ubuntu / Proxmox oraz RHEL / Rocky / Alma / Fedora / CentOS."));
         string? stdin = root ? null : Password(password);
 
         if (pm == PackageManager.Apt)
@@ -180,7 +181,7 @@ public static class LinuxUpdates
             if (refresh.Exit != 0)
             {
                 if (SudoError(refresh.Output) is { } e) throw new InvalidOperationException(e);
-                warning = "Nie udało się odświeżyć list pakietów (lista z pamięci podręcznej): " + Tail(refresh.Output, 3);
+                warning = L.T($"Nie udało się odświeżyć list pakietów (lista z pamięci podręcznej): {Tail(refresh.Output, 3)}");
             }
             var list = ParseApt(r.Run(Plain("apt list --upgradable 2>/dev/null"), null, 60).Output);
             return new LinuxUpdateInfo { Manager = pm, Os = os, Root = root, Packages = list, RebootRequired = AptReboot(r), Warning = warning };
@@ -188,7 +189,7 @@ public static class LinuxUpdates
 
         var tool = pm == PackageManager.Dnf ? "dnf" : "yum";
         var check = r.Run(Plain($"{tool} -q check-update"), null, 300);
-        if (check.Exit is not (0 or 100)) throw new InvalidOperationException($"{tool} check-update nie powiódł się: {Tail(check.Output, 4)}");
+        if (check.Exit is not (0 or 100)) throw new InvalidOperationException(L.T($"{tool} check-update nie powiódł się: {Tail(check.Output, 4)}"));
         var rpm = r.Run(Plain("rpm -qa --qf '%{NAME}.%{ARCH} %{EPOCH}:%{VERSION}-%{RELEASE}\\n'"), null, 60).Output;
         var security = r.Run(Plain(pm == PackageManager.Dnf ? "dnf -q updateinfo list --updates security 2>/dev/null" : "yum -q updateinfo list security 2>/dev/null"), null, 120).Output;
         var packages = check.Exit == 100 ? ParseDnf(check.Output, rpm, security) : Array.Empty<PackageUpdate>();
@@ -207,7 +208,7 @@ public static class LinuxUpdates
         var start = $"rm -f {UpgradeRc}; ( trap '' HUP; {UpgradeCommand(m, packages)}; echo $? > {UpgradeRc} ) </dev/null > {UpgradeLog} 2>&1 & echo started";
         var (exit, output) = r.Run(Elevate(start, root), root ? null : Password(password), 60);
         if (exit != 0 || !output.Contains("started", StringComparison.Ordinal))
-            return new LinuxUpgradeResult(false, exit == 0 ? -1 : exit, SudoError(output) ?? $"Nie udało się uruchomić aktualizacji: {Tail(output, 4)}", null);
+            return new LinuxUpgradeResult(false, exit == 0 ? -1 : exit, SudoError(output) ?? L.T($"Nie udało się uruchomić aktualizacji: {Tail(output, 4)}"), null);
 
         sleep ??= Thread.Sleep;
         var polls = (int)Math.Ceiling((maxWait ?? TimeSpan.FromMinutes(30)) / PollEvery);
@@ -223,7 +224,7 @@ public static class LinuxUpdates
             if (int.TryParse(head.Trim(), out var v)) rc = v;
         }
         if (rc == null)
-            return new LinuxUpgradeResult(false, -1, $"Aktualizacja nadal trwa na serwerze (dziennik: {UpgradeLog}) — sprawdź ponownie za kilka minut.\n{Tail(log, 40)}", null);
+            return new LinuxUpgradeResult(false, -1, L.T($"Aktualizacja nadal trwa na serwerze (dziennik: {UpgradeLog}) — sprawdź ponownie za kilka minut.\n{Tail(log, 40)}"), null);
         return new LinuxUpgradeResult(rc == 0, rc.Value, Tail(log, 40), m == PackageManager.Apt ? AptReboot(r) : DnfReboot(r));
     }
 
@@ -236,16 +237,16 @@ public static class LinuxUpdates
     {
         var (exit, output) = r.Run(Elevate("shutdown -r +1 'Rackline: restart po aktualizacji'", root), root ? null : Password(password), 30);
         if (exit == 0) return null;
-        return SudoError(output) ?? $"Restart nie powiódł się: {Tail(output, 3)}";
+        return SudoError(output) ?? L.T($"Restart nie powiódł się: {Tail(output, 3)}");
     }
 
     public static string Headline(LinuxUpdateInfo info)
     {
         var n = info.Packages.Count;
-        if (n == 0) return "System jest aktualny";
-        var noun = n == 1 ? "pakiet" : n % 10 is >= 2 and <= 4 && n % 100 is < 12 or > 14 ? "pakiety" : "pakietów";
+        if (n == 0) return L.T("System jest aktualny");
+        var noun = Rackline.ViewModels.Fmt.Pl(n, "pakiet", "pakiety", "pakietów");
         var sec = info.Packages.Count(p => p.Security);
-        return $"{n} {noun} do aktualizacji" + (sec > 0 ? $" · {sec} z poprawkami bezpieczeństwa" : "");
+        return L.T($"{n} {noun} do aktualizacji") + (sec > 0 ? L.T($" · {sec} z poprawkami bezpieczeństwa") : "");
     }
 
     /// <summary>"needs-restarting -r" (dnf-utils / yum-utils): exit 1 = reboot needed, 0 = not, anything else = unknown.</summary>

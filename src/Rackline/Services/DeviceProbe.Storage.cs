@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Lextm.SharpSnmpLib;
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Services;
@@ -65,10 +66,10 @@ public static partial class DeviceProbe
             if (Val(m, Apc + ".4.1.1.0") is { } os)
             {
                 onBattery = os is 3 or 12;   // onBattery, onBatteryTest… (12 = hot standby on some models)
-                source = os switch { 2 => "sieć", 3 => "bateria", 4 => "sieć (SmartBoost)", 6 => "bypass (programowy)", 7 => "wyłączone", 9 => "bypass (przełącznik)", 10 => "bypass (awaria)", 12 => "bateria (test)", 13 => "sieć (SmartTrim)", _ => $"kod {os}" };
+                source = os switch { 2 => L.T("sieć"), 3 => L.T("bateria"), 4 => L.T("sieć (SmartBoost)"), 6 => L.T("bypass (programowy)"), 7 => L.T("wyłączone"), 9 => L.T("bypass (przełącznik)"), 10 => L.T("bypass (awaria)"), 12 => L.T("bateria (test)"), 13 => L.T("sieć (SmartTrim)"), _ => L.T($"kod {os}") };
             }
             if (Val(m, Apc + ".7.2.3.0") is { } diag)
-                lastTest = (diag switch { 1 => "OK", 2 => "nieudany", 3 => "nieważny", 4 => "w toku", _ => "—" }) + (S(".7.2.4.0") is { Length: > 0 } dd ? " · " + dd : "");
+                lastTest = (diag switch { 1 => "OK", 2 => L.T("nieudany"), 3 => L.T("nieważny"), 4 => L.T("w toku"), _ => "—" }) + (S(".7.2.4.0") is { Length: > 0 } dd ? " · " + dd : "");
         }
 
         if (charge == null)
@@ -89,7 +90,7 @@ public static partial class DeviceProbe
             if (Val(m, UpsMib + ".4.1.0") is { } os && onBattery == null)
             {
                 onBattery = os == 5;
-                source = os switch { 3 => "sieć", 4 => "bypass", 5 => "bateria", 6 => "sieć (podwyższanie)", 7 => "sieć (obniżanie)", 2 => "brak", _ => "inne" };
+                source = os switch { 3 => L.T("sieć"), 4 => "bypass", 5 => L.T("bateria"), 6 => L.T("sieć (podwyższanie)"), 7 => L.T("sieć (obniżanie)"), 2 => L.T("brak"), _ => L.T("inne") };
             }
             alarms = (int)(Val(m, UpsMib + ".6.1.0") ?? 0);
         }
@@ -111,23 +112,23 @@ public static partial class DeviceProbe
         live.ServiceTag ??= serial;
 
         string Pct(double? v) => v is { } x ? $"{x:0} %" : "—";
-        hw.Add(new HwComponent { Kind = "battery", Name = "Naładowanie", Value = Pct(charge), Number = charge, Max = 100,
+        hw.Add(new HwComponent { Kind = "battery", Name = L.T("Naładowanie"), Value = Pct(charge), Number = charge, Max = 100,
             Status = low == true ? "critical" : charge < 50 ? "warn" : "ok" });
         if (runtime != null)
-            hw.Add(new HwComponent { Kind = "battery", Name = "Czas podtrzymania", Value = Rackline.Infrastructure.Format.Minutes(runtime.Value), Number = runtime,
+            hw.Add(new HwComponent { Kind = "battery", Name = L.T("Czas podtrzymania"), Value = Rackline.Infrastructure.Format.Minutes(runtime.Value), Number = runtime,
                 Status = runtime < 5 ? "critical" : runtime < 10 ? "warn" : "ok" });
-        if (battV != null) hw.Add(new HwComponent { Kind = "battery", Name = "Napięcie baterii", Value = $"{battV:0.#} V", Number = battV });
-        if (battT != null) hw.Add(new HwComponent { Kind = "battery", Name = "Temperatura baterii", Value = $"{battT:0} °C", Number = battT, Status = battT >= 45 ? "warn" : "ok" });
-        if (replace != null) hw.Add(new HwComponent { Kind = "battery", Name = "Stan baterii", Value = replace == true ? "do wymiany" : "sprawna", Status = replace == true ? "warn" : "ok" });
-        if (lastTest != null) hw.Add(new HwComponent { Kind = "battery", Name = "Ostatni autotest", Value = lastTest, Status = lastTest.StartsWith("nieudany") ? "warn" : "ok" });
+        if (battV != null) hw.Add(new HwComponent { Kind = "battery", Name = L.T("Napięcie baterii"), Value = $"{battV:0.#} V", Number = battV });
+        if (battT != null) hw.Add(new HwComponent { Kind = "battery", Name = L.T("Temperatura baterii"), Value = $"{battT:0} °C", Number = battT, Status = battT >= 45 ? "warn" : "ok" });
+        if (replace != null) hw.Add(new HwComponent { Kind = "battery", Name = L.T("Stan baterii"), Value = replace == true ? L.T("do wymiany") : L.T("sprawna"), Status = replace == true ? "warn" : "ok" });
+        if (lastTest != null) hw.Add(new HwComponent { Kind = "battery", Name = L.T("Ostatni autotest"), Value = lastTest, Status = lastTest.StartsWith(L.T("nieudany")) ? "warn" : "ok" });
 
-        hw.Add(new HwComponent { Kind = "ups", Name = "Zasilanie", Value = source ?? (onBattery == true ? "bateria" : "sieć"),
-            Status = onBattery == true ? "critical" : "ok", Detail = onBattery == true ? "UPS pracuje z baterii — brak zasilania sieciowego" : "" });
-        if (inV != null) hw.Add(new HwComponent { Kind = "ups", Name = "Napięcie wejściowe", Value = $"{inV:0} V" + (inHz is { } hz ? $" · {hz:0.#} Hz" : ""), Number = inV,
+        hw.Add(new HwComponent { Kind = "ups", Name = L.T("Zasilanie"), Value = source ?? (onBattery == true ? L.T("bateria") : L.T("sieć")),
+            Status = onBattery == true ? "critical" : "ok", Detail = onBattery == true ? L.T("UPS pracuje z baterii — brak zasilania sieciowego") : "" });
+        if (inV != null) hw.Add(new HwComponent { Kind = "ups", Name = L.T("Napięcie wejściowe"), Value = $"{inV:0} V" + (inHz is { } hz ? $" · {hz:0.#} Hz" : ""), Number = inV,
             Status = inV < 100 && onBattery == true ? "critical" : "ok" });
-        if (outV != null) hw.Add(new HwComponent { Kind = "ups", Name = "Napięcie wyjściowe", Value = $"{outV:0} V", Number = outV });
-        if (load != null) hw.Add(new HwComponent { Kind = "ups", Name = "Obciążenie", Value = Pct(load), Number = load, Max = 100, Status = load >= 90 ? "warn" : "ok" });
-        if (alarms > 0) hw.Add(new HwComponent { Kind = "ups", Name = "Alarmy UPS", Value = alarms.ToString(), Status = "warn", Detail = "aktywne alarmy w UPS-MIB (upsAlarmsPresent)" });
+        if (outV != null) hw.Add(new HwComponent { Kind = "ups", Name = L.T("Napięcie wyjściowe"), Value = $"{outV:0} V", Number = outV });
+        if (load != null) hw.Add(new HwComponent { Kind = "ups", Name = L.T("Obciążenie"), Value = Pct(load), Number = load, Max = 100, Status = load >= 90 ? "warn" : "ok" });
+        if (alarms > 0) hw.Add(new HwComponent { Kind = "ups", Name = L.T("Alarmy UPS"), Value = alarms.ToString(), Status = "warn", Detail = L.T("aktywne alarmy w UPS-MIB (upsAlarmsPresent)") });
         live.HardwareStatus = status;
     }
 
@@ -148,7 +149,7 @@ public static partial class DeviceProbe
             live.Hardware.Add(new HwComponent
             {
                 Kind = "vol", Name = name.Length > 40 ? name[..40] + "…" : name, Value = $"{Gb(used)} / {Gb(size)} GB",
-                Detail = $"zajęte {pct:0}%", Number = size / 1024 / 1024 / 1024, UsedPercent = Math.Round(pct, 1),
+                Detail = L.T($"zajęte {pct:0}%"), Number = size / 1024 / 1024 / 1024, UsedPercent = Math.Round(pct, 1),
                 Status = pct >= 95 ? "critical" : pct >= 90 ? "warn" : "ok",
             });
         }
@@ -179,10 +180,10 @@ public static partial class DeviceProbe
         if (S(".1.5.3.0") is { Length: > 0 } dsm)
         {
             var upgrade = Val(m, Synology + ".1.5.4.0");
-            live.Hardware.Add(new HwComponent { Kind = "fw", Name = "DSM", Value = dsm, Detail = upgrade == 1 ? "dostępna aktualizacja" : "", Status = upgrade == 1 ? "warn" : "ok" });
+            live.Hardware.Add(new HwComponent { Kind = "fw", Name = "DSM", Value = dsm, Detail = upgrade == 1 ? L.T("dostępna aktualizacja") : "", Status = upgrade == 1 ? "warn" : "ok" });
             if (descr.Length == 0 || !descr.Contains("DSM")) descr = $"Synology {model} · {dsm}";
         }
-        if (Val(m, Synology + ".1.4.1.0") is { } fan && fan == 2) { Worse("critical"); live.Hardware.Add(new HwComponent { Kind = "fan", Name = "Wentylator systemowy", Value = "awaria", Status = "critical" }); }
+        if (Val(m, Synology + ".1.4.1.0") is { } fan && fan == 2) { Worse("critical"); live.Hardware.Add(new HwComponent { Kind = "fan", Name = L.T("Wentylator systemowy"), Value = L.T("awaria"), Status = "critical" }); }
 
         foreach (var (_, r) in Table(snmp, Synology + ".2.1.1", 2, 3, 5, 6, 13))
         {
@@ -193,8 +194,8 @@ public static partial class DeviceProbe
             live.Hardware.Add(new HwComponent
             {
                 Kind = "disk", Name = Txt(r, 2), Value = Txt(r, 3),
-                Detail = string.Join(" · ", new[] { Has(r, 6) ? $"{Num(r, 6)} °C" : "", st switch { 1 => "", 2 => "zainicjowany", 3 => "niezainicjowany", 4 => "błąd partycji systemowej", 5 => "uszkodzony", _ => "" },
-                    health switch { 2 => "SMART: ostrzeżenie", 3 => "SMART: krytyczny", 4 => "SMART: awaria", _ => "" } }.Where(x => x.Length > 0)),
+                Detail = string.Join(" · ", new[] { Has(r, 6) ? $"{Num(r, 6)} °C" : "", st switch { 1 => "", 2 => L.T("zainicjowany"), 3 => L.T("niezainicjowany"), 4 => L.T("błąd partycji systemowej"), 5 => L.T("uszkodzony"), _ => "" },
+                    health switch { 2 => L.T("SMART: ostrzeżenie"), 3 => L.T("SMART: krytyczny"), 4 => L.T("SMART: awaria"), _ => "" } }.Where(x => x.Length > 0)),
                 Status = s, Number2 = Has(r, 6) ? Num(r, 6) : null,
             });
         }
@@ -207,7 +208,7 @@ public static partial class DeviceProbe
             live.Hardware.Add(new HwComponent
             {
                 Kind = "raid", Name = Txt(r, 2), Value = SynoRaid(st), Status = s,
-                Detail = total > 0 ? $"wolne {Gb(free)} z {Gb(total)} GB" : "",
+                Detail = total > 0 ? L.T($"wolne {Gb(free)} z {Gb(total)} GB") : "",
                 UsedPercent = total > 0 ? Math.Round((total - free) / total * 100, 1) : null,
             });
         }
@@ -216,8 +217,8 @@ public static partial class DeviceProbe
 
     private static string SynoRaid(long s) => s switch
     {
-        1 => "OK", 2 => "naprawa", 3 => "migracja", 4 => "rozszerzanie", 5 => "usuwanie", 6 => "tworzenie", 7 => "synchronizacja", 8 => "sprawdzanie parzystości",
-        9 => "składanie", 10 => "anulowanie", 11 => "zdegradowany", 12 => "uszkodzony", 13 => "scrubbing", _ => $"stan {s}",
+        1 => "OK", 2 => L.T("naprawa"), 3 => L.T("migracja"), 4 => L.T("rozszerzanie"), 5 => L.T("usuwanie"), 6 => L.T("tworzenie"), 7 => L.T("synchronizacja"), 8 => L.T("sprawdzanie parzystości"),
+        9 => L.T("składanie"), 10 => L.T("anulowanie"), 11 => L.T("zdegradowany"), 12 => L.T("uszkodzony"), 13 => "scrubbing", _ => L.T($"stan {s}"),
     };
 
     // ── QNAP QTS ────────────────────────────────────────────────
@@ -275,7 +276,7 @@ public static partial class DeviceProbe
             live.Hardware.Add(new HwComponent
             {
                 Kind = "raid", Name = Txt(r, 2), Value = state.Length > 0 ? state : "—", Status = s,
-                Detail = string.Join(" · ", new[] { Txt(r, 3), total != null && free != null ? $"wolne {Txt(r, 5)} z {Txt(r, 4)}" : "" }.Where(x => x.Length > 0)),
+                Detail = string.Join(" · ", new[] { Txt(r, 3), total != null && free != null ? L.T($"wolne {Txt(r, 5)} z {Txt(r, 4)}") : "" }.Where(x => x.Length > 0)),
                 UsedPercent = pct,
             });
         }

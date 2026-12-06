@@ -1,3 +1,4 @@
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Services;
@@ -114,8 +115,8 @@ public static class TopologyBuilder
                 if (local != null)
                 {
                     link.SpeedMbps = Math.Max(link.SpeedMbps, local.SpeedMbps);
-                    if (!local.OperUp) link.Problem = $"{d.Host} {local.Name}: brak linku";
-                    else if (local.ErrorsDelta > 0) link.Problem = $"{d.Host} {local.Name}: błędy ({local.ErrorsDelta:N0} od ostatniego odczytu)";
+                    if (!local.OperUp) link.Problem = L.T($"{d.Host} {local.Name}: brak linku");
+                    else if (local.ErrorsDelta > 0) link.Problem = L.T($"{d.Host} {local.Name}: błędy ({local.ErrorsDelta:N0} od ostatniego odczytu)");
                 }
             }
         }
@@ -145,13 +146,13 @@ public static class TopologyBuilder
                 {
                     A = byDevice[upstream], B = byDevice[r], PortA = "LAN", PortB = r.Live.WanName!, SpeedMbps = wan?.SpeedMbps ?? 0,
                     Kind = wan is { OperUp: false } ? LinkKind.Problem : LinkKind.Wan, Protocol = "ARP",
-                    Problem = wan is { OperUp: false } ? $"{r.Host}: WAN {r.Live.WanName} bez linku" : null,
+                    Problem = wan is { OperUp: false } ? L.T($"{r.Host}: WAN {r.Live.WanName} bez linku") : null,
                 });
             }
         }
         if (wanRouters.Count > 0)
         {
-            var inet = new TopoNode { Id = "internet", Name = "Internet", Model = "łącze WAN", IsInternet = true, Status = StatusKind.Muted };
+            var inet = new TopoNode { Id = "internet", Name = "Internet", Model = L.T("łącze WAN"), IsInternet = true, Status = StatusKind.Muted };
             map.Nodes.Insert(0, inet);
             foreach (var r in wanRouters)
             {
@@ -160,7 +161,7 @@ public static class TopologyBuilder
                 {
                     A = inet, B = byDevice[r], PortB = r.Live.WanName!, SpeedMbps = wan?.SpeedMbps ?? 0,
                     Kind = wan is { OperUp: false } ? LinkKind.Problem : LinkKind.Wan,
-                    Problem = wan is { OperUp: false } ? $"{r.Host}: WAN {r.Live.WanName} bez linku" : null, Protocol = "WAN",
+                    Problem = wan is { OperUp: false } ? L.T($"{r.Host}: WAN {r.Live.WanName} bez linku") : null, Protocol = "WAN",
                 });
             }
         }
@@ -200,8 +201,8 @@ public static class TopologyBuilder
             var key = string.CompareOrdinal(a.Id, b.Id) < 0 ? (a.Id, b.Id) : (b.Id, a.Id);
             var local = s.Live!.Interfaces.FirstOrDefault(i => i.Index == port);
             var link = new TopoLink { A = a, B = b, PortA = IfName(s, port), PortB = remotePort, Protocol = "FDB", SpeedMbps = local?.SpeedMbps ?? 0 };
-            if (local is { OperUp: false }) link.Problem = $"{s.Host} {local.Name}: brak linku";
-            else if (local?.ErrorsDelta > 0) link.Problem = $"{s.Host} {local.Name}: błędy ({local.ErrorsDelta:N0} od ostatniego odczytu)";
+            if (local is { OperUp: false }) link.Problem = L.T($"{s.Host} {local.Name}: brak linku");
+            else if (local?.ErrorsDelta > 0) link.Problem = L.T($"{s.Host} {local.Name}: błędy ({local.ErrorsDelta:N0} od ostatniego odczytu)");
             links[key] = link;
         }
 

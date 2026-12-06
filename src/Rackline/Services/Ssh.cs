@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text;
+using Rackline.Infrastructure;
 using Rackline.Models;
 using Renci.SshNet;
 using Renci.SshNet.Common;
@@ -24,7 +25,7 @@ public static class SshConnector
         var methods = new List<AuthenticationMethod>();
         if (cred.PrivateKeyPath is { Length: > 0 } keyPath)
         {
-            if (!File.Exists(keyPath)) throw new FileNotFoundException("Nie znaleziono pliku klucza prywatnego.", keyPath);
+            if (!File.Exists(keyPath)) throw new FileNotFoundException(L.T("Nie znaleziono pliku klucza prywatnego."), keyPath);
             var passphrase = Secrets.Unprotect(cred.PassphraseEnc);
             var key = passphrase.Length > 0 ? new PrivateKeyFile(keyPath, passphrase) : new PrivateKeyFile(keyPath);
             methods.Add(new PrivateKeyAuthenticationMethod(user, key));
@@ -54,11 +55,11 @@ public static class SshConnector
 
     public static string Describe(Exception ex) => ex switch
     {
-        SshAuthenticationException => "Uwierzytelnienie nie powiodło się — sprawdź użytkownika, hasło lub klucz.",
-        SshConnectionException c when c.Message.Contains("Key exchange negotiation failed") => "Nie udało się uzgodnić szyfrowania z urządzeniem.",
-        SshConnectionException when ex.Message.Contains("host key", StringComparison.OrdinalIgnoreCase) => "Odrzucono klucz hosta.",
-        SshOperationTimeoutException => "Przekroczono czas połączenia.",
-        System.Net.Sockets.SocketException s => $"Brak połączenia ({s.SocketErrorCode}).",
+        SshAuthenticationException => L.T("Uwierzytelnienie nie powiodło się — sprawdź użytkownika, hasło lub klucz."),
+        SshConnectionException c when c.Message.Contains("Key exchange negotiation failed") => L.T("Nie udało się uzgodnić szyfrowania z urządzeniem."),
+        SshConnectionException when ex.Message.Contains("host key", StringComparison.OrdinalIgnoreCase) => L.T("Odrzucono klucz hosta."),
+        SshOperationTimeoutException => L.T("Przekroczono czas połączenia."),
+        System.Net.Sockets.SocketException s => L.T($"Brak połączenia ({s.SocketErrorCode})."),
         FileNotFoundException f => f.Message,
         _ => ex.Message,
     };

@@ -45,6 +45,7 @@
 - **Topologia sieci** — wykrywana z LLDP/CDP w warstwie 2 i 3.
 - **Alerty i dyżury** — progi, okna serwisowe, Teams / e-mail / SMS.
 - **Wielu klientów** — osobne środowiska, role, sejf poświadczeń, logowanie przez Microsoft Entra ID.
+- **Interfejs po polsku i po angielsku** — według języka Windows albo wyboru w Ustawienia → Ogólne.
 
 ## Obsługiwani producenci
 

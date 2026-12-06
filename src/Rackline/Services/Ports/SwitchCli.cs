@@ -1,4 +1,5 @@
 using System.Text;
+using Rackline.Infrastructure;
 using Renci.SshNet;
 
 namespace Rackline.Services.Ports;
@@ -58,7 +59,7 @@ public static class SwitchCli
             if (isError(reply))
             {
                 var last = ErrorLines(reply).LastOrDefault() ?? reply.Trim();
-                throw new InvalidOperationException($"Przełącznik odrzucił „{line}”: {last}");
+                throw new InvalidOperationException(L.T($"Przełącznik odrzucił „{line}”: {last}"));
             }
         }
         return all.ToString();

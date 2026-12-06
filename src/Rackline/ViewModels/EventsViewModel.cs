@@ -23,7 +23,7 @@ public sealed class EventsViewModel : PageViewModel
         new EventKindOption("trap", "Trapy SNMP"), new EventKindOption("backup", "Kopie"), new EventKindOption("action", "Akcje"),
         new EventKindOption("ssh", "Sesje SSH"), new EventKindOption("inventory", "Inwentarz"), new EventKindOption("template", "Szablony"),
     };
-    public static string KindLabel(string key) => Kinds.FirstOrDefault(k => k.Key == key)?.Label ?? key;
+    public static string KindLabel(string key) => L.T(Kinds.FirstOrDefault(k => k.Key == key)?.Label ?? key);
 
     private string _period = "7 dni";
     private EventKindOption _kind = Kinds[0];
@@ -43,7 +43,7 @@ public sealed class EventsViewModel : PageViewModel
         Load();
     }
 
-    public override string Title => "Zdarzenia";
+    public override string Title => L.T("Zdarzenia");
     public override string NavKey => "events";
     public IReadOnlyList<string> Periods { get; } = new[] { "24 godziny", "7 dni", "30 dni", "90 dni", "365 dni" };
     public string Period { get => _period; set { if (Set(ref _period, value)) Load(); } }
@@ -85,27 +85,27 @@ public sealed class EventsViewModel : PageViewModel
         if (Shell.AllowedClients is { } allowed) _current = _current.Where(e => allowed.Contains(e.Client) || (e.Client.Length == 0 && Db.Devices.Any(d => d.Host == e.Host && allowed.Contains(d.Client)))).ToList();
         var devices = Db.Devices.ToDictionary(d => d.Host, d => d, StringComparer.OrdinalIgnoreCase);
         Days = _current.GroupBy(e => e.Time.Date).Select(g => new EventDay(
-                g.Key == DateTime.Today ? "Dziś" : g.Key == DateTime.Today.AddDays(-1) ? "Wczoraj" : g.Key.ToString("dddd, d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("pl-PL")),
+                g.Key == DateTime.Today ? L.T("Dziś") : g.Key == DateTime.Today.AddDays(-1) ? L.T("Wczoraj") : g.Key.ToString("dddd, d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo(L.IsPolish ? "pl-PL" : "en-US")),
                 g.Select(e => new EventRow(e.Time.ToString("HH:mm:ss"), e.Host, KindLabel(e.Kind), e.Severity, e.Message, e.Detail,
                     devices.TryGetValue(e.Host, out var d) ? d : null)).ToList()))
             .ToList();
         Summary = _current.Count == 0 ? "" : $"{_current.Count}{(_current.Count == 2000 ? "+" : "")} {Fmt.Pl(_current.Count, "zdarzenie", "zdarzenia", "zdarzeń")}"
-            + $" · alerty {_current.Count(e => e.Kind == "alert")} · syslog {_current.Count(e => e.Kind == "syslog")} · trapy {_current.Count(e => e.Kind == "trap")}";
+            + L.T($" · alerty {_current.Count(e => e.Kind == "alert")} · syslog {_current.Count(e => e.Kind == "syslog")} · trapy {_current.Count(e => e.Kind == "trap")}");
         OnPropertyChanged(nameof(Days)); OnPropertyChanged(nameof(Summary)); OnPropertyChanged(nameof(IsEmpty));
         System.Windows.Input.CommandManager.InvalidateRequerySuggested();
     }
 
     private void Export()
     {
-        var dlg = new SaveFileDialog { Title = "Eksport zdarzeń", Filter = "CSV (*.csv)|*.csv", FileName = $"rackline-zdarzenia-{DateTime.Now:yyyyMMdd-HHmm}.csv" };
+        var dlg = new SaveFileDialog { Title = L.T("Eksport zdarzeń"), Filter = "CSV (*.csv)|*.csv", FileName = $"rackline-zdarzenia-{DateTime.Now:yyyyMMdd-HHmm}.csv" };
         if (dlg.ShowDialog() != true) return;
         static string Q(string? s) => "\"" + (s ?? "").Replace("\"", "\"\"") + "\"";
-        var sb = new StringBuilder("czas;urządzenie;klient;rodzaj;ważność;zdarzenie;szczegóły\r\n");
+        var sb = new StringBuilder(L.T("czas;urządzenie;klient;rodzaj;ważność;zdarzenie;szczegóły") + "\r\n");
         foreach (var e in _current.OrderBy(e => e.Time))
             sb.Append(e.Time.ToString("yyyy-MM-dd HH:mm:ss")).Append(';').Append(Q(e.Host)).Append(';').Append(Q(e.Client)).Append(';').Append(Q(KindLabel(e.Kind))).Append(';')
-              .Append(e.Severity switch { StatusKind.Down => "awaria", StatusKind.Warn => "ostrzeżenie", StatusKind.Ok => "OK", _ => "informacja" }).Append(';')
+              .Append(L.T(e.Severity switch { StatusKind.Down => "awaria", StatusKind.Warn => "ostrzeżenie", StatusKind.Ok => "OK", _ => "informacja" })).Append(';')
               .Append(Q(e.Message)).Append(';').Append(Q(e.Detail)).Append("\r\n");
         File.WriteAllText(dlg.FileName, sb.ToString(), new UTF8Encoding(true));
-        Shell.ShowToast($"Zapisano {_current.Count} zdarzeń: {Path.GetFileName(dlg.FileName)}");
+        Shell.ShowToast(L.T($"Zapisano {_current.Count} zdarzeń: {Path.GetFileName(dlg.FileName)}"));
     }
 }

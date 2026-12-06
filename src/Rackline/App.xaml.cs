@@ -50,13 +50,18 @@ public partial class App : Application
 
         DispatcherUnhandledException += OnUnhandled;
 
+        // Until the database is read: the Windows language (restore messages, sample data of a first start).
+        Infrastructure.L.SetLanguage(null);
+
         // A restore staged in Settings → Kopia Rackline is applied before any database is opened.
         string? restored = null;
         try { restored = Services.RacklineBackup.ApplyPending(dataDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rackline")); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        { MessageBox.Show("Nie udało się przywrócić kopii: " + ex.Message + "\nAplikacja uruchomi się z dotychczasowymi danymi.", "Rackline", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        { MessageBox.Show(Infrastructure.L.T($"Nie udało się przywrócić kopii: {ex.Message}") + Infrastructure.L.T("\nAplikacja uruchomi się z dotychczasowymi danymi."), "Rackline", MessageBoxButton.OK, MessageBoxImage.Warning); }
 
         var store = new LocalStore(dataDir);
+        Infrastructure.L.SetLanguage(store.Db.Settings.Language);   // before any service, view model or view creates text
+        Infrastructure.XamlTranslator.Register();
         _hub = new Services.ServiceHub(store, Dispatcher);
         Model = new MainViewModel(store);
         if (restored != null) store.SetStartupNotice(restored);
@@ -100,7 +105,7 @@ public partial class App : Application
         {
             settings.TrayHintShown = true;
             Model.Store.Save();
-            _tray?.Balloon("Rackline działa w tle", "Monitoring, kopie i powiadomienia działają dalej. Kliknij ikonę, aby otworzyć okno; „Zakończ” w menu ikony zamyka program.", false);
+            _tray?.Balloon(Infrastructure.L.T("Rackline działa w tle"), Infrastructure.L.T("Monitoring, kopie i powiadomienia działają dalej. Kliknij ikonę, aby otworzyć okno; „Zakończ” w menu ikony zamyka program."), false);
         }
     }
 
@@ -137,7 +142,7 @@ public partial class App : Application
         }
         catch { /* logging must never throw */ }
 
-        MessageBox.Show($"Wystąpił nieoczekiwany błąd:\n{e.Exception.Message}\n\nSzczegóły zapisano w %LOCALAPPDATA%\\Rackline\\error.log.",
+        MessageBox.Show(Infrastructure.L.T($"Wystąpił nieoczekiwany błąd:\n{e.Exception.Message}\n\nSzczegóły zapisano w %LOCALAPPDATA%\\Rackline\\error.log."),
             "Rackline", MessageBoxButton.OK, MessageBoxImage.Error);
         e.Handled = true;
     }

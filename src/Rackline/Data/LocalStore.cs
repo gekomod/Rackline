@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Data;
@@ -38,6 +39,8 @@ public sealed class LocalStore
     public AppDatabase Db { get; private set; } = new();
     /// <summary>What happened at start-up (import, restore from backup…), shown once in the UI; null when nothing special.</summary>
     public string? StartupNotice { get; private set; }
+    /// <summary>The startup notice reports a damaged database (shown as an error toast).</summary>
+    public bool StartupNoticeIsError { get; private set; }
     public void ClearStartupNotice() => StartupNotice = null;
 
     private string ConnectionString => new SqliteConnectionStringBuilder { DataSource = FilePath, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false }.ToString();
@@ -110,24 +113,27 @@ public sealed class LocalStore
                     File.Copy(backup, FilePath);
                     Db = ReadSqlite(FilePath);
                     Migrate();
-                    StartupNotice = $"Baza danych była uszkodzona — przywrócono kopię z {File.GetLastWriteTime(backup):dd.MM.yyyy HH:mm}. Uszkodzony plik zachowano: {Path.GetFileName(corrupt)}";
+                    StartupNoticeIsError = true;
+                    StartupNotice = L.T($"Baza danych była uszkodzona — przywrócono kopię z {File.GetLastWriteTime(backup):dd.MM.yyyy HH:mm}. Uszkodzony plik zachowano: {Path.GetFileName(corrupt)}");
                     return;
                 }
-                StartupNotice = $"Baza danych była uszkodzona i nie ma kopii zapasowej — utworzono nową. Uszkodzony plik zachowano: {Path.GetFileName(corrupt)}";
+                StartupNoticeIsError = true;
+                StartupNotice = L.T($"Baza danych była uszkodzona i nie ma kopii zapasowej — utworzono nową. Uszkodzony plik zachowano: {Path.GetFileName(corrupt)}");
             }
         }
         else if (File.Exists(LegacyJsonPath))
         {
             // One-time import of the JSON database used up to 3.2. The JSON file is kept (renamed) as a backup.
             Db = JsonSerializer.Deserialize<AppDatabase>(File.ReadAllText(LegacyJsonPath)) ?? SeedData.Create();
+            Db.Settings.Language = Rackline.Infrastructure.L.Polish;   // data from before 3.2: a Polish installation
             Migrate(save: false);
             Save();
             var verify = ReadSqlite(FilePath);
             if (verify.Devices.Count != Db.Devices.Count || verify.Users.Count != Db.Users.Count)
-                throw new InvalidDataException("Weryfikacja importu do SQLite nie powiodła się — plik JSON pozostaje bez zmian.");
+                throw new InvalidDataException(L.T("Weryfikacja importu do SQLite nie powiodła się — plik JSON pozostaje bez zmian."));
             var kept = LegacyJsonPath + ".przed-sqlite.bak";
             if (!File.Exists(kept)) File.Move(LegacyJsonPath, kept);
-            StartupNotice = $"Dane przeniesiono do bazy SQLite ({Db.Devices.Count} urządzeń, {Db.Users.Count} użytkowników). Poprzedni plik zachowano jako {Path.GetFileName(kept)}.";
+            StartupNotice = L.T($"Dane przeniesiono do bazy SQLite ({Db.Devices.Count} urządzeń, {Db.Users.Count} użytkowników). Poprzedni plik zachowano jako {Path.GetFileName(kept)}.");
             BackupIfDue();
             return;
         }
@@ -136,6 +142,16 @@ public sealed class LocalStore
         Provisioning.ApplyTo(Db); // administrator account chosen in the installer, if any
         Save();
         BackupIfDue();
+    }
+
+    /// <summary>Settings from the database. A database from before 3.17 has no language: it stays Polish (only a new
+    /// installation follows the Windows language).</summary>
+    public static AppSettings ReadSettings(string json)
+    {
+        var s = JsonSerializer.Deserialize<AppSettings>(json, Json) ?? new AppSettings();
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty(nameof(AppSettings.Language), out _)) s.Language = Rackline.Infrastructure.L.Polish;
+        return s;
     }
 
     private AppDatabase ReadSqlite(string path)
@@ -157,7 +173,7 @@ public sealed class LocalStore
             while (r.Read()) meta[r.GetString(0)] = r.GetString(1);
         }
         if (meta.TryGetValue("schema", out var schema) && int.TryParse(schema, out var sv)) db.SchemaVersion = sv;
-        if (meta.TryGetValue("settings", out var settings)) db.Settings = JsonSerializer.Deserialize<AppSettings>(settings, Json) ?? new AppSettings();
+        if (meta.TryGetValue("settings", out var settings)) db.Settings = ReadSettings(settings);
 
         _lastWritten.Clear();
         foreach (var t in Tables)
@@ -292,7 +308,7 @@ public sealed class LocalStore
     }
 
     /// <summary>Notice set by the start-up restore (shown once).</summary>
-    public void SetStartupNotice(string text) => StartupNotice = text;
+    public void SetStartupNotice(string text) { StartupNotice = text; StartupNoticeIsError = false; }
 
     /// <summary>Discards all local data and restores the sample data.</summary>
     public void Reset()

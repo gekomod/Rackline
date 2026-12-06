@@ -1,4 +1,5 @@
 using Lextm.SharpSnmpLib;
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Services.Ports;
@@ -47,7 +48,7 @@ public sealed class AlliedPortDriver : IPortDriver
 
     private static int BridgePort(SnmpSession snmp, int ifIndex) =>
         snmp.Walk(AlliedPlan.BasePortIfIndex).FirstOrDefault(v => v.IsValue() && (int)v.ToLong() == ifIndex)?.Index()
-        ?? throw new InvalidOperationException("Switch nie podaje numeru portu mostka dla tego portu (BRIDGE-MIB) — zmiana VLAN niemożliwa.");
+        ?? throw new InvalidOperationException(L.T("Switch nie podaje numeru portu mostka dla tego portu (BRIDGE-MIB) — zmiana VLAN niemożliwa."));
 
     public Task<(PortConfig Config, PortCapabilities Caps)> ReadAsync(PortContext ctx, string ifName, CancellationToken ct) => Task.Run(() =>
     {
@@ -90,7 +91,7 @@ public sealed class AlliedPortDriver : IPortDriver
         {
             var got = check.FirstOrDefault(v => v.Id.ToString() == oid);
             var same = got != null && (value is OctetString os && got.Data is OctetString gs ? Trim(os.GetRaw()).SequenceEqual(Trim(gs.GetRaw())) : got.Data.ToString() == value.ToString());
-            if (!same) throw new InvalidOperationException($"Switch przyjął zapis, ale odczyt kontrolny {oid} pokazuje inną wartość — zmiana mogła się nie udać.");
+            if (!same) throw new InvalidOperationException(L.T($"Switch przyjął zapis, ale odczyt kontrolny {oid} pokazuje inną wartość — zmiana mogła się nie udać."));
         }
         ct.ThrowIfCancellationRequested();
         return Save(ctx.Cred, ctx.Device, ctx.OnHostKey);
@@ -99,7 +100,7 @@ public sealed class AlliedPortDriver : IPortDriver
     private static byte[] Raw(Variable v) => v.Data is OctetString s ? s.GetRaw() : Array.Empty<byte>();
     private static IEnumerable<byte> Trim(byte[] b) => b.Reverse().SkipWhile(x => x == 0).Reverse();
 
-    private const string Unsaved = "Zmiana działa, ale nie jest zapisana na stałe — zginie po restarcie switcha.";
+    private static string Unsaved => L.T("Zmiana działa, ale nie jest zapisana na stałe — zginie po restarcie switcha.");
 
     /// <summary>True when a save command's output confirms it (AW+ / Cisco "[OK]", SMB "Copy succeeded").</summary>
     public static bool SaveConfirmed(string output) =>
@@ -110,7 +111,7 @@ public sealed class AlliedPortDriver : IPortDriver
     public static PortApplyResult Save(CredentialProfile cred, Device d, Action<string> onHostKey)
     {
         if (string.IsNullOrEmpty(cred.Username))
-            return new PortApplyResult(false, "Zmieniono (niezapisane na stałe)", new[] { Unsaved, "Podaj login SSH switcha w danych logowania, aby Rackline zapisywał zmiany." });
+            return new PortApplyResult(false, L.T("Zmieniono (niezapisane na stałe)"), new[] { Unsaved, L.T("Podaj login SSH switcha w danych logowania, aby Rackline zapisywał zmiany.") });
         try
         {
             using var client = SshConnector.Create(d.Ip, d.SshPort, d, cred, (stored, _) => stored == null, onHostKey);
@@ -121,7 +122,7 @@ public sealed class AlliedPortDriver : IPortDriver
         catch (Exception ex) when (ex is InvalidOperationException or Renci.SshNet.Common.SshException or System.Net.Sockets.SocketException or TimeoutException or System.IO.IOException)
         {
             var why = ex is Renci.SshNet.Common.SshException or System.Net.Sockets.SocketException ? SshConnector.Describe(ex) : ex.Message;
-            return new PortApplyResult(false, "Zmieniono (niezapisane na stałe)", new[] { Unsaved, "Zapis przez SSH nie powiódł się: " + why });
+            return new PortApplyResult(false, L.T("Zmieniono (niezapisane na stałe)"), new[] { Unsaved, L.T($"Zapis przez SSH nie powiódł się: {why}") });
         }
     }
 
@@ -134,10 +135,10 @@ public sealed class AlliedPortDriver : IPortDriver
         catch (InvalidOperationException)
         {
             try { output = SwitchCli.Run(shell, new[] { "copy running-config startup-config" }, SwitchCli.IsError, 2000); }
-            catch (InvalidOperationException ex) { return new PortApplyResult(false, "Zmieniono (niezapisane na stałe)", new[] { Unsaved, "Zapis przez SSH nie powiódł się: " + ex.Message }); }
+            catch (InvalidOperationException ex) { return new PortApplyResult(false, L.T("Zmieniono (niezapisane na stałe)"), new[] { Unsaved, L.T($"Zapis przez SSH nie powiódł się: {ex.Message}") }); }
         }
         return SaveConfirmed(output)
-            ? new PortApplyResult(true, "Zmieniono i zapisano", Array.Empty<string>())
-            : new PortApplyResult(false, "Zmieniono (niezapisane na stałe)", new[] { Unsaved, "Switch nie potwierdził zapisu konfiguracji." });
+            ? new PortApplyResult(true, L.T("Zmieniono i zapisano"), Array.Empty<string>())
+            : new PortApplyResult(false, L.T("Zmieniono (niezapisane na stałe)"), new[] { Unsaved, L.T("Switch nie potwierdził zapisu konfiguracji.") });
     }
 }

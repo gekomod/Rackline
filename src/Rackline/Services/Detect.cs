@@ -2,6 +2,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using Rackline.Models;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services;
 
@@ -78,22 +79,24 @@ public sealed class Capabilities
 
     public List<CapabilityLine> Lines() => new List<CapabilityLine>
     {
-        new("Producent", Vendor != null, Vendor is { } v ? v + (Mac != null ? $" · MAC {Mac}" : "") : Mac != null ? $"nieznany · MAC {Mac}" : "nieznany"),
-        new("Ping (ICMP)", Ping, Ping ? $"odpowiada · {RttMs} ms" : "brak odpowiedzi (może blokować zapora)"),
-        new("REST API (RouterOS)", Rest, Rest ? RestInfo ?? "" : RestAuthFailed ? $"odpowiada na {(RestHttps ? "HTTPS" : "HTTP")} :{RestPort}, ale login lub hasło są błędne" : RestInfo ?? "porty 443 i 80 nie odpowiadają (www / www-ssl wyłączone?)"),
-        new("SSH", Ssh, Ssh ? (SshBanner ?? "port otwarty") + (SshLogin ? $" · zalogowano: {SshOs}" : SshAuthFailed ? " · login lub hasło błędne" : "") : "port zamknięty"),
-        new("Winbox (MikroTik)", Winbox, Winbox ? "port 8291 otwarty" : "—"),
-        new("SNMP", Snmp, Snmp ? (SysName is { Length: > 0 } ? SysName + " · " : "") + Trim(SysDescr) : SnmpError ?? "brak odpowiedzi (community / ACL)"),
-    }.Prepend(XiaomiModel != null ? new CapabilityLine("Panel Xiaomi (MiWiFi)", XiaomiLogin,
-            $"Xiaomi {XiaomiModel}{(XiaomiFirmware is { Length: > 0 } fw ? " · firmware " + fw : "")}" + (XiaomiLogin ? " · zalogowano" : XiaomiAuthFailed ? " · hasło administratora błędne" : " · podaj hasło administratora")) : null!)
+        new(L.T("Producent"), Vendor != null, Vendor is { } v ? v + (Mac != null ? $" · MAC {Mac}" : "") : Mac != null ? L.T($"nieznany · MAC {Mac}") : L.T("nieznany")),
+        new("Ping (ICMP)", Ping, Ping ? L.T($"odpowiada · {RttMs} ms") : L.T("brak odpowiedzi (może blokować zapora)")),
+        new("REST API (RouterOS)", Rest, Rest ? RestInfo ?? "" : RestAuthFailed ? L.T($"odpowiada na {(RestHttps ? "HTTPS" : "HTTP")} :{RestPort}, ale login lub hasło są błędne") : RestInfo ?? L.T("porty 443 i 80 nie odpowiadają (www / www-ssl wyłączone?)")),
+        new("SSH", Ssh, Ssh ? (SshBanner ?? L.T("port otwarty")) + (SshLogin ? L.T($" · zalogowano: {SshOs}") : SshAuthFailed ? L.T(" · login lub hasło błędne") : "") : L.T("port zamknięty")),
+        new("Winbox (MikroTik)", Winbox, Winbox ? L.T("port 8291 otwarty") : "—"),
+        new("SNMP", Snmp, Snmp ? (SysName is { Length: > 0 } ? SysName + " · " : "") + Trim(SysDescr) : SnmpError ?? L.T("brak odpowiedzi (community / ACL)")),
+    }.Prepend(XiaomiModel != null ? new CapabilityLine(L.T("Panel Xiaomi (MiWiFi)"), XiaomiLogin,
+            $"Xiaomi {XiaomiModel}{(XiaomiFirmware is { Length: > 0 } fw ? " · firmware " + fw : "")}" + (XiaomiLogin ? L.T(" · zalogowano") : XiaomiAuthFailed ? L.T(" · hasło administratora błędne") : L.T(" · podaj hasło administratora"))) : null!)
         .Where(l => l != null).ToList();
 
     private static string Trim(string? s) => s is null ? "" : s.Split('\n', '\r')[0].Trim() is var l && l.Length > 70 ? l[..70] + "…" : s.Split('\n', '\r')[0].Trim();
 }
 
 /// <summary>Device types offered in the add-device form, with the monitoring method each one uses.</summary>
-public sealed record DeviceProfile(string Label, DeviceType Type, string Access, bool NeedsLogin, string Hint)
+public sealed record DeviceProfile(string Label, DeviceType Type, string Access, bool NeedsLogin, string HintPl)
 {
+    /// <summary>Hint in the interface language (the Polish text is the key; the list is static, so it is translated on use).</summary>
+    public string Hint => L.T(HintPl);
     public override string ToString() => Label;
 }
 
@@ -227,19 +230,19 @@ public static class Detect
             foreach (var (port, https) in attempts)
             {
                 if (!await PortOpenAsync(host, port, 1500, ct)) continue;
-                if (user.Length == 0) { c.RestInfo = $"port {port} otwarty — podaj login i hasło, aby sprawdzić REST"; continue; }
+                if (user.Length == 0) { c.RestInfo = L.T($"port {port} otwarty — podaj login i hasło, aby sprawdzić REST"); continue; }
                 try
                 {
                     var (board, version, identity) = await MikroTikRest.ProbeAsync(host, port, https, user, password, 5000, ct);
                     c.Rest = true; c.RestHttps = https; c.RestPort = port;
                     c.Board = board; c.Identity = identity;
-                    c.RestInfo = $"RouterOS {version} · {board} · {(https ? "HTTPS" : "HTTP (nieszyfrowane!)")} :{port}";
+                    c.RestInfo = $"RouterOS {version} · {board} · {(https ? "HTTPS" : L.T("HTTP (nieszyfrowane!)"))} :{port}";
                     return;
                 }
                 catch (RestException ex)
                 {
                     if (ex.AuthFailed) { c.RestAuthFailed = true; c.RestHttps = https; c.RestPort = port; return; }
-                    c.RestInfo = $"{(https ? "HTTPS" : "HTTP")} :{port} — " + (ex.Unreachable ? "port otwarty, ale to nie REST API RouterOS / błąd TLS" : ex.Message);
+                    c.RestInfo = $"{(https ? "HTTPS" : "HTTP")} :{port} — " + (ex.Unreachable ? L.T("port otwarty, ale to nie REST API RouterOS / błąd TLS") : ex.Message);
                 }
             }
         }, ct);
@@ -253,7 +256,7 @@ public static class Detect
             if (!c.Snmp && snmpCred?.SnmpVersion == "v3")
                 try { await Task.Run(() => new SnmpSession(host, snmpPort, snmpCred, 2500).Walk("1.3.6.1.2.1.1"), ct); }
                 catch (SnmpAccessException ex) { c.SnmpError = ex.Message; }
-                catch (Exception) { c.SnmpError = "SNMP v3 nie odpowiada (brak odpowiedzi w czasie)."; }
+                catch (Exception) { c.SnmpError = L.T("SNMP v3 nie odpowiada (brak odpowiedzi w czasie)."); }
         }, ct);
 
         await Task.WhenAll(ping, ssh, winbox, rest, snmp, xiaomi);
@@ -295,7 +298,7 @@ public static class Detect
             var buf = new byte[256];
             var n = await tcp.GetStream().ReadAsync(buf, cts.Token);
             var line = Encoding.ASCII.GetString(buf, 0, n).Split('\n')[0].Trim();
-            return line.StartsWith("SSH-") ? line : line.Length > 0 ? line : "port otwarty";
+            return line.StartsWith("SSH-") ? line : line.Length > 0 ? line : L.T("port otwarty");
         }
         catch (Exception ex) when (ex is SocketException or OperationCanceledException or System.IO.IOException) { return null; }
     }

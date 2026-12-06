@@ -21,7 +21,7 @@ public partial class OverviewPage : UserControl
         PageRoot.LayoutTransform = new ScaleTransform(scale, scale);
         PageRoot.Measure(new Size(dlg.PrintableAreaWidth, dlg.PrintableAreaHeight));
         PageRoot.Arrange(new Rect(new Point(24, 24), PageRoot.DesiredSize));
-        try { dlg.PrintVisual(PageRoot, "Rackline — raport przeglądu"); }
+        try { dlg.PrintVisual(PageRoot, Rackline.Infrastructure.L.T("Rackline — raport przeglądu")); }
         finally
         {
             PageRoot.LayoutTransform = old;

@@ -234,12 +234,12 @@
                                                     <TextBlock Text="{Binding Ip}" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource Muted}"/>
                                                 </StackPanel>
                                             </StackPanel>
-                                            <c:StatusPill Grid.Column="1" Kind="{Binding Status}" Text="{Binding StatusLabel}"/>
+                                            <c:StatusPill Grid.Column="1" Kind="{Binding Status}" Text="{Binding StatusLabel, Converter={StaticResource Tr}}"/>
                                             <TextBlock Grid.Column="2" Text="{Binding Model}" Foreground="{DynamicResource Text2}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
                                             <TextBlock Grid.Column="3" Text="{Binding System}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
                                             <TextBlock Grid.Column="4" Text="{Binding Client}" Foreground="{DynamicResource Text2}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
                                             <TextBlock Grid.Column="5" Text="{Binding Uptime}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
-                                            <TextBlock x:Name="Bk" Grid.Column="6" Text="{Binding LastBackup}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="Bk" Grid.Column="6" Text="{Binding LastBackup, Converter={StaticResource Tr}}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
                                         </Grid>
                                     </Button>
                                     <DataTemplate.Triggers>

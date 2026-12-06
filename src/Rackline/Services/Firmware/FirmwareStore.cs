@@ -1,4 +1,5 @@
 using System.IO;
+using Rackline.Infrastructure;
 using System.Net.Http;
 using System.Security.Cryptography;
 
@@ -41,7 +42,7 @@ public sealed class FirmwareCatalogStore
         {
             // A proxy page or a cut download in the cache: drop it so the next refresh fetches a fresh copy.
             foreach (var f in Directory.Exists(_dir) ? Directory.GetFiles(_dir, c.Vendor + "-*") : Array.Empty<string>()) try { File.Delete(f); } catch (IOException) { }
-            return new(null, $"Katalog producenta jest uszkodzony ({ex.Message}) — kliknij „Odśwież”, aby pobrać go ponownie.");
+            return new(null, L.T($"Katalog producenta jest uszkodzony ({ex.Message}) — kliknij „Odśwież”, aby pobrać go ponownie."));
         }
     }
 
@@ -60,14 +61,14 @@ public sealed class FirmwareCatalogStore
             case "hpe":
             {
                 if (HpeRepo.Generation(c.Model) is not { } gen)
-                    return new(null, "HPE nie publikuje repozytorium pakietów .fwpkg dla serwerów Gen9 i starszych — porównanie z katalogiem nie jest dostępne. Wersje komponentów są poniżej.");
+                    return new(null, L.T("HPE nie publikuje repozytorium pakietów .fwpkg dla serwerów Gen9 i starszych — porównanie z katalogiem nie jest dostępne. Wersje komponentów są poniżej."));
                 var (path, warning) = await Fetch(_hpeUrl(gen), $"hpe-{gen}-fwrepo.json", $"HPE ({gen})", refresh, ct);
                 if (path == null) return new(null, warning);
                 var list = HpeRepo.Parse(await File.ReadAllTextAsync(path, ct), gen, _hpeBase(gen));
                 return new(new FwCatalog("HPE", File.GetLastWriteTime(path).Date, list.Count > 0, list), warning);
             }
             default:
-                return new(null, "Porównanie z katalogiem producenta obsługuje serwery Dell i HPE.");
+                return new(null, L.T("Porównanie z katalogiem producenta obsługuje serwery Dell i HPE."));
         }
     }
 
@@ -91,8 +92,8 @@ public sealed class FirmwareCatalogStore
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException && !ct.IsCancellationRequested)
         {
-            if (File.Exists(path)) return (path, $"Nie udało się odświeżyć katalogu {label} ({ex.Message}) — pokazuję ostatnią pobraną kopię z {File.GetLastWriteTime(path):dd.MM.yyyy}.");
-            return (null, $"Nie udało się pobrać katalogu {label}: {ex.Message}. Sprawdź dostęp Rackline do internetu.");
+            if (File.Exists(path)) return (path, L.T($"Nie udało się odświeżyć katalogu {label} ({ex.Message}) — pokazuję ostatnią pobraną kopię z {File.GetLastWriteTime(path):dd.MM.yyyy}."));
+            return (null, L.T($"Nie udało się pobrać katalogu {label}: {ex.Message}. Sprawdź dostęp Rackline do internetu."));
         }
         finally { Gate.Release(); }
     }
@@ -122,10 +123,10 @@ public static class FirmwareDownload
     public static async Task<string> DownloadAsync(HttpClient http, FwPackage p, string folder, IProgress<long>? progress, CancellationToken ct)
     {
         var uri = new Uri(p.Url);
-        if (uri.Scheme != Uri.UriSchemeHttps && !uri.IsLoopback) throw new InvalidDataException("Pakiet musi być pobierany przez HTTPS.");
+        if (uri.Scheme != Uri.UriSchemeHttps && !uri.IsLoopback) throw new InvalidDataException(L.T("Pakiet musi być pobierany przez HTTPS."));
         // Only .fwpkg (signed ZIP checked by iLO) may come without a checksum; Dell lists SHA-256 / MD5 for every DUP.
         if (p.Sha256 == null && p.Md5 == null && !p.FileName.EndsWith(".fwpkg", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException($"Katalog nie podaje sumy kontrolnej pakietu {p.FileName} — instalacja z katalogu przerwana. Możesz pobrać pakiet sam i wgrać go z pliku.");
+            throw new InvalidDataException(L.T($"Katalog nie podaje sumy kontrolnej pakietu {p.FileName} — instalacja z katalogu przerwana. Możesz pobrać pakiet sam i wgrać go z pliku."));
         CleanUp(folder);
         var dir = Path.Combine(folder, Guid.NewGuid().ToString("N")[..12]);
         Directory.CreateDirectory(dir);
@@ -141,7 +142,7 @@ public static class FirmwareDownload
             var headLen = 0;
             using (var resp = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct))
             {
-                if (!resp.IsSuccessStatusCode) throw new HttpRequestException($"Serwer producenta odpowiedział HTTP {(int)resp.StatusCode} dla {p.FileName}.");
+                if (!resp.IsSuccessStatusCode) throw new HttpRequestException(L.T($"Serwer producenta odpowiedział HTTP {(int)resp.StatusCode} dla {p.FileName}."));
                 await using var src = await resp.Content.ReadAsStreamAsync(ct);
                 await using var dst = File.Create(tmp);
                 var buf = new byte[1 << 16];
@@ -157,15 +158,15 @@ public static class FirmwareDownload
                 }
             }
             if (reported != total) progress?.Report(total);
-            if (p.Size > 0 && total != p.Size) throw new InvalidDataException($"Pobrany plik ma {total} B, katalog podaje {p.Size} B — instalacja przerwana.");
+            if (p.Size > 0 && total != p.Size) throw new InvalidDataException(L.T($"Pobrany plik ma {total} B, katalog podaje {p.Size} B — instalacja przerwana."));
             if (p.Sha256 != null && Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant() != p.Sha256)
-                throw new InvalidDataException("Suma SHA-256 pobranego pliku nie zgadza się z katalogiem producenta — instalacja przerwana.");
+                throw new InvalidDataException(L.T("Suma SHA-256 pobranego pliku nie zgadza się z katalogiem producenta — instalacja przerwana."));
             if (p.Sha256 == null && p.Md5 != null && Convert.ToHexString(md5.GetHashAndReset()).ToLowerInvariant() != p.Md5)
-                throw new InvalidDataException("Suma MD5 pobranego pliku nie zgadza się z katalogiem producenta — instalacja przerwana.");
+                throw new InvalidDataException(L.T("Suma MD5 pobranego pliku nie zgadza się z katalogiem producenta — instalacja przerwana."));
             // Dell DUP is a Windows executable ("MZ"), .fwpkg a ZIP ("PK"); anything else (an HTML error page) is not a package.
             var magic = System.Text.Encoding.ASCII.GetString(head, 0, Math.Min(headLen, 2));
             if (p.FileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && magic != "MZ" || p.FileName.EndsWith(".fwpkg", StringComparison.OrdinalIgnoreCase) && magic != "PK")
-                throw new InvalidDataException("Pobrany plik nie jest pakietem firmware (serwer producenta zwrócił coś innego) — instalacja przerwana.");
+                throw new InvalidDataException(L.T("Pobrany plik nie jest pakietem firmware (serwer producenta zwrócił coś innego) — instalacja przerwana."));
             File.Move(tmp, path, overwrite: true);
             return path;
         }
@@ -173,7 +174,7 @@ public static class FirmwareDownload
         {
             try { Directory.Delete(dir, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             if (ex is OperationCanceledException && !ct.IsCancellationRequested)
-                throw new HttpRequestException($"Pobieranie {p.FileName} przerwane — przekroczono czas oczekiwania na serwer producenta. Spróbuj ponownie.", ex);
+                throw new HttpRequestException(L.T($"Pobieranie {p.FileName} przerwane — przekroczono czas oczekiwania na serwer producenta. Spróbuj ponownie."), ex);
             throw;
         }
     }

@@ -30,6 +30,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Interface translations (3.17): Polish text → translation, merged per language folder (Assets/i18n/<lang>/*.json). -->
+    <EmbeddedResource Include="Assets\i18n\**\*.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Lextm.SharpSnmpLib" Version="12.5.8" />
     <PackageReference Include="MailKit" Version="5.0.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />

@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Windows.Threading;
 using Rackline.Data;
 using Rackline.Models;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services;
 
@@ -12,6 +13,8 @@ public sealed record DeadlineItem(string Kind, string Name, string Client, DateT
 {
     public int? DaysLeft => Expires is { } e ? (int)Math.Floor((e.Date - DateTime.Today).TotalDays) : null;
     public string Key => $"Termin · {Kind} · {Name}";
+    /// <summary><see cref="Key"/> in the interface language (alert texts are created translated; matching accepts both).</summary>
+    public string Title => $"{L.T("Termin")} · {L.T(Kind)} · {Name}";
 }
 
 /// <summary>Deadlines (alerts before expiry, domain dates from RDAP) and the scheduled e-mail reports.</summary>
@@ -46,14 +49,14 @@ public sealed class Scheduler
     public static List<DeadlineItem> Items(AppDatabase db)
     {
         var list = db.Deadlines.Select(x => new DeadlineItem(x.Kind, x.Name, x.Client, x.Expires,
-            x.AutoRdap ? "RDAP" + (x.CheckedAt is { } c ? $" · {c:dd.MM HH:mm}" : "") : "ręcznie", x.Note.Length > 0 ? x.Note : null, x, null, x.CheckError)).ToList();
+            x.AutoRdap ? "RDAP" + (x.CheckedAt is { } c ? $" · {c:dd.MM HH:mm}" : "") : L.T("ręcznie"), x.Note.Length > 0 ? x.Note : null, x, null, x.CheckError)).ToList();
         foreach (var d in db.Devices.Where(d => !d.IsDemo))
         {
             if (d.WarrantyUntil is { } w)
-                list.Add(new DeadlineItem("Gwarancja", d.Host, d.Client, w, "urządzenie", d.Live?.HardwareModel ?? (d.Model.Length > 0 ? d.Model : null), null, d, null));
+                list.Add(new DeadlineItem("Gwarancja", d.Host, d.Client, w, L.T("urządzenie"), d.Live?.HardwareModel ?? (d.Model.Length > 0 ? d.Model : null), null, d, null));
             if (d.Live?.CertExpires is { } ce)
                 list.Add(new DeadlineItem("Certyfikat", d.Live.CertSubject is { Length: > 0 } cs ? cs : d.Host, d.Client, ce,
-                    d.Access == "check" ? "test usługi " + d.Host : "urządzenie " + d.Host, d.Live.CertIssuer is { Length: > 0 } iss ? "wystawca: " + iss : null, null, d, null));
+                    d.Access == "check" ? L.T($"test usługi {d.Host}") : L.T($"urządzenie {d.Host}"), d.Live.CertIssuer is { Length: > 0 } iss ? L.T($"wystawca: {iss}") : null, null, d, null));
         }
         return list.OrderBy(i => i.Expires ?? DateTime.MaxValue).ToList();
     }
@@ -97,25 +100,25 @@ public sealed class Scheduler
             var host = i.Device ?? new Device { Host = i.Device?.Host ?? (i.Client.Length > 0 ? i.Client : "Terminy"), Client = i.Client };
             var days = i.DaysLeft;
             StatusKind? level = days is not { } dl ? null : dl <= s.DeadlineCriticalDays ? StatusKind.Down : dl <= s.DeadlineWarnDays ? StatusKind.Warn : null;
-            var open = db.Alerts.FirstOrDefault(a => !a.IsResolved && a.Message.StartsWith(i.Key + " ·"));
+            var open = db.Alerts.FirstOrDefault(a => !a.IsResolved && Alerts.Matches(a, i.Key + " ·"));
             if (level is { } lv)
             {
-                var text = $"{i.Key} · " + (days < 0 ? $"wygasł {i.Expires:dd.MM.yyyy}" : days == 0 ? "wygasa dziś" : $"wygasa za {days} {(days == 1 ? "dzień" : "dni")} ({i.Expires:dd.MM.yyyy})");
-                if (open == null) Alerts.Raise(db, host, lv, i.Key + " ·", text, $"{i.Kind} {i.Name}: {text[(i.Key.Length + 3)..]}" + (i.Client.Length > 0 ? $" · klient {i.Client}" : ""));
+                var text = $"{i.Title} · " + (days < 0 ? L.T($"wygasł {i.Expires:dd.MM.yyyy}") : days == 0 ? L.T("wygasa dziś") : days == 1 ? L.T($"wygasa za {days} dzień ({i.Expires:dd.MM.yyyy})") : L.T($"wygasa za {days} dni ({i.Expires:dd.MM.yyyy})"));
+                if (open == null) Alerts.Raise(db, host, lv, i.Key + " ·", text, $"{L.T(i.Kind)} {i.Name}: {text[(i.Title.Length + 3)..]}" + (i.Client.Length > 0 ? L.T($" · klient {i.Client}") : ""));
                 else if (open.Severity != lv || open.Message != text)
                 {
                     open.Message = text;
                     if (open.Severity != lv) { open.Severity = lv; open.Timeline.Add(new TimelineEntry { Time = Alerts.Now, Message = text, Kind = lv }); }
                 }
             }
-            else if (open != null) Alerts.Resolve(db, host.Host == open.Host ? host : new Device { Host = open.Host, Client = open.Client }, i.Key + " ·", $"{i.Kind} {i.Name}: nowy termin {i.Expires:dd.MM.yyyy}");
+            else if (open != null) Alerts.Resolve(db, host.Host == open.Host ? host : new Device { Host = open.Host, Client = open.Client }, i.Key + " ·", L.T($"{L.T(i.Kind)} {i.Name}: nowy termin {i.Expires:dd.MM.yyyy}"));
         }
         // Entries deleted meanwhile: close their alerts.
-        foreach (var a in db.Alerts.Where(a => !a.IsResolved && a.Message.StartsWith("Termin · ")).ToList())
-            if (!keys.Any(k => a.Message.StartsWith(k + " ·")))
+        foreach (var a in db.Alerts.Where(a => !a.IsResolved && (a.Key ?? a.Message).StartsWith("Termin · ", StringComparison.Ordinal)).ToList())
+            if (!keys.Any(k => Alerts.Matches(a, k + " ·")))
             {
                 a.Severity = StatusKind.Ok; a.State = "Rozwiązany";
-                a.Timeline.Add(new TimelineEntry { Time = Alerts.Now, Message = "Termin usunięty z listy", Kind = StatusKind.Ok });
+                a.Timeline.Add(new TimelineEntry { Time = Alerts.Now, Message = L.T("Termin usunięty z listy"), Kind = StatusKind.Ok });
             }
     }
 
@@ -127,7 +130,7 @@ public sealed class Scheduler
         if (domain.StartsWith("www.")) domain = domain[4..];
         var idn = new System.Globalization.IdnMapping().GetAscii(domain);
         using var resp = await Http.GetAsync("https://rdap.org/domain/" + Uri.EscapeDataString(idn));
-        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) throw new InvalidOperationException($"Rejestr nie zna domeny {domain} (albo nie udostępnia RDAP).");
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) throw new InvalidOperationException(L.T($"Rejestr nie zna domeny {domain} (albo nie udostępnia RDAP)."));
         if (!resp.IsSuccessStatusCode) throw new InvalidOperationException($"RDAP: HTTP {(int)resp.StatusCode}");
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
         if (doc.RootElement.TryGetProperty("events", out var events))
@@ -135,7 +138,7 @@ public sealed class Scheduler
                 if (e.TryGetProperty("eventAction", out var a) && a.GetString() is "expiration" or "registration expiration"
                     && e.TryGetProperty("eventDate", out var date) && DateTime.TryParse(date.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal, out var dt))
                     return dt.ToLocalTime();
-        throw new InvalidOperationException("Rejestr nie podaje daty wygaśnięcia w RDAP — wpisz ją ręcznie.");
+        throw new InvalidOperationException(L.T("Rejestr nie podaje daty wygaśnięcia w RDAP — wpisz ją ręcznie."));
     }
 
     // ── Scheduled reports ──────────────────────────────────────
@@ -186,11 +189,12 @@ public sealed class Scheduler
             var safe = string.Concat((r.Client.Length > 0 ? r.Client : "wszyscy").Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
             var file = Path.Combine(dir, $"Raport {safe} {from:yyyy-MM-dd}_{to:yyyy-MM-dd}.pdf");
             await Task.Run(() => ReportGenerator.WritePdf(data, file));
-            var period = r.Period == "weekly" ? $"{from:dd.MM} – {to:dd.MM.yyyy}" : from.ToString("MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("pl-PL"));
-            var sla = data.Sla is { } s ? $"{s:0.###}%".Replace('.', ',') : "brak danych";
-            var body = $"Dzień dobry,\n\nw załączniku raport z monitoringu infrastruktury {(r.Client.Length > 0 ? r.Client : "wszystkich klientów")} za okres {period}.\n\n" +
-                       $"Dostępność (SLA): {sla}\nUrządzenia: {data.Devices.Count}\nIncydenty: {data.Incidents.Count}\n\n— Rackline {Infrastructure.AppInfo.Version}";
-            await ServiceHub.Current.Notifier.SendMailAsync(r.Recipients, $"Raport Rackline — {(r.Client.Length > 0 ? r.Client : "wszyscy klienci")} — {period}", body, file);
+            var period = r.Period == "weekly" ? $"{from:dd.MM} – {to:dd.MM.yyyy}" : from.ToString("MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo(L.IsPolish ? "pl-PL" : "en-GB"));
+            var sla = data.Sla is { } s ? (L.IsPolish ? $"{s:0.###}%".Replace('.', ',') : s.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + "%") : L.T("brak danych");
+            var body = L.T($"Dzień dobry,\n\nw załączniku raport z monitoringu infrastruktury {(r.Client.Length > 0 ? r.Client : L.T("wszystkich klientów"))} za okres {period}.\n\n") +
+                       L.T($"Dostępność (SLA): {sla}\nUrządzenia: {data.Devices.Count}\nIncydenty: {data.Incidents.Count}\n\n— Rackline {Infrastructure.AppInfo.Version}");
+            var subject = L.T($"Raport Rackline — {(r.Client.Length > 0 ? r.Client : L.T("wszyscy klienci"))} — {period}");
+            await ServiceHub.Current.Notifier.SendMailAsync(r.Recipients, subject, body, file);
             try { File.Delete(file); } catch (IOException) { }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { error = ex.Message; }
@@ -201,11 +205,11 @@ public sealed class Scheduler
             _store.Save();
             Changed?.Invoke();
             if (auto && error != null)
-                Alerts.Raise(_store.Db, new Device { Host = "Rackline", Client = r.Client }, StatusKind.Warn, "Raport e-mail nieudany", $"Raport e-mail nieudany ({(r.Client.Length > 0 ? r.Client : "wszyscy")})", error);
+                Alerts.Raise(_store.Db, new Device { Host = "Rackline", Client = r.Client }, StatusKind.Warn, "Raport e-mail nieudany", L.T($"Raport e-mail nieudany ({(r.Client.Length > 0 ? r.Client : L.T("wszyscy"))})"), error);
             else if (error == null)
-                Alerts.Resolve(_store.Db, new Device { Host = "Rackline", Client = r.Client }, "Raport e-mail nieudany", "Raport wysłany");
+                Alerts.Resolve(_store.Db, new Device { Host = "Rackline", Client = r.Client }, "Raport e-mail nieudany", L.T("Raport wysłany"));
             ServiceHub.Current.Event(new Device { Host = "Rackline", Client = r.Client }, "report", error == null ? StatusKind.Ok : StatusKind.Warn,
-                error == null ? $"Raport wysłany do {r.Recipients}" : "Raport e-mail nieudany", error);
+                error == null ? L.T($"Raport wysłany do {r.Recipients}") : L.T("Raport e-mail nieudany"), error);
         });
         return error;
     }

@@ -80,11 +80,11 @@
                 <StackPanel>
                     <TextBlock Text="Zawartość raportu" Style="{StaticResource CardTitle}"/>
                     <TextBlock TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource Text3}" LineHeight="20">
-                        • Podsumowanie: średnia dostępność, liczba urządzeń, awarie i ostrzeżenia, kopie udane / nieudane<LineBreak/>
-                        • Dostępność każdego urządzenia (% odczytów z odpowiedzią), szacowany przestój, średnie CPU i RAM<LineBreak/>
-                        • Incydenty: początek, urządzenie, zdarzenie, czas trwania do rozwiązania<LineBreak/>
-                        • Łącze WAN routerów: średni i szczytowy ruch, ilość przesłanych danych<LineBreak/>
-                        • Kopie konfiguracji: udane, nieudane, wykryte zmiany
+                        <Run Text="• Podsumowanie: średnia dostępność, liczba urządzeń, awarie i ostrzeżenia, kopie udane / nieudane"/><LineBreak/>
+                        <Run Text="• Dostępność każdego urządzenia (% odczytów z odpowiedzią), szacowany przestój, średnie CPU i RAM"/><LineBreak/>
+                        <Run Text="• Incydenty: początek, urządzenie, zdarzenie, czas trwania do rozwiązania"/><LineBreak/>
+                        <Run Text="• Łącze WAN routerów: średni i szczytowy ruch, ilość przesłanych danych"/><LineBreak/>
+                        <Run Text="• Kopie konfiguracji: udane, nieudane, wykryte zmiany"/>
                     </TextBlock>
                     <TextBlock Text="{Binding HistoryInfo}" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,12,0,0"/>
                 </StackPanel>

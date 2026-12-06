@@ -10,16 +10,17 @@ namespace Rackline.ViewModels;
 
 public static class Fmt
 {
-    /// <summary>Polish plural form: 1 → one, 2–4 (not 12–14) → few, otherwise many.</summary>
+    /// <summary>Polish plural form: 1 → one, 2–4 (not 12–14) → few, otherwise many. Other languages: the translation of one or many.</summary>
     public static string Pl(int n, string one, string few, string many)
     {
+        if (!L.IsPolish) return L.T(n == 1 ? one : many);
         if (n == 1) return one;
         int d = n % 10, t = n % 100;
         return d is >= 2 and <= 4 && t is not (>= 12 and <= 14) ? few : many;
     }
 
     public static string Now => DateTime.Now.ToString("HH:mm");
-    public static string Today => "dziś " + Now;
+    public static string Today => L.T("dziś") + " " + Now;
 
     public static string Initials(string name)
     {
@@ -90,7 +91,7 @@ public sealed class MainViewModel : ObservableObject
         Store.Db.Settings.RememberUntil = null;
         Store.Save();
         CurrentUser = null;
-        ShowLogin("Wylogowano.");
+        ShowLogin(L.T("Wylogowano."));
     }
 }
 
@@ -109,15 +110,15 @@ public sealed class LoginViewModel : ObservableObject
         _main = main;
         _email = main.Store.Db.Settings.RememberedEmail ?? SeedData.DefaultAdminEmail;
         LoginCommand = new RelayCommand(p => Login(p as PasswordBox));
-        ForgotCommand = new RelayCommand(() => { Error = null; Info = "Hasło konta lokalnego resetuje administrator w Ustawienia → Użytkownicy i role."; });
+        ForgotCommand = new RelayCommand(() => { Error = null; Info = L.T("Hasło konta lokalnego resetuje administrator w Ustawienia → Użytkownicy i role."); });
     }
 
     public string Email { get => _email; set => Set(ref _email, value); }
     public bool Remember { get => _remember; set => Set(ref _remember, value); }
     public string? Error { get => _error; set => Set(ref _error, value); }
     public string? Info { get => _info; set => Set(ref _info, value); }
-    public string Server => "Baza lokalna · " + _main.Store.FilePath;
-    public string Version => $"Wersja {Rackline.Infrastructure.AppInfo.Version} · © 2026";
+    public string Server => L.T($"Baza lokalna · {_main.Store.FilePath}");
+    public string Version => L.T($"Wersja {Rackline.Infrastructure.AppInfo.Version} · © 2026");
 
     public RelayCommand LoginCommand { get; }
     public RelayCommand ForgotCommand { get; }
@@ -128,19 +129,19 @@ public sealed class LoginViewModel : ObservableObject
         var password = box?.Password ?? "";
         if (string.IsNullOrWhiteSpace(Email) || password.Length == 0)
         {
-            Error = "Podaj adres e-mail i hasło.";
+            Error = L.T("Podaj adres e-mail i hasło.");
             return;
         }
 
         var user = _main.Store.Db.Users.FirstOrDefault(u => string.Equals(u.Email, Email.Trim(), StringComparison.OrdinalIgnoreCase));
         if (user == null || !PasswordHasher.Verify(password, user.PasswordSalt, user.PasswordHash))
         {
-            Error = "Nieprawidłowy e-mail lub hasło.";
+            Error = L.T("Nieprawidłowy e-mail lub hasło.");
             return;
         }
         if (user.State == "Zawieszone")
         {
-            Error = "To konto jest zawieszone. Skontaktuj się z administratorem.";
+            Error = L.T("To konto jest zawieszone. Skontaktuj się z administratorem.");
             return;
         }
 
@@ -172,20 +173,20 @@ public sealed class LoadingViewModel : ObservableObject
     private readonly DispatcherTimer _timer;
     private readonly DateTime _start = DateTime.Now;
     private double _progress;
-    private string _stepText = "Uwierzytelnianie";
+    private string _stepText = L.T("Uwierzytelnianie");
 
     public LoadingViewModel(MainViewModel main, User user)
     {
         _main = main;
         var db = main.Store.Db;
-        Greeting = $"Witaj, {user.Name.Split(' ')[0]}";
+        Greeting = L.T($"Witaj, {user.Name.Split(' ')[0]}");
         Steps = new ObservableCollection<BootStep>
         {
-            new() { Label = "Uwierzytelniono · konto lokalne" },
-            new() { Label = "Otwarto lokalną bazę danych" },
-            new() { Label = $"Wczytano inwentarz · {db.Devices.Count} {Fmt.Pl(db.Devices.Count, "urządzenie", "urządzenia", "urządzeń")}" },
-            new() { Label = "Uruchamianie monitoringu SNMP / ICMP" },
-            new() { Label = "Wczytywanie alertów i zdarzeń" },
+            new() { Label = L.T("Uwierzytelniono · konto lokalne") },
+            new() { Label = L.T("Otwarto lokalną bazę danych") },
+            new() { Label = L.T($"Wczytano inwentarz · {db.Devices.Count} {Fmt.Pl(db.Devices.Count, "urządzenie", "urządzenia", "urządzeń")}") },
+            new() { Label = L.T("Uruchamianie monitoringu SNMP / ICMP") },
+            new() { Label = L.T("Wczytywanie alertów i zdarzeń") },
         };
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
         _timer.Tick += (_, _) => Tick();
@@ -193,7 +194,7 @@ public sealed class LoadingViewModel : ObservableObject
     }
 
     public string Greeting { get; }
-    public string Footer => $"Rackline {Rackline.Infrastructure.AppInfo.Version} · baza lokalna";
+    public string Footer => L.T($"Rackline {Rackline.Infrastructure.AppInfo.Version} · baza lokalna");
     public ObservableCollection<BootStep> Steps { get; }
     public double Progress { get => _progress; private set { if (Set(ref _progress, value)) OnPropertyChanged(nameof(ProgressText)); } }
     public string ProgressText => $"{Math.Round(Progress)}%";
@@ -293,23 +294,23 @@ public sealed class ShellViewModel : ObservableObject
 
         Monitoring = new ObservableCollection<NavItem>
         {
-            new() { Key = "overview", Label = "Przegląd", Icon = Res.Geo("IcDashboard") },
-            new() { Key = "devices", Label = "Urządzenia", Icon = Res.Geo("IcServer") },
-            new() { Key = "topology", Label = "Topologia", Icon = Res.Geo("IcNetwork") },
-            new() { Key = "alerts", Label = "Alerty", Icon = Res.Geo("IcBell"), BadgeIsAlert = true },
-            new() { Key = "events", Label = "Zdarzenia", Icon = Res.Geo("IcClock") },
+            new() { Key = "overview", Label = L.T("Przegląd"), Icon = Res.Geo("IcDashboard") },
+            new() { Key = "devices", Label = L.T("Urządzenia"), Icon = Res.Geo("IcServer") },
+            new() { Key = "topology", Label = L.T("Topologia"), Icon = Res.Geo("IcNetwork") },
+            new() { Key = "alerts", Label = L.T("Alerty"), Icon = Res.Geo("IcBell"), BadgeIsAlert = true },
+            new() { Key = "events", Label = L.T("Zdarzenia"), Icon = Res.Geo("IcClock") },
         };
         Tools = new ObservableCollection<NavItem>
         {
-            new() { Key = "console", Label = "Konsola", Icon = Res.Geo("IcTerminal") },
-            new() { Key = "backups", Label = "Kopie konfiguracji", Icon = Res.Geo("IcArchive") },
-            new() { Key = "finder", Label = "Wyszukaj MAC / IP", Icon = Res.Geo("IcSearch") },
-            new() { Key = "audit", Label = "Audyt bezpieczeństwa", Icon = Res.Geo("IcShield") },
-            new() { Key = "inventory", Label = "Inwentarz i terminy", Icon = Res.Geo("IcCalendar") },
-            new() { Key = "templates", Label = "Szablony MikroTik", Icon = Res.Geo("IcCode") },
-            new() { Key = "reports", Label = "Raporty", Icon = Res.Geo("IcReport") },
+            new() { Key = "console", Label = L.T("Konsola"), Icon = Res.Geo("IcTerminal") },
+            new() { Key = "backups", Label = L.T("Kopie konfiguracji"), Icon = Res.Geo("IcArchive") },
+            new() { Key = "finder", Label = L.T("Wyszukaj MAC / IP"), Icon = Res.Geo("IcSearch") },
+            new() { Key = "audit", Label = L.T("Audyt bezpieczeństwa"), Icon = Res.Geo("IcShield") },
+            new() { Key = "inventory", Label = L.T("Inwentarz i terminy"), Icon = Res.Geo("IcCalendar") },
+            new() { Key = "templates", Label = L.T("Szablony MikroTik"), Icon = Res.Geo("IcCode") },
+            new() { Key = "reports", Label = L.T("Raporty"), Icon = Res.Geo("IcReport") },
         };
-        SettingsNav = new NavItem { Key = "settings", Label = "Ustawienia", Icon = Res.Geo("IcSettings") };
+        SettingsNav = new NavItem { Key = "settings", Label = L.T("Ustawienia"), Icon = Res.Geo("IcSettings") };
         if (Access.EnsureMatrix(Store.Db)) Store.Save();
         // Hide tools the role may not use (console first: Tools[0] badge counts sessions).
         if (!CanChange) foreach (var t in Tools.Where(t => t.Key == "templates").ToList()) Tools.Remove(t);
@@ -321,7 +322,7 @@ public sealed class ShellViewModel : ObservableObject
         SelectClientCommand = new RelayCommand(p => { ClientMenuOpen = false; ClientFilter = (p as ClientOption)?.Name; });
         // Search box: MAC / IP → "Wyszukaj MAC / IP", anything else → device list filter.
         SearchCommand = new RelayCommand(() => { var q = Search.Trim(); Search = ""; Navigate(FinderViewModel.LooksLikeAddress(q) ? "finder" : "devices", q); });
-        LogoutCommand = new RelayCommand(() => Confirm("Wylogować się?", "Zostaniesz przeniesiony do ekranu logowania.", "Wyloguj", false, _main.Logout));
+        LogoutCommand = new RelayCommand(() => Confirm(L.T("Wylogować się?"), L.T("Zostaniesz przeniesiony do ekranu logowania."), L.T("Wyloguj"), false, _main.Logout));
         CloseDialogCommand = new RelayCommand(CloseDialog);
         ToggleThemeCommand = new RelayCommand(() =>
         {
@@ -335,16 +336,16 @@ public sealed class ShellViewModel : ObservableObject
         _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
         _toastTimer.Tick += (_, _) => { _toastTimer.Stop(); Toast = null; };
 
-        RemoveSamplesCommand = new RelayCommand(() => Confirm("Usunąć dane przykładowe?",
-            "Zostaną usunięte przykładowe urządzenia, alerty, kopie, mapa, użytkownicy i klienci z projektu. Twoje urządzenia, poświadczenia i konta pozostaną.",
-            "Usuń dane przykładowe", true, () =>
+        RemoveSamplesCommand = new RelayCommand(() => Confirm(L.T("Usunąć dane przykładowe?"),
+            L.T("Zostaną usunięte przykładowe urządzenia, alerty, kopie, mapa, użytkownicy i klienci z projektu. Twoje urządzenia, poświadczenia i konta pozostaną."),
+            L.T("Usuń dane przykładowe"), true, () =>
             {
                 Data.SeedData.RemoveSamples(Store.Db, User);
                 if (ClientFilter != null && !Store.Db.Clients.Any(c => c.Name == ClientFilter)) _clientFilter = null;
                 Save();
                 RaiseBanners();
                 Navigate(Page?.NavKey ?? "overview");
-                ShowToast("Usunięto dane przykładowe");
+                ShowToast(L.T("Usunięto dane przykładowe"));
             }), () => IsAdmin);
         HideSampleBannerCommand = new RelayCommand(() => { Store.Db.Settings.HideSampleBanner = true; Store.Save(); RaiseBanners(); });
         OpenDiscoveredCommand = new RelayCommand(() => Navigate("devices", DevicesViewModel.DiscoveredArg));
@@ -374,7 +375,7 @@ public sealed class ShellViewModel : ObservableObject
 
         RefreshCounts();
         Navigate("overview");
-        if (Store.StartupNotice is { } notice) { Store.ClearStartupNotice(); ShowToast(notice, notice.Contains("uszkodzona")); }
+        if (Store.StartupNotice is { } notice) { Store.ClearStartupNotice(); ShowToast(notice, Store.StartupNoticeIsError); }
     }
 
     private readonly DispatcherTimer _clock;
@@ -386,7 +387,7 @@ public sealed class ShellViewModel : ObservableObject
     // ── Application updates ──
     public Services.AppRelease? Update { get => _update; private set { if (Set(ref _update, value)) { OnPropertyChanged(nameof(ShowUpdateBanner)); OnPropertyChanged(nameof(UpdateBannerText)); } } }
     public bool ShowUpdateBanner => Update != null && IsAdmin;
-    public string UpdateBannerText => Update == null ? "" : $"Dostępna nowa wersja Rackline {Update.Version.ToString(3)} (masz {Services.Updater.Current.ToString(3)})";
+    public string UpdateBannerText => Update == null ? "" : L.T($"Dostępna nowa wersja Rackline {Update.Version.ToString(3)} (masz {Services.Updater.Current.ToString(3)})");
     public bool UpdateBusy { get => _updateBusy; private set { if (Set(ref _updateBusy, value)) System.Windows.Input.CommandManager.InvalidateRequerySuggested(); } }
     public string? UpdateProgress { get => _updateProgress; private set => Set(ref _updateProgress, value); }
     public RelayCommand UpdateCommand { get; }
@@ -403,14 +404,14 @@ public sealed class ShellViewModel : ObservableObject
             var u = await Services.Updater.CheckAsync();
             s.UpdateCheckedAt = DateTime.Now;
             Store.Save();
-            if (u == null) { Update = null; return $"Masz najnowszą wersję ({Services.Updater.Current.ToString(3)})."; }
+            if (u == null) { Update = null; return L.T($"Masz najnowszą wersję ({Services.Updater.Current.ToString(3)})."); }
             if (!manual && s.UpdateSkipVersion == u.Tag) return "";
             Update = u;
-            return $"Dostępna wersja {u.Version.ToString(3)}.";
+            return L.T($"Dostępna wersja {u.Version.ToString(3)}.");
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
         {
-            return "Nie udało się sprawdzić aktualizacji: " + ex.Message;
+            return L.T($"Nie udało się sprawdzić aktualizacji: {ex.Message}");
         }
     }
 
@@ -420,19 +421,19 @@ public sealed class ShellViewModel : ObservableObject
         UpdateBusy = true;
         try
         {
-            var progress = new Progress<double>(p => UpdateProgress = $"Pobieranie {p * 100:0}%…");
+            var progress = new Progress<double>(p => UpdateProgress = L.T($"Pobieranie {p * 100:0}%…"));
             var path = await Services.Updater.DownloadAsync(u, progress);
-            UpdateProgress = "Uruchamianie instalatora…";
-            Services.ServiceHub.Current.Event(new Device { Host = "Rackline", Client = "" }, "action", StatusKind.Info, $"Aktualizacja Rackline do {u.Version.ToString(3)}", u.AssetName);
+            UpdateProgress = L.T("Uruchamianie instalatora…");
+            Services.ServiceHub.Current.Event(new Device { Host = "Rackline", Client = "" }, "action", StatusKind.Info, L.T($"Aktualizacja Rackline do {u.Version.ToString(3)}"), u.AssetName);
             try { Services.Updater.Launch(u, path); }
-            catch (System.ComponentModel.Win32Exception) { UpdateProgress = null; ShowToast("Instalacja anulowana (brak zgody administratora).", true); return; }
+            catch (System.ComponentModel.Win32Exception) { UpdateProgress = null; ShowToast(L.T("Instalacja anulowana (brak zgody administratora)."), true); return; }
             Store.Save();
             ((App)System.Windows.Application.Current).ExitApplication();
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or System.IO.IOException or TaskCanceledException or System.IO.InvalidDataException)
         {
             UpdateProgress = null;
-            ShowToast("Aktualizacja nieudana: " + ex.Message, true);
+            ShowToast(L.T($"Aktualizacja nieudana: {ex.Message}"), true);
         }
         finally { UpdateBusy = false; }
     }
@@ -450,12 +451,12 @@ public sealed class ShellViewModel : ObservableObject
     public bool ShowSampleBanner => Store.Db.Devices.Any(d => d.IsDemo) && !Store.Db.Settings.HideSampleBanner;
     private int NewDiscovered => Store.Db.Discovered.Count(d => !d.Ignored);
     public bool ShowDiscoveryBanner => NewDiscovered > 0 && Page is not DevicesViewModel;
-    public string DiscoveryBannerText => $"W sieci wykryto {NewDiscovered} {Fmt.Pl(NewDiscovered, "urządzenie", "urządzenia", "urządzeń")} spoza inwentarza";
+    public string DiscoveryBannerText => L.T($"W sieci wykryto {NewDiscovered} {Fmt.Pl(NewDiscovered, "urządzenie", "urządzenia", "urządzeń")} spoza inwentarza");
 
     // License banner: expiring / expired key or the trial's last days (admins only, not on Settings).
     private Services.LicenseState License => Services.Licensing.Current(Store.Db.Settings);
     public bool ShowLicenseBanner => IsAdmin && Page is not SettingsViewModel
-        && (License.Problem != null && License.Problem != "Wersja próbna Pro zakończyła się." || License is { IsTrial: true, DaysLeft: <= 5 } || License is { IsTrial: false, IsPaid: true, DaysLeft: <= 14 });
+        && (License.Problem != null && License.Problem != "Wersja próbna Pro zakończyła się." && License.Problem != L.T("Wersja próbna Pro zakończyła się.") || License is { IsTrial: true, DaysLeft: <= 5 } || License is { IsTrial: false, IsPaid: true, DaysLeft: <= 14 });
     public string LicenseBannerText => License.Problem ?? License.Status;
     public RelayCommand OpenLicenseCommand => _openLicense ??= new RelayCommand(() => Navigate("settings", "Licencja"));
     private RelayCommand? _openLicense;
@@ -473,7 +474,7 @@ public sealed class ShellViewModel : ObservableObject
     {
         RaiseBanners();
         Page?.OnPolled();
-        if (added > 0) ShowToast($"Wykryto {added} {Fmt.Pl(added, "nowe urządzenie", "nowe urządzenia", "nowych urządzeń")} w sieci — zobacz Urządzenia → Wykryte w sieci");
+        if (added > 0) ShowToast(L.T($"Wykryto {added} {Fmt.Pl(added, "nowe urządzenie", "nowe urządzenia", "nowych urządzeń")} w sieci — zobacz Urządzenia → Wykryte w sieci"));
     }
 
     private void OnPolled()
@@ -491,10 +492,10 @@ public sealed class ShellViewModel : ObservableObject
         {
             var s = Store.Db.Settings;
             var real = Store.Db.Devices.Count(d => !d.IsDemo);
-            if (!s.PollingEnabled) return "Monitoring wyłączony";
-            if (real == 0) return "Monitoring · brak własnych urządzeń";
+            if (!s.PollingEnabled) return L.T("Monitoring wyłączony");
+            if (real == 0) return L.T("Monitoring · brak własnych urządzeń");
             var last = Services.ServiceHub.Current.Poller.LastRun;
-            return last == null ? $"Monitoring · odpytywanie {real} urz." : $"Monitoring · co {s.PollIntervalSeconds} s · {last:HH:mm}";
+            return last == null ? L.T($"Monitoring · odpytywanie {real} urz.") : L.T($"Monitoring · co {s.PollIntervalSeconds} s · {last:HH:mm}");
         }
     }
 
@@ -522,7 +523,7 @@ public sealed class ShellViewModel : ObservableObject
     public HashSet<string>? AllowedClients => Access.Clients(User);
 
     /// <summary>Toast for an action the role does not allow; returns false so it can guard commands.</summary>
-    public bool Deny(string what) { ShowToast($"Twoja rola ({User.Role}) nie pozwala: {what}. Uprawnienia: Ustawienia → Użytkownicy i role.", true); return false; }
+    public bool Deny(string what) { ShowToast(L.T($"Twoja rola ({L.T(User.Role)}) nie pozwala: {what}. Uprawnienia: Ustawienia → Użytkownicy i role."), true); return false; }
 
     public ObservableCollection<NavItem> Monitoring { get; }
     public ObservableCollection<NavItem> Tools { get; }
@@ -556,8 +557,8 @@ public sealed class ShellViewModel : ObservableObject
             var db = Store.Db;
             var list = new List<ClientOption>
             {
-                new() { Name = null, Label = AllowedClients == null ? "Wszyscy klienci" : "Wszyscy moi klienci", Initials = "MSP", AvatarIndex = 0,
-                        Meta = $"{VisibleClients.Count} {Fmt.Pl(VisibleClients.Count, "klient", "klientów", "klientów")} · {db.Devices.Count(d => InScopeAll(d.Client))} {Fmt.Pl(db.Devices.Count(d => InScopeAll(d.Client)), "urządzenie", "urządzenia", "urządzeń")}" }
+                new() { Name = null, Label = AllowedClients == null ? L.T("Wszyscy klienci") : L.T("Wszyscy moi klienci"), Initials = "MSP", AvatarIndex = 0,
+                        Meta = L.T($"{VisibleClients.Count} {Fmt.Pl(VisibleClients.Count, "klient", "klientów", "klientów")} · {db.Devices.Count(d => InScopeAll(d.Client))} {Fmt.Pl(db.Devices.Count(d => InScopeAll(d.Client)), "urządzenie", "urządzenia", "urządzeń")}") }
             };
             list.AddRange(VisibleClients.Select(c =>
             {
@@ -579,7 +580,7 @@ public sealed class ShellViewModel : ObservableObject
     public RelayCommand CloseDialogCommand { get; }
     public RelayCommand ToggleThemeCommand { get; }
     public Geometry ThemeIcon => Res.Geo(ThemeManager.IsDark ? "IcSun" : "IcMoon");
-    public string ThemeTip => ThemeManager.IsDark ? "Tryb jasny" : "Tryb ciemny";
+    public string ThemeTip => ThemeManager.IsDark ? L.T("Tryb jasny") : L.T("Tryb ciemny");
 
     public bool InScope(string client) => (AllowedClients is not { } allowed || allowed.Contains(client)) && (ClientFilter == null || client == ClientFilter);
 
@@ -591,8 +592,8 @@ public sealed class ShellViewModel : ObservableObject
             "devices" => new DevicesViewModel(this, arg as string),
             "device" => new DeviceDetailViewModel(this, (Device)arg!),
             "topology" => new TopologyViewModel(this),
-            "console" when !CanConsole => DenyPage("korzystanie z konsoli SSH"),
-            "templates" when !CanChange => DenyPage("szablony MikroTik"),
+            "console" when !CanConsole => DenyPage(L.T("korzystanie z konsoli SSH")),
+            "templates" when !CanChange => DenyPage(L.T("szablony MikroTik")),
             "templates" or "reports" when Services.Licensing.CheckFeature(Store.Db, key) is { } locked => LicensePage(locked),
             "console" => OpenConsole(arg as Device),
             "alerts" => new AlertsViewModel(this, arg as Alert),

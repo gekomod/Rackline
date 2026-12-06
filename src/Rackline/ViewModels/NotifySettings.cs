@@ -8,7 +8,7 @@ namespace Rackline.ViewModels;
 public sealed record ChannelRow(string Name, bool Enabled, string Summary, bool Configured)
 {
     public StatusKind Kind => !Enabled ? StatusKind.Muted : Configured ? StatusKind.Ok : StatusKind.Warn;
-    public string State => !Enabled ? "Wyłączony" : Configured ? "Włączony" : "Do uzupełnienia";
+    public string State => !Enabled ? L.T("Wyłączony") : Configured ? L.T("Włączony") : L.T("Do uzupełnienia");
 }
 
 public sealed record NotifyLogRow(string Time, string Channel, StatusKind Kind, string Text);
@@ -29,25 +29,25 @@ public sealed partial class SettingsViewModel
         set { Db.Settings.StartWithWindows = value; Store.Save(); if (!App.CustomDataFolder) TrayIcon.ApplyAutostart(value); OnPropertyChanged(); OnPropertyChanged(nameof(AutostartInfo)); }
     }
     public string AutostartInfo => TrayIcon.MachineAutostart()
-        ? (StartWithWindows ? "Autostart ustawiony przez instalator (dla wszystkich użytkowników) — Rackline startuje w zasobniku." : "Instalator ustawił autostart dla wszystkich użytkowników; po wyłączeniu Rackline zamknie się zaraz po starcie Windows.")
-        : StartWithWindows ? "Rackline uruchomi się w zasobniku po zalogowaniu do Windows." : "Rackline nie uruchamia się automatycznie.";
+        ? (StartWithWindows ? L.T("Autostart ustawiony przez instalator (dla wszystkich użytkowników) — Rackline startuje w zasobniku.") : L.T("Instalator ustawił autostart dla wszystkich użytkowników; po wyłączeniu Rackline zamknie się zaraz po starcie Windows."))
+        : StartWithWindows ? L.T("Rackline uruchomi się w zasobniku po zalogowaniu do Windows.") : L.T("Rackline nie uruchamia się automatycznie.");
 
     // ── Channels ──
     public IReadOnlyList<ChannelRow> Channels => new[]
     {
-        new ChannelRow("Windows", N.WindowsEnabled, "powiadomienia systemowe z ikony w zasobniku", true),
-        new ChannelRow("E-mail", N.EmailEnabled, N.SmtpHost.Length > 0 ? $"{N.SmtpHost}:{N.SmtpPort} ({N.SmtpSecurity}) → {N.EmailTo}" : "serwer SMTP nieskonfigurowany",
+        new ChannelRow("Windows", N.WindowsEnabled, L.T("powiadomienia systemowe z ikony w zasobniku"), true),
+        new ChannelRow("E-mail", N.EmailEnabled, N.SmtpHost.Length > 0 ? $"{N.SmtpHost}:{N.SmtpPort} ({N.SmtpSecurity}) → {N.EmailTo}" : L.T("serwer SMTP nieskonfigurowany"),
             N.SmtpHost.Length > 0 && N.EmailTo.Contains('@')),
-        new ChannelRow("Telegram", N.TelegramEnabled, N.TelegramChatId.Length > 0 ? $"bot · czat {N.TelegramChatId}" : "token bota i Chat ID nieskonfigurowane",
+        new ChannelRow("Telegram", N.TelegramEnabled, N.TelegramChatId.Length > 0 ? L.T($"bot · czat {N.TelegramChatId}") : L.T("token bota i Chat ID nieskonfigurowane"),
             N.TelegramTokenEnc != null && N.TelegramChatId.Length > 0),
-        new ChannelRow("Discord", N.DiscordEnabled, N.DiscordWebhookEnc != null ? "webhook kanału zapisany" : "webhook nieskonfigurowany", N.DiscordWebhookEnc != null),
+        new ChannelRow("Discord", N.DiscordEnabled, N.DiscordWebhookEnc != null ? L.T("webhook kanału zapisany") : L.T("webhook nieskonfigurowany"), N.DiscordWebhookEnc != null),
     };
 
     public string RulesText =>
-        $"Wysyłane: {N.MinSeverity switch { "Down" => "tylko awarie", "Info" => "wszystkie alerty", _ => "ostrzeżenia i awarie" }}" +
-        (N.NotifyResolved ? " · także rozwiązanie problemu" : "") +
-        (N.QuietEnabled ? $" · cisza nocna {N.QuietFrom}–{N.QuietTo}{(N.QuietAllowCritical ? " (awarie przechodzą)" : "")}" : "") +
-        (N.PausedUntil > DateTime.Now ? $" · WSTRZYMANE do {N.PausedUntil:HH:mm}" : "");
+        L.T($"Wysyłane: {N.MinSeverity switch { "Down" => L.T("tylko awarie"), "Info" => L.T("wszystkie alerty"), _ => L.T("ostrzeżenia i awarie") }}") +
+        (N.NotifyResolved ? L.T(" · także rozwiązanie problemu") : "") +
+        (N.QuietEnabled ? L.T($" · cisza nocna {N.QuietFrom}–{N.QuietTo}{(N.QuietAllowCritical ? L.T(" (awarie przechodzą)") : "")}") : "") +
+        (N.PausedUntil > DateTime.Now ? L.T($" · WSTRZYMANE do {N.PausedUntil:HH:mm}") : "");
 
     public IReadOnlyList<NotifyLogRow> NotifyLog => Hub.Notifier.Log
         .Select(l => new NotifyLogRow(l.Time.ToString("dd.MM HH:mm:ss"), l.Channel, l.Ok ? StatusKind.Ok : StatusKind.Down, l.Text)).ToList();
@@ -80,25 +80,25 @@ public sealed partial class SettingsViewModel
 
     private async Task Test(string name)
     {
-        Shell.ShowToast($"Wysyłanie testu: {name}…");
+        Shell.ShowToast(L.T($"Wysyłanie testu: {name}…"));
         var error = await Hub.Notifier.TestAsync(name);
-        Shell.ShowToast(error == null ? $"{name}: wiadomość testowa wysłana" : $"{name}: {error}", error != null);
+        Shell.ShowToast(error == null ? L.T($"{name}: wiadomość testowa wysłana") : $"{name}: {error}", error != null);
         RaiseNotify();
     }
 
     private void Configure(string name)
     {
-        FormField F(string key, string label, string value = "", string placeholder = "") => new() { Key = key, Label = label, Value = value, Placeholder = placeholder };
-        FormField Secret(string key, string label, bool stored, string hint) => new() { Key = key, Label = label, IsSecret = true, Placeholder = stored ? SecretHint : hint };
+        FormField F(string key, string label, string value = "", string placeholder = "") => new() { Key = key, Label = L.T(label), Value = value, Placeholder = L.T(placeholder) };
+        FormField Secret(string key, string label, bool stored, string hint) => new() { Key = key, Label = L.T(label), IsSecret = true, Placeholder = L.T(stored ? SecretHint : hint) };
         switch (name)
         {
             case "E-mail":
-                Shell.ShowDialog(new FormDialogViewModel(Shell, "Powiadomienia e-mail", "Serwer SMTP, przez który Rackline wysyła alerty. Gmail / Microsoft 365: użyj hasła aplikacji.", "Zapisz i włącz",
+                Shell.ShowDialog(new FormDialogViewModel(Shell, L.T("Powiadomienia e-mail"), L.T("Serwer SMTP, przez który Rackline wysyła alerty. Gmail / Microsoft 365: użyj hasła aplikacji."), L.T("Zapisz i włącz"),
                     new[]
                     {
                         F("host", "Serwer SMTP", N.SmtpHost, "np. smtp.gmail.com"),
                         F("port", "Port", N.SmtpPort.ToString()),
-                        new FormField { Key = "sec", Label = "Zabezpieczenie", Options = new[] { "STARTTLS", "SSL", "Brak" }.OrderBy(x => x != N.SmtpSecurity).ToList() },
+                        new FormField { Key = "sec", Label = L.T("Zabezpieczenie"), Options = new[] { "STARTTLS", "SSL", "Brak" }.OrderBy(x => x != N.SmtpSecurity).ToList() },
                         F("user", "Użytkownik (login SMTP)", N.SmtpUser, "np. alerty@firma.pl"),
                         Secret("pass", "Hasło SMTP", N.SmtpPasswordEnc != null, "hasło lub hasło aplikacji"),
                         F("from", "Nadawca (puste = użytkownik)", N.EmailFrom),
@@ -106,10 +106,10 @@ public sealed partial class SettingsViewModel
                     },
                     v =>
                     {
-                        if (v["host"].Length == 0) return "Podaj serwer SMTP.";
-                        if (!int.TryParse(v["port"], out var port) || port is < 1 or > 65535) return "Nieprawidłowy port.";
-                        if (!v["to"].Contains('@')) return "Podaj co najmniej jednego adresata.";
-                        if (v["from"].Length == 0 && !v["user"].Contains('@')) return "Podaj adres nadawcy.";
+                        if (v["host"].Length == 0) return L.T("Podaj serwer SMTP.");
+                        if (!int.TryParse(v["port"], out var port) || port is < 1 or > 65535) return L.T("Nieprawidłowy port.");
+                        if (!v["to"].Contains('@')) return L.T("Podaj co najmniej jednego adresata.");
+                        if (v["from"].Length == 0 && !v["user"].Contains('@')) return L.T("Podaj adres nadawcy.");
                         N.SmtpHost = v["host"]; N.SmtpPort = port; N.SmtpSecurity = v["sec"]; N.SmtpUser = v["user"];
                         if (v["pass"].Length > 0) N.SmtpPasswordEnc = Secrets.Protect(v["pass"]);
                         N.EmailFrom = v["from"]; N.EmailTo = v["to"]; N.EmailEnabled = true;
@@ -118,14 +118,14 @@ public sealed partial class SettingsViewModel
                     }));
                 break;
             case "Telegram":
-                Shell.ShowDialog(new FormDialogViewModel(Shell, "Powiadomienia Telegram",
-                    "Utwórz bota u @BotFather (/newbot) i skopiuj token. Napisz do bota (lub dodaj go do grupy), a Chat ID odczytasz z https://api.telegram.org/bot<token>/getUpdates.", "Zapisz i włącz",
+                Shell.ShowDialog(new FormDialogViewModel(Shell, L.T("Powiadomienia Telegram"),
+                    L.T("Utwórz bota u @BotFather (/newbot) i skopiuj token. Napisz do bota (lub dodaj go do grupy), a Chat ID odczytasz z https://api.telegram.org/bot<token>/getUpdates."), L.T("Zapisz i włącz"),
                     new[] { Secret("token", "Token bota", N.TelegramTokenEnc != null, "np. 123456:ABC-DEF…"), F("chat", "Chat ID", N.TelegramChatId, "np. 123456789 lub -100… dla grupy") },
                     v =>
                     {
-                        if (v["token"].Length == 0 && N.TelegramTokenEnc == null) return "Podaj token bota.";
-                        if (v["token"].Length > 0 && !v["token"].Contains(':')) return "Token ma postać 123456:ABC…";
-                        if (!long.TryParse(v["chat"], out _)) return "Chat ID to liczba (dla grup ujemna).";
+                        if (v["token"].Length == 0 && N.TelegramTokenEnc == null) return L.T("Podaj token bota.");
+                        if (v["token"].Length > 0 && !v["token"].Contains(':')) return L.T("Token ma postać 123456:ABC…");
+                        if (!long.TryParse(v["chat"], out _)) return L.T("Chat ID to liczba (dla grup ujemna).");
                         if (v["token"].Length > 0) N.TelegramTokenEnc = Secrets.Protect(v["token"]);
                         N.TelegramChatId = v["chat"]; N.TelegramEnabled = true;
                         Store.Save(); RaiseNotify();
@@ -133,12 +133,12 @@ public sealed partial class SettingsViewModel
                     }));
                 break;
             case "Discord":
-                Shell.ShowDialog(new FormDialogViewModel(Shell, "Powiadomienia Discord", "Ustawienia kanału → Integracje → Webhooki → Nowy webhook → Kopiuj adres URL.", "Zapisz i włącz",
+                Shell.ShowDialog(new FormDialogViewModel(Shell, L.T("Powiadomienia Discord"), L.T("Ustawienia kanału → Integracje → Webhooki → Nowy webhook → Kopiuj adres URL."), L.T("Zapisz i włącz"),
                     new[] { Secret("url", "Adres webhooka", N.DiscordWebhookEnc != null, "https://discord.com/api/webhooks/…") },
                     v =>
                     {
-                        if (v["url"].Length == 0 && N.DiscordWebhookEnc == null) return "Podaj adres webhooka.";
-                        if (v["url"].Length > 0 && !v["url"].StartsWith("https://discord")) return "To nie wygląda na adres webhooka Discord.";
+                        if (v["url"].Length == 0 && N.DiscordWebhookEnc == null) return L.T("Podaj adres webhooka.");
+                        if (v["url"].Length > 0 && !v["url"].StartsWith("https://discord")) return L.T("To nie wygląda na adres webhooka Discord.");
                         if (v["url"].Length > 0) N.DiscordWebhookEnc = Secrets.Protect(v["url"]);
                         N.DiscordEnabled = true;
                         Store.Save(); RaiseNotify();
@@ -155,20 +155,20 @@ public sealed partial class SettingsViewModel
     {
         const string sevDown = "Tylko awarie", sevWarn = "Ostrzeżenia i awarie", sevInfo = "Wszystkie (także informacje)";
         var sev = N.MinSeverity switch { "Down" => sevDown, "Info" => sevInfo, _ => sevWarn };
-        Shell.ShowDialog(new FormDialogViewModel(Shell, "Zasady powiadomień", "Kiedy wysyłać alerty poza aplikację. Alerty z ~20 s są łączone w jedną wiadomość.", "Zapisz",
+        Shell.ShowDialog(new FormDialogViewModel(Shell, L.T("Zasady powiadomień"), L.T("Kiedy wysyłać alerty poza aplikację. Alerty z ~20 s są łączone w jedną wiadomość."), L.T("Zapisz"),
             new[]
             {
-                new FormField { Key = "sev", Label = "Wysyłaj", Options = new[] { sevWarn, sevDown, sevInfo }.OrderBy(x => x != sev).ToList() },
-                new FormField { Key = "res", Label = "Powiadamiaj o rozwiązaniu problemu", Options = N.NotifyResolved ? new[] { "Tak", "Nie" } : new[] { "Nie", "Tak" } },
-                new FormField { Key = "quiet", Label = "Cisza nocna", Options = N.QuietEnabled ? new[] { "Włączona", "Wyłączona" } : new[] { "Wyłączona", "Włączona" } },
-                new FormField { Key = "from", Label = "Cisza od (GG:MM)", Value = N.QuietFrom },
-                new FormField { Key = "to", Label = "Cisza do (GG:MM)", Value = N.QuietTo },
-                new FormField { Key = "crit", Label = "Awarie w czasie ciszy", Options = N.QuietAllowCritical ? new[] { "Wysyłaj mimo ciszy", "Wstrzymaj" } : new[] { "Wstrzymaj", "Wysyłaj mimo ciszy" } },
+                new FormField { Key = "sev", Label = L.T("Wysyłaj"), Options = new[] { sevWarn, sevDown, sevInfo }.OrderBy(x => x != sev).ToList() },
+                new FormField { Key = "res", Label = L.T("Powiadamiaj o rozwiązaniu problemu"), Options = N.NotifyResolved ? new[] { "Tak", "Nie" } : new[] { "Nie", "Tak" } },
+                new FormField { Key = "quiet", Label = L.T("Cisza nocna"), Options = N.QuietEnabled ? new[] { "Włączona", "Wyłączona" } : new[] { "Wyłączona", "Włączona" } },
+                new FormField { Key = "from", Label = L.T("Cisza od (GG:MM)"), Value = N.QuietFrom },
+                new FormField { Key = "to", Label = L.T("Cisza do (GG:MM)"), Value = N.QuietTo },
+                new FormField { Key = "crit", Label = L.T("Awarie w czasie ciszy"), Options = N.QuietAllowCritical ? new[] { "Wysyłaj mimo ciszy", "Wstrzymaj" } : new[] { "Wstrzymaj", "Wysyłaj mimo ciszy" } },
             },
             v =>
             {
                 if (!TimeSpan.TryParseExact(v["from"], "hh\\:mm", CultureInfo.InvariantCulture, out _) || !TimeSpan.TryParseExact(v["to"], "hh\\:mm", CultureInfo.InvariantCulture, out _))
-                    return "Godziny podaj w formacie GG:MM, np. 22:00.";
+                    return L.T("Godziny podaj w formacie GG:MM, np. 22:00.");
                 N.MinSeverity = v["sev"] == sevDown ? "Down" : v["sev"] == sevInfo ? "Info" : "Warn";
                 N.NotifyResolved = v["res"] == "Tak";
                 N.QuietEnabled = v["quiet"] == "Włączona";
@@ -183,20 +183,20 @@ public sealed partial class SettingsViewModel
 
     private static string Fmt1(double? v, string unit, bool inherit) => v switch
     {
-        null => inherit ? "domyślnie" : "—",
-        0 => "wyłączone",
+        null => inherit ? L.T("domyślnie") : "—",
+        0 => L.T("wyłączone"),
         { } x => $"{x:0.#}{unit}",
     };
 
     public static string Describe(AlertThresholds t, bool inherit) =>
-        $"CPU {Fmt1(t.Cpu, " %", inherit)} · RAM {Fmt1(t.Memory, " %", inherit)} · dysk {Fmt1(t.Disk, " %", inherit)} · temperatura {Fmt1(t.Temperature, " °C", inherit)} · WAN {Fmt1(t.WanMbps, " Mb/s", inherit)}";
+        L.T($"CPU {Fmt1(t.Cpu, " %", inherit)} · RAM {Fmt1(t.Memory, " %", inherit)} · dysk {Fmt1(t.Disk, " %", inherit)} · temperatura {Fmt1(t.Temperature, " °C", inherit)} · WAN {Fmt1(t.WanMbps, " Mb/s", inherit)}");
 
     public string GlobalThresholdText => Describe(Db.Settings.Thresholds, false);
 
     public IReadOnlyList<ThresholdRow> ThresholdRows =>
-        Db.Clients.Select(c => new ThresholdRow($"Klient: {c.Name}", c.Thresholds is { IsEmpty: false } t ? Describe(t, true) : "jak globalne", c))
+        Db.Clients.Select(c => new ThresholdRow(L.T($"Klient: {c.Name}"), c.Thresholds is { IsEmpty: false } t ? Describe(t, true) : L.T("jak globalne"), c))
             .Concat(Db.Devices.Where(d => !d.IsDemo && d.Thresholds is { IsEmpty: false })
-                .Select(d => new ThresholdRow($"Urządzenie: {d.Host}", Describe(d.Thresholds!, true) + " (zmiana w edycji urządzenia)", null)))
+                .Select(d => new ThresholdRow(L.T($"Urządzenie: {d.Host}"), Describe(d.Thresholds!, true) + L.T(" (zmiana w edycji urządzenia)"), null)))
             .ToList();
 
     private static string Field(double? v) => v?.ToString("0.#", CultureInfo.InvariantCulture) ?? "";
@@ -215,22 +215,22 @@ public sealed partial class SettingsViewModel
     private void EditThresholds(Client? client)
     {
         var t = client == null ? Db.Settings.Thresholds : client.Thresholds ?? new AlertThresholds();
-        var hint = client == null ? "0 = wyłączone" : "puste = jak globalne, 0 = wyłączone";
-        Shell.ShowDialog(new FormDialogViewModel(Shell, client == null ? "Progi alertów — globalne" : $"Progi alertów — {client.Name}",
-            client == null ? "Obowiązują dla wszystkich urządzeń, chyba że klient lub urządzenie ma własne." : "Dotyczą wszystkich urządzeń tego klienta (urządzenie może mieć własne w edycji).", "Zapisz",
+        var hint = client == null ? L.T("0 = wyłączone") : L.T("puste = jak globalne, 0 = wyłączone");
+        Shell.ShowDialog(new FormDialogViewModel(Shell, client == null ? L.T("Progi alertów — globalne") : L.T($"Progi alertów — {client.Name}"),
+            client == null ? L.T("Obowiązują dla wszystkich urządzeń, chyba że klient lub urządzenie ma własne.") : L.T("Dotyczą wszystkich urządzeń tego klienta (urządzenie może mieć własne w edycji)."), L.T("Zapisz"),
             new[]
             {
-                new FormField { Key = "cpu", Label = "Obciążenie CPU (%)", Value = Field(t.Cpu), Placeholder = hint },
-                new FormField { Key = "mem", Label = "Użycie pamięci RAM (%)", Value = Field(t.Memory), Placeholder = hint },
-                new FormField { Key = "disk", Label = "Zajętość dysku (%) — serwery przez SSH", Value = Field(t.Disk), Placeholder = hint },
-                new FormField { Key = "temp", Label = "Temperatura (°C)", Value = Field(t.Temperature), Placeholder = hint },
-                new FormField { Key = "wan", Label = "Ruch WAN — pobieranie (Mb/s)", Value = Field(t.WanMbps), Placeholder = hint },
+                new FormField { Key = "cpu", Label = L.T("Obciążenie CPU (%)"), Value = Field(t.Cpu), Placeholder = hint },
+                new FormField { Key = "mem", Label = L.T("Użycie pamięci RAM (%)"), Value = Field(t.Memory), Placeholder = hint },
+                new FormField { Key = "disk", Label = L.T("Zajętość dysku (%) — serwery przez SSH"), Value = Field(t.Disk), Placeholder = hint },
+                new FormField { Key = "temp", Label = L.T("Temperatura (°C)"), Value = Field(t.Temperature), Placeholder = hint },
+                new FormField { Key = "wan", Label = L.T("Ruch WAN — pobieranie (Mb/s)"), Value = Field(t.WanMbps), Placeholder = hint },
             },
             v =>
             {
                 if (!TryThreshold(v["cpu"], 100, out var cpu) || !TryThreshold(v["mem"], 100, out var mem) || !TryThreshold(v["disk"], 100, out var disk)
                     || !TryThreshold(v["temp"], 150, out var temp) || !TryThreshold(v["wan"], 100000, out var wan))
-                    return "Podaj liczby (procenty 0–100, temperatura 0–150 °C).";
+                    return L.T("Podaj liczby (procenty 0–100, temperatura 0–150 °C).");
                 var n = new AlertThresholds { Cpu = cpu, Memory = mem, Disk = disk, Temperature = temp, WanMbps = wan };
                 if (client == null)
                 {
@@ -240,7 +240,7 @@ public sealed partial class SettingsViewModel
                 }
                 else client.Thresholds = n.IsEmpty ? null : n;
                 Store.Save(); RaiseNotify();
-                Shell.ShowToast("Progi zapisane — zostaną użyte przy najbliższym odczycie.");
+                Shell.ShowToast(L.T("Progi zapisane — zostaną użyte przy najbliższym odczycie."));
                 return null;
             }));
     }

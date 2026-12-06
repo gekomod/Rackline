@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Services;
@@ -57,10 +58,10 @@ public static class XiaomiRouter
     {
         var failKey = host + "|" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(password)));
         if (FailedUntil.TryGetValue(failKey, out var until) && until > DateTime.UtcNow)
-            throw new RestException("Router Xiaomi: hasło administratora odrzucone — kolejna próba za kilka minut (ochrona przed blokadą konta). Popraw hasło w edycji urządzenia.") { AuthFailed = true };
+            throw new RestException(L.T("Router Xiaomi: hasło administratora odrzucone — kolejna próba za kilka minut (ochrona przed blokadą konta). Popraw hasło w edycji urządzenia.")) { AuthFailed = true };
 
         var page = await ProbeAsync(host, timeoutMs, ct)
-            ?? throw new RestException("To nie jest router Xiaomi (MiWiFi) albo panel WWW jest niedostępny.") { Unreachable = true };
+            ?? throw new RestException(L.T("To nie jest router Xiaomi (MiWiFi) albo panel WWW jest niedostępny.")) { Unreachable = true };
         var nonce = $"0_{page.DeviceId}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{Random.Shared.Next(10000)}";
         using var http = Client(timeoutMs);
         var body = new FormUrlEncodedContent(new Dictionary<string, string>
@@ -75,7 +76,7 @@ public static class XiaomiRouter
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
-            throw new RestException("Router Xiaomi nie odpowiada na logowanie (" + ex.Message + ").", ex) { Unreachable = true };
+            throw new RestException(L.T($"Router Xiaomi nie odpowiada na logowanie ({ex.Message})."), ex) { Unreachable = true };
         }
         if (json.TryGetProperty("token", out var tok) && tok.GetString() is { Length: > 0 } token)
         {
@@ -84,7 +85,7 @@ public static class XiaomiRouter
             return token;
         }
         FailedUntil[failKey] = DateTime.UtcNow.AddMinutes(15);
-        throw new RestException("Router Xiaomi: nieprawidłowe hasło administratora.") { AuthFailed = true };
+        throw new RestException(L.T("Router Xiaomi: nieprawidłowe hasło administratora.")) { AuthFailed = true };
     }
 
     private static async Task<JsonElement> ApiAsync(string host, string password, string path, int timeoutMs, CancellationToken ct)
@@ -98,14 +99,14 @@ public static class XiaomiRouter
             catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden) { Tokens.TryRemove(host, out _); continue; }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
-                throw new RestException("Router Xiaomi nie odpowiada (" + ex.Message + ").", ex) { Unreachable = true };
+                throw new RestException(L.T($"Router Xiaomi nie odpowiada ({ex.Message})."), ex) { Unreachable = true };
             }
             var json = JsonDocument.Parse(text).RootElement.Clone();
             // code 401 = invalid / expired token → log in again once.
             if (json.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.Number && code.GetInt32() == 401) { Tokens.TryRemove(host, out _); continue; }
             return json;
         }
-        throw new RestException("Router Xiaomi odrzuca sesję (token).") { AuthFailed = true };
+        throw new RestException(L.T("Router Xiaomi odrzuca sesję (token).")) { AuthFailed = true };
     }
 
     /// <summary>Router reboot / shutdown through the panel API (the same calls the web UI makes).</summary>
@@ -115,7 +116,7 @@ public static class XiaomiRouter
         {
             var r = await ApiAsync(host, password, $"xqsystem/{action}?client=web", 8000, ct);
             if (r.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.Number && code.GetInt32() != 0)
-                throw new RestException($"Router Xiaomi odrzucił polecenie {action} (kod {code.GetInt32()}).");
+                throw new RestException(L.T($"Router Xiaomi odrzucił polecenie {action} (kod {code.GetInt32()})."));
         }
         catch (RestException ex) when (ex.Unreachable) { /* the router went down while answering */ }
         Tokens.TryRemove(host, out _);
@@ -134,7 +135,7 @@ public static class XiaomiRouter
     public static async Task<DeviceProbe.Result> CollectAsync(Device device, CredentialProfile? cred, DeviceLive? previous, int timeoutMs, CancellationToken ct = default)
     {
         var password = Secrets.Unprotect(cred?.PasswordEnc);
-        if (password.Length == 0) throw new RestException("Brak hasła administratora routera Xiaomi — uzupełnij w edycji urządzenia.") { AuthFailed = true };
+        if (password.Length == 0) throw new RestException(L.T("Brak hasła administratora routera Xiaomi — uzupełnij w edycji urządzenia.")) { AuthFailed = true };
         var host = device.Ip;
         var status = await ApiAsync(host, password, "misystem/status", timeoutMs, ct);
         var live = new DeviceLive { Time = DateTime.Now };
@@ -184,7 +185,7 @@ public static class XiaomiRouter
             {
                 if (D(v4, "wanSpeed") is { } sp && sp > 0) wanIf.SpeedMbps = (long)sp;
                 if (S(v4, "proto") is { Length: > 0 } proto) wanType = proto;
-                if (S(v4, "status") is { Length: > 0 } st) session = st == "2" ? "połączono" : st == "1" ? "łączenie…" : "rozłączono";
+                if (S(v4, "status") is { Length: > 0 } st) session = st == "2" ? L.T("połączono") : st == "1" ? L.T("łączenie…") : L.T("rozłączono");
                 if (v4.TryGetProperty("ip", out var ipEl))
                     wanIp = ipEl.ValueKind == JsonValueKind.Object ? S(ipEl, "address") : ipEl.ValueKind == JsonValueKind.String ? ipEl.GetString() : wanIp;
             }

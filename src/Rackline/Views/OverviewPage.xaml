@@ -160,9 +160,9 @@
                     </Grid>
                     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,8,0,0">
                         <Ellipse Width="8" Height="8" Fill="{DynamicResource Primary}"/>
-                        <TextBlock FontSize="12" Foreground="{DynamicResource Text3}" Margin="6,0,16,0">Pobieranie <Bold><Run Text="{Binding WanInText, Mode=OneWay}"/></Bold></TextBlock>
+                        <TextBlock FontSize="12" Foreground="{DynamicResource Text3}" Margin="6,0,16,0"><Run Text="Pobieranie "/><Bold><Run Text="{Binding WanInText, Mode=OneWay}"/></Bold></TextBlock>
                         <Ellipse Width="8" Height="8" Fill="{DynamicResource Teal}"/>
-                        <TextBlock FontSize="12" Foreground="{DynamicResource Text3}" Margin="6,0,0,0">Wysyłanie <Bold><Run Text="{Binding WanOutText, Mode=OneWay}"/></Bold></TextBlock>
+                        <TextBlock FontSize="12" Foreground="{DynamicResource Text3}" Margin="6,0,0,0"><Run Text="Wysyłanie "/><Bold><Run Text="{Binding WanOutText, Mode=OneWay}"/></Bold></TextBlock>
                     </StackPanel>
                     <ItemsControl DockPanel.Dock="Bottom" ItemsSource="{Binding WanLabels}">
                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>

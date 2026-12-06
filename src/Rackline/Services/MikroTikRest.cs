@@ -85,29 +85,29 @@ public sealed class MikroTikRest : IDisposable
         }
         catch (HttpRequestException ex) when (_certRejected)
         {
-            throw new RestException("Certyfikat HTTPS routera zmienił się — sprawdź urządzenie, a potem w edycji urządzenia użyj „Zapomnij zapisany klucz SSH i certyfikat HTTPS”.", ex) { Unreachable = true, CertRejected = true };
+            throw new RestException(Rackline.Infrastructure.L.T("Certyfikat HTTPS routera zmienił się — sprawdź urządzenie, a potem w edycji urządzenia użyj „Zapomnij zapisany klucz SSH i certyfikat HTTPS”."), ex) { Unreachable = true, CertRejected = true };
         }
         catch (HttpRequestException ex)
         {
-            throw new RestException($"REST API niedostępne ({_endpoint}: {ex.InnerException?.Message ?? ex.Message}). Włącz na routerze /ip service enable www (HTTP) lub www-ssl (HTTPS, wymaga certyfikatu).", ex) { Unreachable = true };
+            throw new RestException(Rackline.Infrastructure.L.T($"REST API niedostępne ({_endpoint}: {ex.InnerException?.Message ?? ex.Message}). Włącz na routerze /ip service enable www (HTTP) lub www-ssl (HTTPS, wymaga certyfikatu)."), ex) { Unreachable = true };
         }
         catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
         {
-            throw new RestException($"REST API nie odpowiada ({_endpoint}, przekroczono czas). Włącz na routerze /ip service enable www lub www-ssl i sprawdź „available from”.", ex) { Unreachable = true };
+            throw new RestException(Rackline.Infrastructure.L.T($"REST API nie odpowiada ({_endpoint}, przekroczono czas). Włącz na routerze /ip service enable www lub www-ssl i sprawdź „available from”."), ex) { Unreachable = true };
         }
         using (resp)
         {
             if (resp.StatusCode == HttpStatusCode.Unauthorized)
-                throw new RestException("REST API: nieprawidłowy login lub hasło (albo brak uprawnienia „api”/„rest-api” w grupie użytkownika).") { AuthFailed = true };
+                throw new RestException(Rackline.Infrastructure.L.T("REST API: nieprawidłowy login lub hasło (albo brak uprawnienia „api”/„rest-api” w grupie użytkownika).")) { AuthFailed = true };
             if (resp.StatusCode == HttpStatusCode.NotFound)
-                throw new RestException($"REST API: brak zasobu /rest/{path} (wymagany RouterOS 7.1+).");
+                throw new RestException(Rackline.Infrastructure.L.T($"REST API: brak zasobu /rest/{path} (wymagany RouterOS 7.1+)."));
             var text = await resp.Content.ReadAsStringAsync(ct);
             if (!resp.IsSuccessStatusCode)
             {
                 // RouterOS explains errors as {"error":400,"message":"Bad Request","detail":"…"}.
                 var detail = "";
                 try { var e = JsonDocument.Parse(text).RootElement; detail = S(e, "detail") is { Length: > 0 } dd ? dd : S(e, "message"); } catch (JsonException) { }
-                throw new RestException($"REST API: HTTP {(int)resp.StatusCode} dla /rest/{path}{(detail.Length > 0 ? " — " + detail : "")}.");
+                throw new RestException(Rackline.Infrastructure.L.T($"REST API: HTTP {(int)resp.StatusCode} dla /rest/{path}{(detail.Length > 0 ? " — " + detail : "")}."));
             }
             return text.Trim().Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone();
         }

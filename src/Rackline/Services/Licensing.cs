@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.Win32;
 using Rackline.Models;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services;
 
@@ -50,9 +51,9 @@ public static class Licensing
             if (d != null)
             {
                 if (d.Machine is { Length: > 0 } m && !m.Equals(MachineId, StringComparison.OrdinalIgnoreCase))
-                    problem = $"Licencja {d.Id} jest przypisana do innej instalacji ({m}).";
+                    problem = L.T($"Licencja {d.Id} jest przypisana do innej instalacji ({m}).");
                 else if (d.Expires is { } exp && today > exp.Date.AddDays(GraceDays))
-                    problem = $"Licencja {TierLimits.Name(d.Tier)} wygasła {exp:dd.MM.yyyy}.";
+                    problem = L.T($"Licencja {TierLimits.Name(d.Tier)} wygasła {exp:dd.MM.yyyy}.");
                 else return FromData(d, today);
             }
         }
@@ -62,12 +63,12 @@ public static class Licensing
             var left = (int)(end - today).TotalDays + 1;
             var l = TierLimits.For(LicenseTier.Pro);
             return new(LicenseTier.Pro, null, true, end, left, l, l.Devices, l.Users,
-                $"Wersja próbna Pro · zostało {left} {Pl(left)}", left <= 5 ? StatusKind.Warn : StatusKind.Info, problem);
+                L.T($"Wersja próbna Pro · zostało {left} {Pl(left)}"), left <= 5 ? StatusKind.Warn : StatusKind.Info, problem);
         }
         var c = TierLimits.For(LicenseTier.Customer);
-        if (problem == null && trialStarted != null) problem = "Wersja próbna Pro zakończyła się.";
+        if (problem == null && trialStarted != null) problem = L.T("Wersja próbna Pro zakończyła się.");
         return new(LicenseTier.Customer, null, false, null, null, c, c.Devices, c.Users,
-            "Customer · bezpłatna", problem != null ? StatusKind.Warn : StatusKind.Ok, problem);
+            L.T("Customer · bezpłatna"), problem != null ? StatusKind.Warn : StatusKind.Ok, problem);
     }
 
     private static LicenseState FromData(LicenseData d, DateTime today)
@@ -76,10 +77,10 @@ public static class Licensing
         int? left = d.Expires is { } e ? (int)(e.Date - today).TotalDays + 1 : null;
         var (status, kind) = left switch
         {
-            null => ($"{TierLimits.Name(d.Tier)} · bezterminowa", StatusKind.Ok),
-            <= 0 => ($"{TierLimits.Name(d.Tier)} · wygasła {d.Expires:dd.MM.yyyy} — okres przejściowy do {d.Expires!.Value.AddDays(GraceDays):dd.MM.yyyy}", StatusKind.Down),
-            <= 30 => ($"{TierLimits.Name(d.Tier)} · wygasa za {left} {Pl(left.Value)}", StatusKind.Warn),
-            _ => ($"{TierLimits.Name(d.Tier)} · ważna do {d.Expires:dd.MM.yyyy}", StatusKind.Ok),
+            null => (L.T($"{TierLimits.Name(d.Tier)} · bezterminowa"), StatusKind.Ok),
+            <= 0 => (L.T($"{TierLimits.Name(d.Tier)} · wygasła {d.Expires:dd.MM.yyyy} — okres przejściowy do {d.Expires!.Value.AddDays(GraceDays):dd.MM.yyyy}"), StatusKind.Down),
+            <= 30 => (L.T($"{TierLimits.Name(d.Tier)} · wygasa za {left} {Pl(left.Value)}"), StatusKind.Warn),
+            _ => (L.T($"{TierLimits.Name(d.Tier)} · ważna do {d.Expires:dd.MM.yyyy}"), StatusKind.Ok),
         };
         return new(d.Tier, d, false, d.Expires, left, l, d.MaxDevices ?? l.Devices, d.MaxUsers ?? l.Users, status, kind, null);
     }
@@ -88,7 +89,9 @@ public static class Licensing
     {
         using var pub = ECDsa.Create();
         pub.ImportSubjectPublicKeyInfo(Convert.FromBase64String(PublicKey), out _);
-        return LicenseFormat.Decode(key, pub, out error);
+        var data = LicenseFormat.Decode(key, pub, out error);
+        if (error != null) error = L.T(error);   // LicenseFormat is shared with LicenseGen (no localization there): translate its message here
+        return data;
     }
 
     /// <summary>Installs a key; returns an error message or null.</summary>
@@ -97,8 +100,8 @@ public static class Licensing
         var d = Decode(key, out var error);
         if (d == null) return error;
         if (d.Machine is { Length: > 0 } m && !m.Equals(MachineId, StringComparison.OrdinalIgnoreCase))
-            return $"Ten klucz jest przypisany do innej instalacji ({m}). Identyfikator tej instalacji: {MachineId}.";
-        if (d.Expires is { } exp && DateTime.Today > exp.Date) return $"Ten klucz wygasł {exp:dd.MM.yyyy}.";
+            return L.T($"Ten klucz jest przypisany do innej instalacji ({m}). Identyfikator tej instalacji: {MachineId}.");
+        if (d.Expires is { } exp && DateTime.Today > exp.Date) return L.T($"Ten klucz wygasł {exp:dd.MM.yyyy}.");
         s.LicenseKey = LicenseFormat.Normalize(key);
         Invalidate();
         return null;
@@ -109,7 +112,7 @@ public static class Licensing
     /// <summary>Starts the one-time 30-day Pro trial; returns an error message or null.</summary>
     public static string? StartTrial(AppSettings s)
     {
-        if (TrialUsed(s)) return "Wersja próbna Pro była już używana na tym komputerze.";
+        if (TrialUsed(s)) return L.T("Wersja próbna Pro była już używana na tym komputerze.");
         s.LicenseTrialStarted = DateTime.Today;
         try { using var k = Registry.CurrentUser.CreateSubKey(RegPath); k.SetValue("LicenseTrial", DateTime.Today.ToString("yyyy-MM-dd")); }
         catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException) { }
@@ -158,8 +161,8 @@ public static class Licensing
         var have = CountDevices(db);
         if (have + adding <= lic.MaxDevices) return null;
         var free = Math.Max(0, lic.MaxDevices - have);
-        return $"Licencja {lic.TierName} obejmuje {lic.MaxDevices} urządzeń (masz {have}" + (adding > 1 ? $", wolnych miejsc: {free}" : "") +
-               "). Rozszerz licencję w Ustawienia → Licencja.";
+        return L.T($"Licencja {lic.TierName} obejmuje {lic.MaxDevices} urządzeń (masz {have}") + (adding > 1 ? L.T($", wolnych miejsc: {free}") : "") +
+               L.T("). Rozszerz licencję w Ustawienia → Licencja.");
     }
 
     public static string? CheckUsers(AppDatabase db)
@@ -167,8 +170,8 @@ public static class Licensing
         var lic = Current(db.Settings);
         if (lic.MaxUsers == TierLimits.Unlimited || CountUsers(db) < lic.MaxUsers) return null;
         return lic.MaxUsers == 1
-            ? "Licencja Customer obejmuje 1 użytkownika. Konta zespołu wymagają licencji Pro (Ustawienia → Licencja)."
-            : $"Licencja {lic.TierName} obejmuje {lic.MaxUsers} użytkowników. Rozszerz licencję w Ustawienia → Licencja.";
+            ? L.T("Licencja Customer obejmuje 1 użytkownika. Konta zespołu wymagają licencji Pro (Ustawienia → Licencja).")
+            : L.T($"Licencja {lic.TierName} obejmuje {lic.MaxUsers} użytkowników. Rozszerz licencję w Ustawienia → Licencja.");
     }
 
     /// <summary>Null when the feature (reports, templates) is in the license.</summary>
@@ -176,8 +179,8 @@ public static class Licensing
     {
         var lic = Current(db.Settings);
         var ok = feature switch { "reports" => lic.Limits.Reports, "templates" => lic.Limits.Templates, _ => true };
-        return ok ? null : $"{(feature == "reports" ? "Raporty PDF i e-mail" : "Szablony MikroTik")} są dostępne w licencji Pro i Master. Włącz 30-dniową wersję próbną albo wprowadź klucz w Ustawienia → Licencja.";
+        return ok ? null : L.T($"{(feature == "reports" ? L.T("Raporty PDF i e-mail") : L.T("Szablony MikroTik"))} są dostępne w licencji Pro i Master. Włącz 30-dniową wersję próbną albo wprowadź klucz w Ustawienia → Licencja.");
     }
 
-    private static string Pl(int n) => n == 1 ? "dzień" : "dni";
+    private static string Pl(int n) => n == 1 ? L.T("dzień") : L.T("dni");
 }

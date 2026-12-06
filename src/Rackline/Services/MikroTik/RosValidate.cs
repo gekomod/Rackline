@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using Rackline.Infrastructure;
 
 namespace Rackline.Services.MikroTik;
 
@@ -16,7 +17,7 @@ internal static class RosValidate
         var ok = s.Split('-') is { Length: 2 } r ? IsIPv4(r[0]) && IsIPv4(r[1])
             : s.Split('/') is { Length: 2 } c ? IsIPv4(c[0]) && int.TryParse(c[1], out var len) && len is >= 0 and <= 32
             : IsIPv4(s);
-        if (!ok) throw new ArgumentException($"Nieprawidłowy adres ({what}): „{s}” — podaj np. 192.168.1.10, 10.0.0.0/8 albo 10.0.0.1-10.0.0.20.");
+        if (!ok) throw new ArgumentException(L.T($"Nieprawidłowy adres ({L.T(what)}): „{s}” — podaj np. 192.168.1.10, 10.0.0.0/8 albo 10.0.0.1-10.0.0.20."));
         return s;
     }
 
@@ -29,7 +30,7 @@ internal static class RosValidate
         {
             var r = part.Split('-');
             if (r.Length is < 1 or > 2 || r.Any(p => !int.TryParse(p, out var n) || n is < 1 or > 65535) || r.Length == 2 && int.Parse(r[0]) > int.Parse(r[1]))
-                throw new ArgumentException($"Nieprawidłowy port ({what}): „{s}” — podaj liczby 1–65535, np. 80, 80,443 albo 8000-8100.");
+                throw new ArgumentException(L.T($"Nieprawidłowy port ({L.T(what)}): „{s}” — podaj liczby 1–65535, np. 80, 80,443 albo 8000-8100."));
         }
         return s;
     }
@@ -38,22 +39,26 @@ internal static class RosValidate
     {
         s = s.Trim();
         // RouterOS allows almost any name ("ether1 - WAN"); only quotes, backslashes and control characters would break the CLI quoting.
-        if (s.Length > 64 || s.Any(c => char.IsControl(c) || c is '"' or '\\')) throw new ArgumentException($"Nieprawidłowa nazwa interfejsu: „{s}”.");
+        if (s.Length > 64 || s.Any(c => char.IsControl(c) || c is '"' or '\\')) throw new ArgumentException(L.T($"Nieprawidłowa nazwa interfejsu: „{s}”."));
         return s;
     }
 
     public static string Comment(string s)
     {
         s = s.Trim();
-        if (s.Any(char.IsControl)) throw new ArgumentException("Komentarz nie może zawierać znaków nowej linii ani tabulacji.");
-        if (s.Length > 200) throw new ArgumentException("Komentarz może mieć najwyżej 200 znaków.");
+        if (s.Any(char.IsControl)) throw new ArgumentException(L.T("Komentarz nie może zawierać znaków nowej linii ani tabulacji."));
+        if (s.Length > 200) throw new ArgumentException(L.T("Komentarz może mieć najwyżej 200 znaków."));
         return s;
     }
 
     public static string Choice(string s, string[] allowed, string what)
     {
         s = s.Trim().ToLowerInvariant();
-        if (!allowed.Contains(s)) throw new ArgumentException($"Nieprawidłow{(what.EndsWith('a') ? "a" : "y")} {what}: „{s}” — dozwolone: {string.Join(", ", allowed.Where(a => a.Length > 0))}.");
+        if (!allowed.Contains(s))
+        {
+            var list = string.Join(", ", allowed.Where(a => a.Length > 0));
+            throw new ArgumentException(what.EndsWith('a') ? L.T($"Nieprawidłowa {L.T(what)}: „{s}” — dozwolone: {list}.") : L.T($"Nieprawidłowy {L.T(what)}: „{s}” — dozwolone: {list}."));
+        }
         return s;
     }
 

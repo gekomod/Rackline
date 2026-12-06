@@ -167,7 +167,7 @@
                         </Border>
                         <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
                             <TextBlock Text="{Binding User.Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Text="{Binding User.Role}" FontSize="11" Foreground="{DynamicResource Muted}"/>
+                            <TextBlock Text="{Binding User.Role, Converter={StaticResource Tr}}" FontSize="11" Foreground="{DynamicResource Muted}"/>
                         </StackPanel>
                         <Button Grid.Column="2" Style="{StaticResource BtnPlain}" Width="30" Height="30" Command="{Binding LogoutCommand}" ToolTip="Wyloguj" Foreground="{DynamicResource Subtle}" HorizontalContentAlignment="Center">
                             <c:Icon Data="{StaticResource IcLogout}" Size="16"/>
@@ -198,7 +198,7 @@
                         <Button Style="{StaticResource BtnLink}" Content="Ukryj" Foreground="{DynamicResource WarnText}" Margin="14,0,0,0" Command="{Binding HideSampleBannerCommand}"/>
                     </StackPanel>
                     <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource WarnTextStrong}" TextTrimming="CharacterEllipsis">
-                        <Bold>Dane przykładowe z projektu</Bold> — urządzenia, alerty, kopie i mapa „Hotel Bałtyk” są pokazowe i nie są odpytywane.
+                        <Bold><Run Text="Dane przykładowe z projektu"/></Bold><Run Text=" — urządzenia, alerty, kopie i mapa „Hotel Bałtyk” są pokazowe i nie są odpytywane."/>
                     </TextBlock>
                 </DockPanel>
             </Border>

@@ -63,12 +63,12 @@
                                                 </StackPanel>
                                             </StackPanel>
                                             <Border Grid.Column="1" CornerRadius="999" Padding="10,3" Background="{DynamicResource Divider}" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding Role}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Text2}"/>
+                                                <TextBlock Text="{Binding Role, Converter={StaticResource Tr}}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Text2}"/>
                                             </Border>
-                                            <TextBlock Grid.Column="2" Text="{Binding Scope}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
-                                            <TextBlock Grid.Column="3" Text="{Binding Mfa}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="4" Text="{Binding LastActive}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
-                                            <c:StatusPill Grid.Column="5" Kind="{Binding Status}" Text="{Binding State}"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding Scope, Converter={StaticResource Tr}}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding Mfa, Converter={StaticResource Tr}}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="4" Text="{Binding LastActive, Converter={StaticResource Tr}}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                            <c:StatusPill Grid.Column="5" Kind="{Binding Status}" Text="{Binding State, Converter={StaticResource Tr}}"/>
                                             <StackPanel Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Right">
                                                 <Button Style="{StaticResource BtnBase}" Height="32" Padding="12,0" Content="Edytuj" ToolTip="Rola, dostęp, hasło, zawieszenie"
                                                         Command="{Binding DataContext.EditUserCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
@@ -100,7 +100,7 @@
                             <TextBlock Text="Uprawnienie" Style="{StaticResource TableHead}"/>
                             <ItemsControl Grid.Column="1" ItemsSource="{Binding Roles}" ItemsPanel="{StaticResource Uniform}">
                                 <ItemsControl.ItemTemplate>
-                                    <DataTemplate><TextBlock Text="{Binding}" Style="{StaticResource TableHead}"/></DataTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Converter={StaticResource Tr}}" Style="{StaticResource TableHead}"/></DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </Grid>
@@ -121,13 +121,13 @@
                                                 <ColumnDefinition Width="1.6*"/>
                                                 <ColumnDefinition Width="4*"/>
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding Name, Converter={StaticResource Tr}}" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                             <ItemsControl Grid.Column="1" ItemsSource="{Binding Cells}" ItemsPanel="{StaticResource Uniform}">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
                                                         <Button Style="{StaticResource BtnPlain}" Tag="Transparent" HorizontalAlignment="Left" Padding="0" Click="Perm_Click">
                                                             <Border CornerRadius="999" Padding="10,2" Background="{Binding Converter={StaticResource PermBrush}, ConverterParameter=bg}">
-                                                                <TextBlock Text="{Binding}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding Converter={StaticResource PermBrush}, ConverterParameter=fg}"/>
+                                                                <TextBlock Text="{Binding Converter={StaticResource Tr}}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding Converter={StaticResource PermBrush}, ConverterParameter=fg}"/>
                                                             </Border>
                                                         </Button>
                                                     </DataTemplate>
@@ -163,6 +163,16 @@
         <!-- General -->
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,20,0,0" Visibility="{Binding IsGeneral, Converter={StaticResource BoolVis}}">
             <StackPanel MaxWidth="720" HorizontalAlignment="Left">
+            <Border Style="{StaticResource Card}" Padding="20" Margin="0,0,0,18">
+                <Grid>
+                    <StackPanel Margin="0,0,200,0">
+                        <TextBlock Text="Język · Language" Style="{StaticResource CardTitle}"/>
+                        <TextBlock Text="{Binding LanguageInfo}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <ComboBox Style="{StaticResource Combo}" Width="230" HorizontalAlignment="Right" VerticalAlignment="Center"
+                              ItemsSource="{Binding LanguageOptions}" SelectedItem="{Binding LanguageChoice}"/>
+                </Grid>
+            </Border>
             <Border Style="{StaticResource Card}" Padding="20">
                 <StackPanel>
                     <TextBlock Text="Konto" Style="{StaticResource CardTitle}"/>
@@ -229,8 +239,8 @@
                                         </Border>
                                         <TextBlock Text="{Binding Client.Name}" FontWeight="SemiBold" Margin="12,0,0,0" VerticalAlignment="Center"/>
                                     </StackPanel>
-                                    <TextBlock Grid.Column="1" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"><Run Text="{Binding Online, Mode=OneWay}"/> z <Run Text="{Binding Devices, Mode=OneWay}"/> online</TextBlock>
-                                    <TextBlock Grid.Column="2" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" Text="{Binding Alerts, StringFormat='Aktywne alerty: {0}'}"/>
+                                    <TextBlock Grid.Column="1" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" Text="{Binding OnlineText}"/>
+                                    <TextBlock Grid.Column="2" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" Text="{Binding AlertsText}"/>
                                     <TextBlock Grid.Column="3" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Text="{Binding Client.Sla, StringFormat='SLA {0}'}"/>
                                     <StackPanel Grid.Column="4" Orientation="Horizontal" HorizontalAlignment="Right">
                                         <Button Style="{StaticResource BtnBase}" Height="32" Padding="12,0" Content="Edytuj"
@@ -290,10 +300,10 @@
             </Border>
             <Border Style="{StaticResource Tile}" Margin="0,16,0,0" Padding="16,12">
                 <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" LineHeight="19">
-                    <Bold>Przygotowanie urządzeń:</Bold> MikroTik: <Run FontFamily="{StaticResource FontMono}">/snmp set enabled=yes</Run> + <Run FontFamily="{StaticResource FontMono}">/snmp community</Run> ·
-                    Cisco: <Run FontFamily="{StaticResource FontMono}">snmp-server community &lt;nazwa&gt; RO</Run> ·
-                    Juniper: <Run FontFamily="{StaticResource FontMono}">set snmp community &lt;nazwa&gt; authorization read-only</Run> ·
-                    Linux: pakiet <Run FontFamily="{StaticResource FontMono}">snmpd</Run>. Do kopii konfiguracji i konsoli potrzebny jest dostęp SSH.
+                    <Bold><Run Text="Przygotowanie urządzeń:"/></Bold> MikroTik: <Run FontFamily="{StaticResource FontMono}">/snmp set enabled=yes</Run> + <Run FontFamily="{StaticResource FontMono}">/snmp community</Run> ·
+                    Cisco: <Run FontFamily="{StaticResource FontMono}" Text="snmp-server community &lt;nazwa&gt; RO"/> ·
+                    Juniper: <Run FontFamily="{StaticResource FontMono}" Text="set snmp community &lt;nazwa&gt; authorization read-only"/> ·
+                    Linux: <Run Text="pakiet"/> <Run FontFamily="{StaticResource FontMono}">snmpd</Run><Run Text=". Do kopii konfiguracji i konsoli potrzebny jest dostęp SSH."/>
                 </TextBlock>
             </Border>
         </StackPanel>
@@ -359,18 +369,17 @@
                                         <TextBlock Text="{Binding Cidr}" FontFamily="{StaticResource FontMono}" FontSize="12" VerticalAlignment="Center"/>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Description}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding Client, StringFormat=klient: {0}, TargetNullValue=klient: dowolny}" Style="{StaticResource Hint}" FontSize="11"/>
+                                            <TextBlock Style="{StaticResource Hint}" FontSize="11" Visibility="{Binding Client, Converter={StaticResource NullVis}}"><Run Text="klient:"/> <Run Text="{Binding Client, Mode=OneWay}"/></TextBlock>
+                                            <TextBlock Text="klient: dowolny" Style="{StaticResource Hint}" FontSize="11" Visibility="{Binding Client, Converter={StaticResource NullVis}, ConverterParameter=invert}"/>
                                         </StackPanel>
-                                        <TextBlock x:Name="State" Grid.Column="2" Text="włączony" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                        <TextBlock Grid.Column="2" Text="włączony" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,12,0" Visibility="{Binding Enabled, Converter={StaticResource BoolVis}}"/>
+                                        <TextBlock Grid.Column="2" Text="wyłączony" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,12,0" Visibility="{Binding Enabled, Converter={StaticResource BoolVis}, ConverterParameter=invert}"/>
                                         <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right">
                                             <Button Style="{StaticResource BtnBase}" Height="30" Padding="12,0" Content="Edytuj" Command="{Binding DataContext.EditRangeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
                                             <Button Style="{StaticResource BtnBase}" Height="30" Padding="12,0" Content="Usuń" Margin="8,0,0,0" Foreground="{DynamicResource RedText}" Command="{Binding DataContext.DeleteRangeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
                                         </StackPanel>
                                     </Grid>
                                 </Border>
-                                <DataTemplate.Triggers>
-                                    <DataTrigger Binding="{Binding Enabled}" Value="False"><Setter TargetName="State" Property="Text" Value="wyłączony"/></DataTrigger>
-                                </DataTemplate.Triggers>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Services;
@@ -79,8 +80,8 @@ public static partial class RedfishProbe
                 {
                     Kind = "disk", Name = S(dr, "Name") is { Length: > 0 } dn ? dn : S(dr, "Id"),
                     Value = string.Join(" ", new[] { S(dr, "Manufacturer"), S(dr, "Model") }.Where(x => x.Length > 0 && x != "Unknown")).Trim() is { Length: > 0 } mv ? mv : (cap > 0 ? Gb(cap) : "—"),
-                    Detail = string.Join(" · ", new[] { cap > 0 ? Gb(cap) : "", S(dr, "MediaType"), S(dr, "Protocol"), life is { } l ? $"żywotność {l:0}%" : "",
-                        failure ? "przewidywana awaria" : "", ctrlName, S(dr, "SerialNumber") is { Length: > 0 } sn ? "S/N " + sn : "" }.Where(x => x.Length > 0)),
+                    Detail = string.Join(" · ", new[] { cap > 0 ? Gb(cap) : "", S(dr, "MediaType"), S(dr, "Protocol"), life is { } l ? L.T($"żywotność {l:0}%") : "",
+                        failure ? L.T("przewidywana awaria") : "", ctrlName, S(dr, "SerialNumber") is { Length: > 0 } sn ? "S/N " + sn : "" }.Where(x => x.Length > 0)),
                     Status = health, Number = cap / (1L << 30), Number2 = life,
                 });
             }
@@ -91,7 +92,7 @@ public static partial class RedfishProbe
                     var health = Health(Obj(v, "Status")) ?? "unknown";
                     items.Add(new HwComponent
                     {
-                        Kind = "raid", Name = S(v, "Name") is { Length: > 0 } vn ? vn : "Wolumin " + S(v, "Id"),
+                        Kind = "raid", Name = S(v, "Name") is { Length: > 0 } vn ? vn : L.T($"Wolumin {S(v, "Id")}"),
                         Value = S(v, "RAIDType") is { Length: > 0 } rt ? rt.Replace("RAID", "RAID ") : S(v, "VolumeType"),
                         Detail = string.Join(" · ", new[] { cap > 0 ? Gb(cap) : "", ctrlName, S(Obj(v, "Status"), "State") is "Enabled" or "" ? "" : S(Obj(v, "Status"), "State") }.Where(x => x.Length > 0)),
                         Status = health,
@@ -120,8 +121,8 @@ public static partial class RedfishProbe
                     var wear = N(dr, "SSDEnduranceUtilizationPercentage");
                     items.Add(new HwComponent
                     {
-                        Kind = "disk", Name = S(dr, "Location") is { Length: > 0 } loc ? "Dysk " + loc : S(dr, "Id"), Value = S(dr, "Model").Trim(),
-                        Detail = string.Join(" · ", new[] { cap > 0 ? Gb(cap) : "", S(dr, "MediaType"), S(dr, "InterfaceType"), wear is { } w ? $"zużycie {w:0}%" : "", ctrl,
+                        Kind = "disk", Name = S(dr, "Location") is { Length: > 0 } loc ? L.T($"Dysk {loc}") : S(dr, "Id"), Value = S(dr, "Model").Trim(),
+                        Detail = string.Join(" · ", new[] { cap > 0 ? Gb(cap) : "", S(dr, "MediaType"), S(dr, "InterfaceType"), wear is { } w ? L.T($"zużycie {w:0}%") : "", ctrl,
                             S(dr, "SerialNumber") is { Length: > 0 } sn ? "S/N " + sn.Trim() : "" }.Where(x => x.Length > 0)),
                         Status = wear is >= 90 && health == "ok" ? "warn" : health, Number = cap / (1L << 30), Number2 = wear is { } w2 ? 100 - w2 : null,
                     });
@@ -132,7 +133,7 @@ public static partial class RedfishProbe
                     var cap = (N(v, "CapacityMiB") ?? 0) * 1048576;
                     items.Add(new HwComponent
                     {
-                        Kind = "raid", Name = S(v, "LogicalDriveName") is { Length: > 0 } n ? n : "Dysk logiczny " + S(v, "LogicalDriveNumber"),
+                        Kind = "raid", Name = S(v, "LogicalDriveName") is { Length: > 0 } n ? n : L.T($"Dysk logiczny {S(v, "LogicalDriveNumber")}"),
                         Value = S(v, "Raid") is { Length: > 0 } r ? "RAID " + r : "—",
                         Detail = string.Join(" · ", new[] { cap > 0 ? Gb(cap) : "", ctrl }.Where(x => x.Length > 0)),
                         Status = Health(Obj(v, "Status")) ?? "unknown",
@@ -160,8 +161,8 @@ public static partial class RedfishProbe
             items.Add(new HwComponent
             {
                 Kind = "fw", Name = name, Value = version,
-                Detail = string.Join(" · ", new[] { Obj(f, "Updateable") is { ValueKind: JsonValueKind.True } ? "aktualizowalny" : "",
-                    S(f, "ReleaseDate") is { Length: >= 10 } rd && !rd.StartsWith("00") ? "z " + rd[..10] : "" }.Where(x => x.Length > 0)),
+                Detail = string.Join(" · ", new[] { Obj(f, "Updateable") is { ValueKind: JsonValueKind.True } ? L.T("aktualizowalny") : "",
+                    S(f, "ReleaseDate") is { Length: >= 10 } rd && !rd.StartsWith("00") ? L.T($"z {rd[..10]}") : "" }.Where(x => x.Length > 0)),
                 Status = Health(Obj(f, "Status")) ?? "ok",
             });
         }

@@ -1,5 +1,6 @@
 using System.Windows;
 using Microsoft.Win32;
+using Rackline.Infrastructure;
 using Forms = System.Windows.Forms;
 
 namespace Rackline;
@@ -22,12 +23,12 @@ public sealed class TrayIcon : IDisposable
         _show = show;
         _exit = exit;
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Otwórz Rackline", null, (_, _) => _show());
-        menu.Items.Add("Odśwież wszystkie urządzenia", null, (_, _) => Services.ServiceHub.Current?.Poller.PollNow());
-        _pause = new Forms.ToolStripMenuItem("Wstrzymaj powiadomienia na 1 godzinę", null, (_, _) => TogglePause());
+        menu.Items.Add(L.T("Otwórz Rackline"), null, (_, _) => _show());
+        menu.Items.Add(L.T("Odśwież wszystkie urządzenia"), null, (_, _) => Services.ServiceHub.Current?.Poller.PollNow());
+        _pause = new Forms.ToolStripMenuItem(L.T("Wstrzymaj powiadomienia na 1 godzinę"), null, (_, _) => TogglePause());
         menu.Items.Add(_pause);
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Zakończ Rackline", null, (_, _) => _exit());
+        menu.Items.Add(L.T("Zakończ Rackline"), null, (_, _) => _exit());
         menu.Opening += (_, _) => UpdatePauseText();
 
         using var stream = Application.GetResourceStream(new Uri("pack://application:,,,/Rackline;component/Assets/rackline.ico"))!.Stream;
@@ -55,11 +56,11 @@ public sealed class TrayIcon : IDisposable
         n.PausedUntil = n.PausedUntil > DateTime.Now ? null : DateTime.Now.AddHours(1);
         App.Model.Store.Save();
         UpdatePauseText();
-        Balloon("Powiadomienia", n.PausedUntil != null ? $"Wstrzymane do {n.PausedUntil:HH:mm}." : "Wznowione.", false);
+        Balloon(L.T("Powiadomienia"), n.PausedUntil != null ? L.T($"Wstrzymane do {n.PausedUntil:HH:mm}.") : L.T("Wznowione."), false);
     }
 
     private void UpdatePauseText() =>
-        _pause.Text = Notify?.PausedUntil is { } p && p > DateTime.Now ? $"Wznów powiadomienia (wstrzymane do {p:HH:mm})" : "Wstrzymaj powiadomienia na 1 godzinę";
+        _pause.Text = Notify?.PausedUntil is { } p && p > DateTime.Now ? L.T($"Wznów powiadomienia (wstrzymane do {p:HH:mm})") : L.T("Wstrzymaj powiadomienia na 1 godzinę");
 
     private void UpdateTooltip()
     {
@@ -67,7 +68,7 @@ public sealed class TrayIcon : IDisposable
         if (db == null) return;
         var active = db.Alerts.Count(a => !a.IsResolved);
         var down = db.Devices.Count(d => !d.IsDemo && d.Status == Models.StatusKind.Down);
-        var text = active == 0 ? "Rackline · bez aktywnych alertów" : $"Rackline · alerty: {active}{(down > 0 ? $" · niedostępne: {down}" : "")}";
+        var text = active == 0 ? L.T("Rackline · bez aktywnych alertów") : L.T($"Rackline · alerty: {active}") + (down > 0 ? L.T($" · niedostępne: {down}") : "");
         _icon.Text = text.Length > 63 ? text[..63] : text;
     }
 

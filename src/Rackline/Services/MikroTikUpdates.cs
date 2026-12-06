@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Rackline.Infrastructure;
 using Rackline.Models;
 
 namespace Rackline.Services;
@@ -81,7 +82,7 @@ public static class MikroTikUpdates
 
     public static async Task SetChannelAsync(Device d, CredentialProfile cred, string channel, Action<string> onTrusted, Action<string> onHostKey, CancellationToken ct = default)
     {
-        if (!Channels.Contains(channel)) throw new ArgumentException("Nieznany kanał aktualizacji.");
+        if (!Channels.Contains(channel)) throw new ArgumentException(L.T("Nieznany kanał aktualizacji."));
         if (!UseRest(d)) { await Task.Run(() => Ssh(d, cred, onHostKey, $"/system package update set channel={channel}"), ct); return; }
         using var api = Rest(d, cred, onTrusted);
         await api.PostAsync("system/package/update/set", new { channel }, ct);
@@ -101,7 +102,7 @@ public static class MikroTikUpdates
         }
         // The router drops the connection when it reboots into the new version — that is the expected outcome.
         catch (Exception ex) when (ex is RestException { AuthFailed: false } || ex is Renci.SshNet.Common.SshConnectionException || ex is System.Net.Sockets.SocketException || ex is TimeoutException) { }
-        return "Pobieranie i instalacja rozpoczęte — router uruchomi się ponownie (zwykle 1–3 min).";
+        return L.T("Pobieranie i instalacja rozpoczęte — router uruchomi się ponownie (zwykle 1–3 min).");
     }
 
     /// <summary>RouterBOARD firmware upgrade; takes effect after a reboot.</summary>
