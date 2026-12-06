@@ -14,6 +14,8 @@ public sealed class FakeRouterOsRest : IDisposable
     public Dictionary<string, List<Dictionary<string, string>>> Menus { get; } = new();
     public List<string> Posts { get; } = new();
     public HashSet<string> FailGet { get; } = new();
+    /// <summary>Answers of commands ("ping", "tool/torch"): path → JSON.</summary>
+    public Dictionary<string, string> Responses { get; } = new();
     public int FailPostNumber { get; set; } = -1; // 1-based
     private int _next = 100;
 
@@ -51,6 +53,7 @@ public sealed class FakeRouterOsRest : IDisposable
         using (var r = new StreamReader(c.Request.InputStream)) body = r.ReadToEnd();
         var args = JsonSerializer.Deserialize<Dictionary<string, string>>(body) ?? new();
         Posts.Add(path + " " + string.Join(" ", args.OrderBy(a => a.Key).Select(a => $"{a.Key}={a.Value}")));
+        if (Responses.TryGetValue(path, out var answer)) { Write(c, answer); return; }
         if (Posts.Count == FailPostNumber) { c.Response.StatusCode = 400; Write(c, "{\"error\":400,\"message\":\"Bad Request\",\"detail\":\"failure: test\"}"); return; }
         var menu = path[..path.LastIndexOf('/')];
         var list = Menus.TryGetValue(menu, out var l) ? l : Menus[menu] = new();

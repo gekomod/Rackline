@@ -281,6 +281,27 @@ albo polecenia CLI przez SSH (`print terse show-ids`, `set`, `add`, `remove`, `m
 - Kod: `Services/MikroTik/` (`RouterOsClient`, `Firewall`, `Dhcp`, `WireGuard`, `RosValidate`), widok `ViewModels/MikroTikNetwork.cs`
   i `Views/MikroTikNetworkView.xaml`, testy `tests/Rackline.Tests/MikroTikNetworkTests.cs`.
 
+## MikroTik: routing, kolejki, narzędzia (3.15)
+
+Zakładki **Routing**, **Kolejki** i **Narzędzia** — te same warunki i ta sama droga co zakładki z 3.13 (REST albo SSH, uprawnienie
+„Aktualizacje, zasilanie, porty i szablony”, potwierdzenie przed każdą zmianą, zdarzenie `action` z nazwą użytkownika).
+
+- **Routing** — trasy z `/ip/route` (sieć, brama, interfejs, dystans, tablica, rodzaj: połączona / statyczna / OSPF / BGP / DHCP / VPN),
+  stan aktywna / nieaktywna / wyłączona. Przy dużej tablicy (pełne BGP, ponad 5000 prefiksów) przez REST czytane są tylko trasy
+  niedynamiczne; wyświetlanych jest najwyżej 500 wierszy. Sąsiedzi OSPF (`/routing/ospf/neighbor`) i sesje BGP (`/routing/bgp/session`)
+  — tylko podgląd, sekcje znikają, gdy menu nie istnieje. **Nowa trasa**: sieć (adres bez maski = /32, odrzuca ustawione bity hosta),
+  brama (IPv4 lub interfejs), dystans 1–255, tablica, komentarz; duplikat jest odrzucany, druga trasa domyślna wymaga potwierdzenia.
+  Wyłączenie / usunięcie aktywnej trasy domyślnej albo trasy, przez którą router odpowiada komputerowi z Rackline, wymaga potwierdzenia
+  z ostrzeżeniem (adres lokalny wyznaczany przez połączenie UDP w stronę routera).
+- **Kolejki** — kolejki proste (`/queue/simple`): cel, limit wysyłania / pobierania, bieżący ruch i liczniki bajtów. Zmiana limitów,
+  włącz / wyłącz / usuń, nowa kolejka (nazwa unikalna, cel: adres = /32, sieć, interfejs lub lista po przecinku; limity `512k`, `10M`, `1G`,
+  `0` = bez limitu). Kolejki dynamiczne (PPPoE, hotspot) tylko do odczytu; kolejki drzewa (`/queue/tree`) są tylko liczone.
+- **Narzędzia** — ping (1–20 pakietów, podsumowanie strat i RTT), traceroute (3 rundy, ostatnia z wynikami) i Torch (1–30 s, przepływy
+  uśrednione i posortowane, najwyżej 25). Przez REST wynik to tabela; przez SSH ping i traceroute pokazują tekst z CLI, a Torch
+  wymaga REST (CLI odświeża ekran na żywo). Narzędzia niczego nie zmieniają w konfiguracji.
+- Kod: `Services/MikroTik/` (`Routing`, `Queues`, `Diagnostics`, `RouterOsClient.ToolAsync`), widok `ViewModels/MikroTikTools.cs`
+  i `Views/MikroTikToolsView.xaml`, testy `tests/Rackline.Tests/MikroTikPart2Tests.cs`.
+
 ## Firmware serwerów Dell / HPE (3.14)
 
 Zakładka **Firmware** serwera z loginem kontrolera Redfish (iDRAC, iLO, Lenovo XCC, Supermicro). Lista komponentów z
