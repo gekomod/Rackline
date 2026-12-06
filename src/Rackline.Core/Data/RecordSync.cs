@@ -139,7 +139,8 @@ namespace Rackline.Data
             }
         }
 
-        private static string ProtectNewSecrets(string json)
+        /// <summary>Encrypts the secrets typed in the app ("new1:") with the server's protector.</summary>
+        public static string ProtectNewSecrets(string json)
         {
             if (!json.Contains(NewSecretPrefix, StringComparison.Ordinal)) return json;
             var node = JsonNode.Parse(json)!;

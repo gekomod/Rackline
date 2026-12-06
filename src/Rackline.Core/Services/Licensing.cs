@@ -86,10 +86,13 @@ public static class Licensing
         return new(d.Tier, d, false, d.Expires, left, l, d.MaxDevices ?? l.Devices, d.MaxUsers ?? l.Users, status, kind, null);
     }
 
+    /// <summary>The issuer key keys are checked against; tests sign their own keys (the real private key never leaves LicenseGen).</summary>
+    internal static string IssuerPublicKey = PublicKey;
+
     public static LicenseData? Decode(string key, out string? error)
     {
         using var pub = ECDsa.Create();
-        pub.ImportSubjectPublicKeyInfo(Convert.FromBase64String(PublicKey), out _);
+        pub.ImportSubjectPublicKeyInfo(Convert.FromBase64String(IssuerPublicKey), out _);
         var data = LicenseFormat.Decode(key, pub, out error);
         if (error != null) error = L.T(error);   // LicenseFormat is shared with LicenseGen (no localization there): translate its message here
         return data;

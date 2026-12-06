@@ -28,6 +28,8 @@ var app = builder.Build();
 app.Services.GetRequiredService<Engine>().AttachClients(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<RacklineHub>>());
 Auth.Map(app);
 SyncApi.Map(app);
+DataApi.Map(app);
+Migration.Map(app);
 app.MapGet("/api/health", (Engine e) => Results.Ok(new { version = AppInfo.Version, installId = e.InstallId, fingerprint = e.Fingerprint }));
 
 app.Lifetime.ApplicationStopped.Register(() => app.Services.GetRequiredService<Engine>().Dispose());

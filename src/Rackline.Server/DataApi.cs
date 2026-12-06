@@ -1,0 +1,115 @@
+using System.Text.RegularExpressions;
+using Rackline.Data;
+using Rackline.Infrastructure;
+using Rackline.Models;
+using Rackline.Services;
+
+namespace Rackline.Server;
+
+public sealed record CipherRequest(string? Cipher);
+public sealed record HostKeyRequest(string? Fingerprint);
+public sealed record LicenseRequest(string? Key);
+
+/// <summary>Data the app reads from the server: secrets for direct connections, history, configuration backups, license, keys.</summary>
+public static partial class DataApi
+{
+    [GeneratedRegex(@"^[\w.-]+\.cfg$")]
+    private static partial Regex ConfigName();
+
+    public static bool IsConfigName(string name) => ConfigName().IsMatch(name) && !name.Contains("..");
+
+    private static IResult Error(int status, string message) => Results.Json(new { error = message }, statusCode: status);
+
+    public static void Map(WebApplication app)
+    {
+        var api = app.MapGroup("/api").RequireUser();
+
+        // A secret for a connection the app opens itself (SSH console, MikroTik tools, firmware); logged in the event timeline.
+        api.MapPost("/secrets/unprotect", async (CipherRequest req, HttpContext http, Engine e) =>
+        {
+            var user = http.CurrentUser();
+            var allowed = await e.Thread.InvokeAsync(() => new[] { Access.Console, Access.Change, Access.Edit }.Any(p => Access.Has(e.Store.Db, user, p)));
+            if (!allowed) return Error(403, L.T("Brak uprawnień do tej operacji."));
+            var plain = Secrets.Unprotect(req.Cipher);
+            e.Hub.Event(new Device { Host = "Rackline", Client = "" }, "audit", StatusKind.Info, L.T($"Odczyt sekretu przez {user.Email}"));
+            return Results.Ok(new { plain });
+        });
+
+        // SSH host key seen by the app on its first direct connection; never replaces a known key.
+        api.MapPut("/devices/{host}/hostkey", async (string host, HostKeyRequest req, Engine e) =>
+        {
+            if (req.Fingerprint is not { Length: > 0 } fp) return Results.BadRequest();
+            var result = await e.Thread.InvokeAsync(() =>
+            {
+                var d = e.Store.Db.Devices.FirstOrDefault(x => x.Host == host);
+                if (d == null) return 404;
+                if (d.HostKey is { Length: > 0 }) return d.HostKey == fp ? 200 : 409;
+                d.HostKey = fp;
+                e.Store.Save();
+                return 200;
+            });
+            return Results.StatusCode(result);
+        }).RequirePermission(Access.Console);
+
+        api.MapGet("/history/query", (string host, int minutes, int? maxPoints, Engine e) =>
+            Results.Ok(e.Hub.History.Query(host, TimeSpan.FromMinutes(Math.Clamp(minutes, 1, 60 * 24 * 400)), maxPoints ?? 240)));
+        api.MapGet("/history/range", (string host, DateTime from, DateTime to, Engine e) => Results.Ok(e.Hub.History.Range(host, from, to)));
+        api.MapGet("/history/availability", (string host, DateTime from, DateTime to, Engine e) => Results.Ok(e.Hub.History.AvailabilityOf(host, from, to)));
+        api.MapGet("/history/events", (DateTime from, DateTime to, string? host, string? kind, string? client, string? search, int? limit, Engine e) =>
+            Results.Ok(e.Hub.History.Events(from, to, host, kind, client, search, Math.Clamp(limit ?? 1000, 1, 20000))));
+        api.MapGet("/history/sightings", (string? mac, string? ip, string? name, int? limit, Engine e) =>
+            Results.Ok(e.Hub.History.FindSightings(mac, ip, name, Math.Clamp(limit ?? 300, 1, 5000))));
+
+        api.MapGet("/configs/{host}", (string host, Engine e) =>
+        {
+            var dir = ConfigBackup.FolderFor(e.Store.ConfigsDirectory, host);
+            var files = Directory.Exists(dir) ? Directory.GetFiles(dir, "*.cfg").OrderBy(f => f, StringComparer.Ordinal).Select(f => new FileInfo(f))
+                .Select(f => new { name = f.Name, size = f.Length, time = f.LastWriteTime }).ToList() : new();
+            return Results.Ok(files);
+        });
+        api.MapGet("/configs/{host}/{name}", (string host, string name, Engine e) =>
+        {
+            if (!IsConfigName(name)) return Results.BadRequest();
+            var path = Path.Combine(ConfigBackup.FolderFor(e.Store.ConfigsDirectory, host), name);
+            return File.Exists(path) ? Results.Text(FileVault.Read(path), "text/plain; charset=utf-8") : Results.NotFound();
+        });
+
+        api.MapGet("/license", async (Engine e) => Results.Ok(await e.Thread.InvokeAsync(() =>
+        {
+            var lic = Licensing.Current(e.Store.Db.Settings);
+            return new { tier = lic.TierName, status = lic.Status, problem = lic.Problem, trial = lic.IsTrial, machineId = Licensing.MachineId, installId = e.InstallId,
+                         hasKey = e.Store.Db.Settings.LicenseKey != null, canStartTrial = lic.Tier == LicenseTier.Customer && !Licensing.TrialUsed(e.Store.Db.Settings),
+                         devices = Licensing.CountDevices(e.Store.Db), maxDevices = lic.MaxDevices, users = Licensing.CountUsers(e.Store.Db), maxUsers = lic.MaxUsers };
+        })));
+        api.MapPost("/license", async (LicenseRequest req, Engine e) =>
+        {
+            var error = await e.Thread.InvokeAsync(() =>
+            {
+                var err = Licensing.Activate(e.Store.Db.Settings, req.Key ?? "");
+                if (err == null) e.Store.Save();
+                return err;
+            });
+            return error == null ? Results.Ok() : Error(400, error);
+        }).RequirePermission(Access.Settings);
+        api.MapDelete("/license", async (Engine e) =>
+        {
+            await e.Thread.InvokeAsync(() => { Licensing.Remove(e.Store.Db.Settings); e.Store.Save(); });
+            return Results.NoContent();
+        }).RequirePermission(Access.Settings);
+        api.MapPost("/license/trial", async (Engine e) =>
+        {
+            var error = await e.Thread.InvokeAsync(() =>
+            {
+                var err = Licensing.StartTrial(e.Store.Db.Settings);
+                if (err == null) e.Store.Save();
+                return err;
+            });
+            return error == null ? Results.Ok() : Error(400, error);
+        }).RequirePermission(Access.Settings);
+
+        // The recovery key made on the first start, for the administrator to write down (then forgotten by the server).
+        api.MapGet("/security", (Engine e) => Results.Ok(new { recoveryKey = e.PendingRecoveryKey, installId = e.InstallId, fingerprint = e.Fingerprint, dataDir = e.Paths.DataDir, keyDir = e.Paths.KeyDir }))
+            .RequirePermission(Access.Settings);
+        api.MapPost("/security/ack", (Engine e) => { e.AcknowledgeRecoveryKey(); return Results.NoContent(); }).RequirePermission(Access.Settings);
+    }
+}

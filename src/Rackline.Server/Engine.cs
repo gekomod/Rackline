@@ -23,6 +23,8 @@ public sealed class Engine : IDisposable
     public string Fingerprint { get; }
     /// <summary>The recovery key made on the first start: shown once (log, administrator's security page), never stored.</summary>
     public string? PendingRecoveryKey { get; private set; }
+    /// <summary>While the server has no account: the one-time code that lets the app move its database here (key directory, setup.code).</summary>
+    public string? SetupCode { get; private set; }
     public EngineThread Thread { get; }
     public SessionStore Sessions { get; } = new();
     public LocalStore Store { get; private set; } = null!;
@@ -92,7 +94,8 @@ public sealed class Engine : IDisposable
             L.SetLanguage(Store.Db.Settings.Language);
             Hub = new ServiceHub(Store, Thread);
             Sync = new ServerSync(Store);
-            Store.Saved += () => { if (Sync.Detect()) Send("changed", Sync.Version); };
+            Store.Saved += () => { UpdateSetupCode(); if (Sync.Detect()) Send("changed", Sync.Version); };
+            UpdateSetupCode();
             Hub.Poller.Completed += PublishLive;
             Hub.Notifier.ShowToast = (title, text, error) => Send("toast", title, text, error);
             if (_config.GetValue("Rackline:Receivers", true)) Hub.Receiver.Restart();
@@ -100,6 +103,25 @@ public sealed class Engine : IDisposable
         });
         _log.LogInformation("Rackline Server {Version} started · data {Data} · installation {Id} · certificate {Fingerprint}",
             AppInfo.Version, Paths.DataDir, InstallId, Fingerprint);
+    }
+
+    private string SetupCodeFile => Path.Combine(Paths.KeyDir, "setup.code");
+
+    private void UpdateSetupCode()
+    {
+        if (Store.Db.Users.Count > 0)
+        {
+            SetupCode = null;
+            try { File.Delete(SetupCodeFile); } catch (IOException) { }
+            return;
+        }
+        if (SetupCode != null) return;
+        SetupCode = KeyStore.FormatRecovery(RandomNumberGenerator.GetBytes(5));   // 8 characters, e.g. "ABCD-EFGH"
+        Directory.CreateDirectory(Paths.KeyDir);
+        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        using (var w = new StreamWriter(new FileStream(SetupCodeFile, options))) w.Write(SetupCode);
+        _log.LogWarning("Rackline Server has no account yet. Setup code for moving the app's database here: {SetupCode} (also in {File}); or run: rackline-server init-admin <e-mail>", SetupCode, SetupCodeFile);
     }
 
     /// <summary>Connects the engine to the apps' notification hub (after the web host is built).</summary>
