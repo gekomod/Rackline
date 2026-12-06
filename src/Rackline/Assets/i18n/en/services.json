@@ -237,7 +237,7 @@
  "Średnio ↓ / ↑": "Average ↓ / ↑",
  "Szczyt ↓ / ↑": "Peak ↓ / ↑",
  "Przesłano ↓ / ↑": "Transferred ↓ / ↑",
- "Kopie konfiguracji": "Configuration backups",
+ "Kopie konfiguracji": "Config backups",
  "Brak kopii w tym okresie (kopie wymagają loginu SSH urządzenia i uruchomionego Rackline).": "No backups in this period (backups need the device's SSH login and Rackline running).",
  "Udane": "Successful",
  "Nieudane": "Failed",

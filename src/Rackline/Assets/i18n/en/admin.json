@@ -6,7 +6,7 @@
  "urządzenie": "device",
  "nowe urządzenie": "new device",
  "nowych urządzeń": "new devices",
- "Kopie konfiguracji": "Configuration backups",
+ "Kopie konfiguracji": "Config backups",
  "{0} · przechowywanie {1} dni · pobieranie przez SSH": "{0} · kept for {1} days · fetched over SSH",
  "Codziennie o 02:00": "Daily at 02:00",
  "Codziennie o 12:00": "Daily at 12:00",

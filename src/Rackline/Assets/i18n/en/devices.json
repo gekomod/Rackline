@@ -10,7 +10,7 @@
  "brak urządzeń": "no devices",
  "{0}% dostępności": "{0}% availability",
  "Aktywne alerty": "Active alerts",
- "Kopie konfiguracji": "Configuration backups",
+ "Kopie konfiguracji": "Config backups",
  "{0} z {1} online · backup {2}": "{0} of {1} online · backup {2}",
  "Brak routera u wybranego klienta": "No router at the selected client",
  "Dodaj router z włączonym SNMP — ruch WAN pojawi się automatycznie.": "Add a router with SNMP enabled — WAN traffic will appear automatically.",
