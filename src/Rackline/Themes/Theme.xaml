@@ -341,7 +341,7 @@
                         <Border x:Name="Bd" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource BorderInput}" Background="{DynamicResource InputBg}">
                             <Grid>
                                 <TextBlock x:Name="Ph" Text="{TemplateBinding Tag}" Foreground="{DynamicResource Subtle}" Margin="15,0" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed"/>
-                                <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+                                <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
                             </Grid>
                         </Border>
                     </Grid>

@@ -24,6 +24,10 @@
                             <TextBlock Text="{Binding Label}" Style="{StaticResource FieldLabel}"/>
                             <TextBox Style="{StaticResource Input}" Height="40" Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" Tag="{Binding Placeholder}"
                                      Visibility="{Binding IsText, Converter={StaticResource BoolVis}}" Loaded="Field_Loaded"/>
+                            <TextBox Style="{StaticResource Input}" Height="240" Padding="10,8" Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
+                                     AcceptsReturn="True" AcceptsTab="True" TextWrapping="NoWrap" VerticalContentAlignment="Top"
+                                     HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" FontFamily="{StaticResource FontMono}" FontSize="12.5"
+                                     Visibility="{Binding IsMultiline, Converter={StaticResource BoolVis}}" Loaded="Field_Loaded"/>
                             <PasswordBox Style="{StaticResource PasswordInput}" Height="40" Padding="12,0" PasswordChanged="Secret_PasswordChanged"
                                          Visibility="{Binding IsSecret, Converter={StaticResource BoolVis}}"/>
                             <TextBlock Text="{Binding Placeholder}" Style="{StaticResource Hint}" Margin="2,4,0,0" TextWrapping="Wrap"

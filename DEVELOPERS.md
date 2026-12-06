@@ -302,6 +302,35 @@ Zakładki **Routing**, **Kolejki** i **Narzędzia** — te same warunki i ta sam
 - Kod: `Services/MikroTik/` (`Routing`, `Queues`, `Diagnostics`, `RouterOsClient.ToolAsync`), widok `ViewModels/MikroTikTools.cs`
   i `Views/MikroTikToolsView.xaml`, testy `tests/Rackline.Tests/MikroTikPart2Tests.cs`.
 
+## MikroTik: skrypty, CAPsMAN, kontenery (3.16)
+
+Zakładki **Skrypty**, **CAPsMAN** i **Kontenery** — te same warunki co 3.13 / 3.15 (REST albo SSH, uprawnienie
+„Aktualizacje, zasilanie, porty i szablony”, potwierdzenie przed zmianą, zdarzenie `action` z nazwą użytkownika).
+
+- **Skrypty** (`/system/script`) — nazwa, właściciel, liczba i czas uruchomień, błąd składni (`invalid` / flaga `I`), zadania
+  harmonogramu, które skrypt uruchamiają, początek kodu. Uruchom (potwierdzenie z kodem; w tle przez `/execute`, więc długi skrypt
+  nie trafia na limit czasu polecenia), Edytuj (tylko REST — przez SSH `print terse`
+  nie oddaje wiernie wielu linii, więc jest tylko podgląd „Kod” z Kopiuj / Zapisz .rsc), nowy skrypt, usuń (ostrzeżenie, gdy skrypt
+  jest w harmonogramie). Nazwy nowych skryptów i zadań: litery, cyfry, `_ . -`. Przez SSH kod do 4000 znaków; znaki nowej linii,
+  CR i tabulacje `MikroTikPortPlan.ToCli` zamienia na `\n`, `\r`, `\t`.
+- **Harmonogram** (`/system/scheduler`) — co uruchamia, start (`startup` = przy starcie routera), interwał w słowach („co 1 dzień”,
+  „jednorazowo”), następne uruchomienie. Włącz / wyłącz, zmiana godziny i interwału, nowe zadanie dla wybranego skryptu
+  (skrypt o nazwie ze spacją: `on-event=/system script run "nazwa"`), usuń.
+- **CAPsMAN** — wariant wykrywany po menu: `interface/wifi/capsman` (7.13+), `interface/wifiwave2/capsman`, `caps-man` (wireless);
+  wybierany ten z punktami dostępowymi. Punkty (tożsamość, adres, model, wersja, stan) z „Prowizjonuj”, interfejsy radiowe
+  (SSID, kanał, liczba klientów) z włącz / wyłącz (ostrzeżenie, gdy są klienci), klienci (MAC, SSID, sygnał z oceną, prędkości)
+  z „Rozłącz” (`registration-table/remove`). Brak menu — komunikat o pakiecie wifi / wireless; wyłączony manager — notatka.
+- **Kontenery** (`/container`, RouterOS 7.4+) — obraz, interfejs veth, katalog, stan (działa / zatrzymany / rozpakowywanie / błąd),
+  autostart, rejestr z `/container/config`. Uruchom (też po błędzie) / zatrzymaj, autostart, usuń (nie gdy działa), nowy kontener
+  (obraz, veth z `/interface/veth`, katalog bez `..` i niezajęty, autostart, `logging=yes`); obraz z Docker Hub bez ustawionego
+  rejestru — dodatkowe potwierdzenie z poleceniem `registry-url`. `device-mode` nie jest zmieniany (wymaga potwierdzenia na routerze).
+- `print terse` (SSH): klucze wewnątrz wartości w cudzysłowie (`[find name=ether1]` w skrypcie) nie są brane za pola, pierwsze wystąpienie
+  klucza wygrywa. Menu z jednym wpisem (`container/config`, manager CAPsMAN) — `IRouterOs.GetAsync`: obiekt REST albo `print` w postaci
+  `klucz: wartość` przez SSH.
+- `FormField.IsMultiline` — wielowierszowe pole kodu w FormDialog. Styl `Input` respektuje teraz `VerticalContentAlignment`.
+- Kod: `Services/MikroTik/` (`Scripts`, `Capsman`, `Containers`), widok `ViewModels/MikroTikSystem.cs` i `Views/MikroTikSystemView.xaml`,
+  testy `tests/Rackline.Tests/MikroTikPart3Tests.cs`.
+
 ## Firmware serwerów Dell / HPE (3.14)
 
 Zakładka **Firmware** serwera z loginem kontrolera Redfish (iDRAC, iLO, Lenovo XCC, Supermicro). Lista komponentów z
