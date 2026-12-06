@@ -470,7 +470,8 @@ public static class RouterOsTime
 /// <summary>Read-only text (e.g. a generated configuration) with Copy and Save.</summary>
 public sealed class TextDialogViewModel
 {
-    public TextDialogViewModel(ShellViewModel shell, string title, string message, string text, string fileName)
+    public TextDialogViewModel(ShellViewModel shell, string title, string message, string text, string fileName,
+        string filter = "Konfiguracja WireGuard (*.conf)|*.conf|Tekst (*.txt)|*.txt")
     {
         Title = title; Message = message; Text = text;
         CopyCommand = new RelayCommand(() =>
@@ -480,7 +481,7 @@ public sealed class TextDialogViewModel
         });
         SaveCommand = new RelayCommand(() =>
         {
-            var dlg = new Microsoft.Win32.SaveFileDialog { Title = title, FileName = fileName, Filter = "Konfiguracja WireGuard (*.conf)|*.conf|Tekst (*.txt)|*.txt" };
+            var dlg = new Microsoft.Win32.SaveFileDialog { Title = title, FileName = fileName, Filter = filter };
             if (dlg.ShowDialog() != true) return;
             // The dialog stays open on failure: the private key exists only here.
             try { File.WriteAllText(dlg.FileName, text.Replace("\n", "\r\n")); shell.ShowToast($"Zapisano {Path.GetFileName(dlg.FileName)}"); }

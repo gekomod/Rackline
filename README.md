@@ -40,6 +40,7 @@
 - **Linux updates over SSH** — list of pending apt / dnf / yum packages with security fixes marked, upgrade all or selected packages, reboot when required.
 - **MikroTik firewall, DHCP and WireGuard** — filter and NAT rules with counters, port forwarding, static DHCP leases, WireGuard clients with keys and a ready client config.
 - **MikroTik routing, queues and diagnostics** — static routes with OSPF/BGP neighbour status, simple queues (bandwidth limits), ping, traceroute and Torch run from the router.
+- **MikroTik scripts, CAPsMAN and containers** — router scripts with an editor and the scheduler, CAPsMAN access points, radios and Wi-Fi clients, RouterOS containers (start / stop, autostart, add from an image).
 - **Server firmware (Dell, HPE)** — component versions compared with the Dell catalog and the HPE repository, verified package download and install through Redfish (iDRAC8/9, iLO 6), own package upload.
 - **Network topology** — discovered from LLDP/CDP at layer 2 and 3.
 - **Alerts and on-call** — thresholds, maintenance windows, Teams / e-mail / SMS.

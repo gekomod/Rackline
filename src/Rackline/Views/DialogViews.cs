@@ -31,6 +31,12 @@ public partial class MikroTikToolsView : UserControl
     public MikroTikToolsView() => InitializeComponent();
 }
 
+/// <summary>MikroTik scripts / scheduler, CAPsMAN and containers tabs of the device page (3.16).</summary>
+public partial class MikroTikSystemView : UserControl
+{
+    public MikroTikSystemView() => InitializeComponent();
+}
+
 /// <summary>Server firmware tab of the device page (3.14).</summary>
 public partial class ServerFirmwareView : UserControl
 {

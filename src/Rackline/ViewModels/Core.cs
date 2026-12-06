@@ -690,8 +690,10 @@ public sealed class FormField : ObservableObject
     public IReadOnlyList<string>? Options { get; init; }
     /// <summary>Masked input (PasswordBox); the value never appears on screen.</summary>
     public bool IsSecret { get; init; }
+    /// <summary>Multi-line code input (scripts): monospace, Enter and Tab stay in the field.</summary>
+    public bool IsMultiline { get; init; }
     public bool IsChoice => Options != null;
-    public bool IsText => Options == null && !IsSecret;
+    public bool IsText => Options == null && !IsSecret && !IsMultiline;
     public string Value { get => _value; set => Set(ref _value, value); }
 }
 

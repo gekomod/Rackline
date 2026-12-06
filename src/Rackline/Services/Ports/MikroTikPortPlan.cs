@@ -111,7 +111,8 @@ public static class MikroTikPortPlan
         var sb = new StringBuilder("/" + string.Join(" ", parts));
         if (op.Args.TryGetValue(".id", out var id)) sb.Append(' ').Append(id);
         foreach (var (k, v) in op.Args.Where(a => a.Key != ".id"))
-            sb.Append(' ').Append(k).Append('=').Append(Plain.IsMatch(v) ? v : "\"" + v.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("$", "\\$") + "\"");
+            sb.Append(' ').Append(k).Append('=').Append(Plain.IsMatch(v) ? v : "\"" + v.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("$", "\\$")
+                .Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t") + "\""); // multi-line script sources stay one command line
         return sb.ToString();
     }
 }

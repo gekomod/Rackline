@@ -14,6 +14,8 @@ public sealed class FakeRouterOsRest : IDisposable
     public Dictionary<string, List<Dictionary<string, string>>> Menus { get; } = new();
     public List<string> Posts { get; } = new();
     public HashSet<string> FailGet { get; } = new();
+    /// <summary>Menus the router does not have (GET answers 404, as RouterOS does for a missing package).</summary>
+    public HashSet<string> Missing { get; } = new();
     /// <summary>Answers of commands ("ping", "tool/torch"): path → JSON.</summary>
     public Dictionary<string, string> Responses { get; } = new();
     public int FailPostNumber { get; set; } = -1; // 1-based
@@ -47,6 +49,7 @@ public sealed class FakeRouterOsRest : IDisposable
         string body = "";
         if (c.Request.HttpMethod == "GET")
         {
+            if (Missing.Contains(path)) { c.Response.StatusCode = 404; Write(c, "{\"error\":404,\"message\":\"Not Found\"}"); return; }
             if (FailGet.Contains(path)) { c.Response.StatusCode = 500; Write(c, "{\"error\":500,\"message\":\"Internal\"}"); return; }
             Write(c, JsonSerializer.Serialize(Menus.GetValueOrDefault(path) ?? new())); return;
         }

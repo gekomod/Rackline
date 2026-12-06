@@ -378,6 +378,11 @@
                 <v:MikroTikToolsView DataContext="{Binding MtTools}"/>
             </ScrollViewer>
 
+            <!-- MikroTik scripts and scheduler, CAPsMAN, containers (3.16) -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,0,-14,0" Padding="0,0,14,0" Visibility="{Binding IsMtSystem, Converter={StaticResource BoolVis}}">
+                <v:MikroTikSystemView DataContext="{Binding MtSystem}"/>
+            </ScrollViewer>
+
             <!-- Server firmware: Dell / HPE through Redfish (3.14) -->
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,0,-14,0" Padding="0,0,14,0" Visibility="{Binding IsFirmware, Converter={StaticResource BoolVis}}">
                 <v:ServerFirmwareView DataContext="{Binding Firmware}"/>

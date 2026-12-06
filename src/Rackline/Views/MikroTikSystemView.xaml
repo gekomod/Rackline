@@ -1,0 +1,344 @@
+<UserControl x:Class="Rackline.Views.MikroTikSystemView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 3.16: MikroTik scripts + scheduler, CAPsMAN, containers. DataContext = MikroTikSystemViewModel. -->
+    <UserControl.Resources>
+        <Style x:Key="RowBorder" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{DynamicResource Divider}"/>
+            <Setter Property="BorderThickness" Value="0,1,0,0"/>
+            <Setter Property="Padding" Value="18,9"/>
+        </Style>
+        <Style x:Key="RowLink" TargetType="Button" BasedOn="{StaticResource BtnLink}">
+            <Setter Property="Margin" Value="12,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="RowDanger" TargetType="Button" BasedOn="{StaticResource RowLink}">
+            <Setter Property="Foreground" Value="{DynamicResource RedText}"/>
+        </Style>
+        <Style x:Key="Dim" TargetType="Grid">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Disabled}" Value="True"><Setter Property="Opacity" Value="0.55"/></DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ToneBadge" TargetType="Border">
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Background" Value="{DynamicResource SegBg}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Tone}" Value="ok"><Setter Property="Background" Value="{DynamicResource GreenSoft}"/></DataTrigger>
+                <DataTrigger Binding="{Binding Tone}" Value="warn"><Setter Property="Background" Value="{DynamicResource WarnBg}"/></DataTrigger>
+                <DataTrigger Binding="{Binding Tone}" Value="bad"><Setter Property="Background" Value="{DynamicResource DangerBg}"/></DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ToneText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text2}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Tone}" Value="ok"><Setter Property="Foreground" Value="{DynamicResource Green}"/></DataTrigger>
+                <DataTrigger Binding="{Binding Tone}" Value="warn"><Setter Property="Foreground" Value="{DynamicResource WarnText}"/></DataTrigger>
+                <DataTrigger Binding="{Binding Tone}" Value="bad"><Setter Property="Foreground" Value="{DynamicResource RedText}"/></DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Note" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource WarnBg}"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="Margin" Value="18,0,18,10"/>
+        </Style>
+        <Style x:Key="CodeLine" TargetType="TextBlock" BasedOn="{StaticResource Mono}">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Setter Property="Margin" Value="0,3,0,0"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel>
+        <Border Background="{DynamicResource DangerBg}" CornerRadius="10" Padding="12,10" Margin="0,0,0,12" Visibility="{Binding Error, Converter={StaticResource NullVis}}">
+            <TextBlock Text="{Binding Error}" Foreground="{DynamicResource RedText}" TextWrapping="Wrap"/>
+        </Border>
+        <TextBlock Text="{Binding Message}" Foreground="{DynamicResource PrimaryHover}" FontWeight="SemiBold" Margin="2,0,0,12" Visibility="{Binding Message, Converter={StaticResource NullVis}}"/>
+
+        <!-- ═════ Skrypty ═════ -->
+        <StackPanel Visibility="{Binding IsScripts, Converter={StaticResource BoolVis}}">
+            <Border Style="{StaticResource Card}">
+                <StackPanel Grid.IsSharedSizeScope="True">
+                    <WrapPanel Margin="18,14,18,4">
+                        <TextBlock Text="{Binding ScriptsTitle}" Style="{StaticResource CardTitle}" Margin="0,0,24,10" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <Button Style="{StaticResource BtnBase}" Content="Odśwież" Command="{Binding RefreshCommand}"/>
+                            <Button Style="{StaticResource BtnPrimary}" Content="Nowy skrypt" Margin="8,0,0,0" Command="{Binding AddScriptCommand}"/>
+                        </StackPanel>
+                    </WrapPanel>
+                    <Border Style="{StaticResource TableHeader}" Padding="18,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="1.5*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="Auto" SharedSizeGroup="ScActions"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="Nazwa · kod" Style="{StaticResource TableHead}"/>
+                            <TextBlock Grid.Column="1" Text="Uruchomienia" Style="{StaticResource TableHead}"/>
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="Brak skryptów — dodaj pierwszy przyciskiem „Nowy skrypt”." Style="{StaticResource Caption}" Margin="18,14" Visibility="{Binding HasScripts, Converter={StaticResource BoolVis}, ConverterParameter=invert}"/>
+                    <ItemsControl ItemsSource="{Binding ScriptRows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource RowBorder}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="1.5*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="Auto" SharedSizeGroup="ScActions"/></Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                <Border Style="{StaticResource ToneBadge}" Margin="8,0,0,0" Visibility="{Binding HasBadge, Converter={StaticResource BoolVis}}">
+                                                    <TextBlock Text="{Binding Badge}" Style="{StaticResource ToneText}"/>
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding Preview}" Style="{StaticResource CodeLine}" ToolTip="{Binding Script.Source}"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                                            <TextBlock Text="{Binding Last}" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{Binding Info}" Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap" Visibility="{Binding Info, Converter={StaticResource NullVis}}"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Button Style="{StaticResource RowLink}" Content="Uruchom" Command="{Binding RunCommand}"/>
+                                            <Button Style="{StaticResource RowLink}" Content="{Binding CodeText}" Command="{Binding CodeCommand}"/>
+                                            <Button Style="{StaticResource RowDanger}" Content="Usuń" Command="{Binding RemoveCommand}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Text="{Binding ScriptsHint}" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="18,10,18,14"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                <StackPanel Grid.IsSharedSizeScope="True">
+                    <WrapPanel Margin="18,14,18,4">
+                        <TextBlock Text="{Binding SchedulesTitle}" Style="{StaticResource CardTitle}" Margin="0,0,24,10" VerticalAlignment="Center"/>
+                        <Button Style="{StaticResource BtnPrimary}" Content="Nowe zadanie" Margin="0,0,0,10" Command="{Binding AddScheduleCommand}" ToolTip="Zadanie uruchamia jeden ze skryptów routera"/>
+                    </WrapPanel>
+                    <Border Style="{StaticResource TableHeader}" Padding="18,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="Auto" SharedSizeGroup="ShState"/><ColumnDefinition Width="1.3*"/><ColumnDefinition Width="Auto" SharedSizeGroup="ShActions"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="Zadanie · co uruchamia" Style="{StaticResource TableHead}"/>
+                            <TextBlock Grid.Column="1" Text="Stan" Style="{StaticResource TableHead}" Margin="0,0,16,0"/>
+                            <TextBlock Grid.Column="2" Text="Kiedy" Style="{StaticResource TableHead}"/>
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="Harmonogram jest pusty." Style="{StaticResource Caption}" Margin="18,14" Visibility="{Binding HasSchedules, Converter={StaticResource BoolVis}, ConverterParameter=invert}"/>
+                    <ItemsControl ItemsSource="{Binding ScheduleRows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource RowBorder}">
+                                    <Grid Style="{StaticResource Dim}">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="Auto" SharedSizeGroup="ShState"/><ColumnDefinition Width="1.3*"/><ColumnDefinition Width="Auto" SharedSizeGroup="ShActions"/></Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding OnEvent}" Style="{StaticResource CodeLine}" ToolTip="{Binding OnEvent}"/>
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Style="{StaticResource ToneBadge}" Margin="0,0,16,0">
+                                            <TextBlock Text="{Binding State}" Style="{StaticResource ToneText}"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,12,0">
+                                            <TextBlock Text="{Binding Every}" TextWrapping="Wrap"/>
+                                            <TextBlock Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap">
+                                                <Run Text="{Binding Start, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Runs, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding Next, Mode=OneWay}"/>
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Button Style="{StaticResource RowLink}" Content="Zmień" Command="{Binding EditCommand}"/>
+                                            <Button Style="{StaticResource RowLink}" Content="{Binding ToggleText}" Command="{Binding ToggleCommand}"/>
+                                            <Button Style="{StaticResource RowDanger}" Content="Usuń" Command="{Binding RemoveCommand}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="18,10,18,14"
+                               Text="Interwał 0 oznacza jedno uruchomienie; „startup” — przy każdym starcie routera. Czas jest czasem routera (sprawdź strefę i NTP w System → Clock)."/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <!-- ═════ CAPsMAN ═════ -->
+        <StackPanel Visibility="{Binding IsCaps, Converter={StaticResource BoolVis}}">
+            <Border Style="{StaticResource Card}" Padding="18,14" Visibility="{Binding CapsMissing, Converter={StaticResource NullVis}}">
+                <StackPanel>
+                    <WrapPanel>
+                        <TextBlock Text="CAPsMAN" Style="{StaticResource CardTitle}" Margin="0,0,24,10" VerticalAlignment="Center"/>
+                        <Button Style="{StaticResource BtnBase}" Content="Odśwież" Margin="0,0,0,10" Command="{Binding RefreshCommand}"/>
+                    </WrapPanel>
+                    <TextBlock Text="{Binding CapsMissing}" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+
+            <StackPanel Visibility="{Binding HasCaps, Converter={StaticResource BoolVis}}">
+                <Border Style="{StaticResource Card}">
+                    <StackPanel Grid.IsSharedSizeScope="True">
+                        <WrapPanel Margin="18,14,18,4">
+                            <TextBlock Text="{Binding CapsTitle}" Style="{StaticResource CardTitle}" Margin="0,0,24,10" VerticalAlignment="Center"/>
+                            <Button Style="{StaticResource BtnBase}" Content="Odśwież" Margin="0,0,0,10" Command="{Binding RefreshCommand}"/>
+                        </WrapPanel>
+                        <Border Style="{StaticResource Note}" Visibility="{Binding CapsNote, Converter={StaticResource NullVis}}">
+                            <TextBlock Text="{Binding CapsNote}" Foreground="{DynamicResource WarnText}" TextWrapping="Wrap"/>
+                        </Border>
+                        <Border Style="{StaticResource TableHeader}" Padding="18,10" Visibility="{Binding HasAps, Converter={StaticResource BoolVis}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="Auto" SharedSizeGroup="ApState"/><ColumnDefinition Width="1.5*"/><ColumnDefinition Width="Auto" SharedSizeGroup="ApActions"/></Grid.ColumnDefinitions>
+                                <TextBlock Text="Punkt · adres" Style="{StaticResource TableHead}"/>
+                                <TextBlock Grid.Column="1" Text="Stan" Style="{StaticResource TableHead}" Margin="0,0,16,0"/>
+                                <TextBlock Grid.Column="2" Text="Model · wersja" Style="{StaticResource TableHead}"/>
+                            </Grid>
+                        </Border>
+                        <ItemsControl ItemsSource="{Binding Aps}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource RowBorder}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="Auto" SharedSizeGroup="ApState"/><ColumnDefinition Width="1.5*"/><ColumnDefinition Width="Auto" SharedSizeGroup="ApActions"/></Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                                <TextBlock Text="{Binding Identity}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding Address}" Style="{StaticResource CodeLine}"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="1" Style="{StaticResource ToneBadge}" Margin="0,0,16,0">
+                                                <TextBlock Text="{Binding State}" Style="{StaticResource ToneText}"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="2" Text="{Binding Model}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
+                                            <Button Grid.Column="3" Style="{StaticResource RowLink}" Content="Prowizjonuj" Command="{Binding ProvisionCommand}"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="18,10,18,14"
+                                   Text="Prowizjonowanie wysyła punktowi konfigurację z CAPsMAN ponownie — przydaje się po zmianie konfiguracji albo gdy punkt nie nadaje. Konfiguracje, kanały i zabezpieczenia ustawia się w Winboxie."/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Margin="0,16,0,0" Visibility="{Binding HasRadios, Converter={StaticResource BoolVis}}">
+                    <StackPanel Grid.IsSharedSizeScope="True">
+                        <TextBlock Text="{Binding RadiosTitle}" Style="{StaticResource CardTitle}" Margin="18,14,18,10"/>
+                        <ItemsControl ItemsSource="{Binding Radios}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource RowBorder}">
+                                        <Grid Style="{StaticResource Dim}">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="Auto" SharedSizeGroup="RdState"/><ColumnDefinition Width="1.5*"/><ColumnDefinition Width="Auto" SharedSizeGroup="RdActions"/></Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                                <TextBlock Text="{Binding Ssid}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding Name}" Style="{StaticResource CodeLine}"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="1" Style="{StaticResource ToneBadge}" Margin="0,0,16,0">
+                                                <TextBlock Text="{Binding State}" Style="{StaticResource ToneText}"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="2" Text="{Binding Details}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
+                                            <Button Grid.Column="3" Style="{StaticResource RowLink}" Content="{Binding ToggleText}" Command="{Binding ToggleCommand}"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Border Height="8"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Margin="0,16,0,0" Visibility="{Binding HasClients, Converter={StaticResource BoolVis}}">
+                    <StackPanel Grid.IsSharedSizeScope="True">
+                        <TextBlock Text="{Binding ClientsTitle}" Style="{StaticResource CardTitle}" Margin="18,14,18,10"/>
+                        <ItemsControl ItemsSource="{Binding Clients}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource RowBorder}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="1.1*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="Auto" SharedSizeGroup="ClSignal"/><ColumnDefinition Width="1.3*"/><ColumnDefinition Width="Auto" SharedSizeGroup="ClActions"/></Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                                <TextBlock Text="{Binding Mac}" FontFamily="{StaticResource FontMono}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding Name}" Style="{StaticResource Caption}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" Visibility="{Binding Name, Converter={StaticResource NullVis}}"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                <TextBlock Text="{Binding Ssid}" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding Where}" Style="{StaticResource CodeLine}"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="2" Style="{StaticResource ToneBadge}" Margin="0,0,16,0">
+                                                <TextBlock Text="{Binding Signal}" Style="{StaticResource ToneText}"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="3" Text="{Binding Rates}" Style="{StaticResource Caption}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
+                                            <Button Grid.Column="4" Style="{StaticResource RowLink}" Content="Rozłącz" Command="{Binding DisconnectCommand}"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Border Height="8"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </StackPanel>
+
+        <!-- ═════ Kontenery ═════ -->
+        <Border Style="{StaticResource Card}" Visibility="{Binding IsContainers, Converter={StaticResource BoolVis}}">
+            <StackPanel Grid.IsSharedSizeScope="True">
+                <WrapPanel Margin="18,14,18,4">
+                    <StackPanel Margin="0,0,24,10">
+                        <TextBlock Text="{Binding ContainersTitle}" Style="{StaticResource CardTitle}"/>
+                        <TextBlock Text="{Binding RegistryText}" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,2,0,0" Visibility="{Binding ContainersAvailable, Converter={StaticResource BoolVis}}"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10" VerticalAlignment="Top">
+                        <Button Style="{StaticResource BtnBase}" Content="Odśwież" Command="{Binding RefreshCommand}"/>
+                        <Button Style="{StaticResource BtnPrimary}" Content="Nowy kontener" Margin="8,0,0,0" Command="{Binding AddContainerCommand}"/>
+                    </StackPanel>
+                </WrapPanel>
+                <TextBlock Text="{Binding ContainersMissing}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="18,0,18,14" Visibility="{Binding ContainersMissing, Converter={StaticResource NullVis}}"/>
+                <Border Style="{StaticResource Note}" Visibility="{Binding ContainersNote, Converter={StaticResource NullVis}}">
+                    <TextBlock Text="{Binding ContainersNote}" Foreground="{DynamicResource WarnText}" TextWrapping="Wrap"/>
+                </Border>
+                <StackPanel Visibility="{Binding ContainersAvailable, Converter={StaticResource BoolVis}}">
+                    <Border Style="{StaticResource TableHeader}" Padding="18,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="Auto" SharedSizeGroup="CtState"/><ColumnDefinition Width="1.3*"/><ColumnDefinition Width="Auto" SharedSizeGroup="CtActions"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="Kontener · obraz" Style="{StaticResource TableHead}"/>
+                            <TextBlock Grid.Column="1" Text="Stan" Style="{StaticResource TableHead}" Margin="0,0,16,0"/>
+                            <TextBlock Grid.Column="2" Text="Interfejs · katalog" Style="{StaticResource TableHead}"/>
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="Brak kontenerów." Style="{StaticResource Caption}" Margin="18,14" Visibility="{Binding HasContainers, Converter={StaticResource BoolVis}, ConverterParameter=invert}"/>
+                    <ItemsControl ItemsSource="{Binding ContainerRows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource RowBorder}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="Auto" SharedSizeGroup="CtState"/><ColumnDefinition Width="1.3*"/><ColumnDefinition Width="Auto" SharedSizeGroup="CtActions"/></Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Image}" Style="{StaticResource CodeLine}" ToolTip="{Binding Image}"/>
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Style="{StaticResource ToneBadge}" Margin="0,0,16,0">
+                                            <TextBlock Text="{Binding State}" Style="{StaticResource ToneText}"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,12,0">
+                                            <TextBlock Text="{Binding Details}" TextWrapping="Wrap"/>
+                                            <WrapPanel Margin="0,2,0,0">
+                                                <TextBlock Text="{Binding Boot}" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <Button Style="{StaticResource BtnLink}" Content="{Binding BootText}" Command="{Binding BootCommand}" FontSize="12" VerticalAlignment="Center"/>
+                                            </WrapPanel>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Button Style="{StaticResource RowLink}" Content="{Binding StartStopText}" Command="{Binding StartStopCommand}"/>
+                                            <Button Style="{StaticResource RowDanger}" Content="Usuń" Command="{Binding RemoveCommand}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+                <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="18,10,18,14"
+                           Text="Pierwsze użycie kontenerów wymaga trybu urządzenia: /system device-mode update container=yes i potwierdzenia na routerze (przycisk albo wyłączenie zasilania). Kontener łączy się z siecią przez interfejs veth — adres i bramę ustawia się w /interface veth."/>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>
