@@ -90,7 +90,7 @@ public class ServerStartupTests
             Assert.Matches("^([A-Z2-7]{4}-){7}[A-Z2-7]{4}$", s.Engine.PendingRecoveryKey);
             var devices = s.Engine.Thread.InvokeAsync(() => s.Engine.Store.Db.Devices.Count).Result;
             Assert.Equal(0, devices);
-            Assert.DoesNotContain(s.Engine.Store.Db.Users, u => u.PasswordHash == null);
+            Assert.Empty(s.Engine.Thread.InvokeAsync(() => s.Engine.Store.Db.Users.ToList()).Result);   // no sample admin with the default password
             Assert.StartsWith("srv1:", Secrets.Protect("x"));
             s.Dispose();
 

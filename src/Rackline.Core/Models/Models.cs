@@ -36,11 +36,11 @@ public sealed class Device : ObservableObject
     public string Model { get => _model; set => Set(ref _model, value); }
     public string System { get => _system; set => Set(ref _system, value); }
     public string Client { get; set; } = "";
-    public string Uptime { get => _uptime; set => Set(ref _uptime, value); }
+    [ServerOwned] public string Uptime { get => _uptime; set => Set(ref _uptime, value); }
     public string Location { get; set; } = "";
-    public StatusKind Status { get => _status; set { if (Set(ref _status, value)) OnPropertyChanged(nameof(StatusLabel)); } }
-    public string LastBackup { get => _lastBackup; set => Set(ref _lastBackup, value); }
-    public bool LastBackupFailed { get => _lastBackupFailed; set => Set(ref _lastBackupFailed, value); }
+    [ServerOwned] public StatusKind Status { get => _status; set { if (Set(ref _status, value)) OnPropertyChanged(nameof(StatusLabel)); } }
+    [ServerOwned] public string LastBackup { get => _lastBackup; set => Set(ref _lastBackup, value); }
+    [ServerOwned] public bool LastBackupFailed { get => _lastBackupFailed; set => Set(ref _lastBackupFailed, value); }
 
     /// <summary>Static sample data shown for demo devices (never polled).</summary>
     public DeviceDetail? Detail { get; set; }
@@ -87,7 +87,7 @@ public sealed class Device : ObservableObject
     public string? HvKind { get; set; }
 
     /// <summary>Latest data collected over SNMP.</summary>
-    public DeviceLive? Live { get => _live; set => Set(ref _live, value); }
+    [ServerOwned] public DeviceLive? Live { get => _live; set => Set(ref _live, value); }
     [JsonIgnore] public string? PollError { get => _pollError; set => Set(ref _pollError, value); }
 
     [JsonIgnore] public string StatusLabel => Status switch
@@ -315,8 +315,8 @@ public sealed class User : ObservableObject
     public string State { get => _state; set => Set(ref _state, value); }
     public StatusKind Status { get => _status; set => Set(ref _status, value); }
     public int AvatarIndex { get; set; }
-    public string? PasswordHash { get; set; }
-    public string? PasswordSalt { get; set; }
+    [ServerSecret] public string? PasswordHash { get; set; }
+    [ServerSecret] public string? PasswordSalt { get; set; }
 }
 
 public sealed class Permission
@@ -348,11 +348,11 @@ public sealed class TopologyNode
 
 public sealed class AppSettings
 {
-    public string? RememberedEmail { get; set; }
-    public DateTime? RememberUntil { get; set; }
+    [ClientOnly] public string? RememberedEmail { get; set; }
+    [ClientOnly] public DateTime? RememberUntil { get; set; }
     public string BackupSchedule { get; set; } = "Codziennie o 02:00";
     public int RetentionDays { get; set; } = 90;
-    public DateTime? LastScheduledBackup { get; set; }
+    [ServerOwned] public DateTime? LastScheduledBackup { get; set; }
     public bool PollingEnabled { get; set; } = true;
     public int PollIntervalSeconds { get; set; } = 60;
     public int SnmpTimeoutMs { get; set; } = 2500;
@@ -361,27 +361,27 @@ public sealed class AppSettings
     public bool DiscoveryEnabled { get; set; } = true;
     public bool DiscoveryLocalSubnets { get; set; } = true;
     public int DiscoveryIntervalMinutes { get; set; } = 60;
-    public DateTime? LastDiscovery { get; set; }
+    [ServerOwned] public DateTime? LastDiscovery { get; set; }
     public List<DiscoveryRange> DiscoveryRanges { get; set; } = new();
-    public bool HideSampleBanner { get; set; }
+    [ClientOnly] public bool HideSampleBanner { get; set; }
     // Background work (tray)
-    public bool CloseToTray { get; set; } = true;
+    [ClientOnly] public bool CloseToTray { get; set; } = true;
     /// <summary>Colour theme: "light", "dark" or "system" (follows Windows).</summary>
-    public string Theme { get; set; } = "light";
+    [ClientOnly] public string Theme { get; set; } = "light";
     /// <summary>Interface language: "pl", "en" or "" (follow Windows). Applied at the next start.</summary>
-    public string Language { get; set; } = "";
-    public bool StartWithWindows { get; set; } = true;
-    public bool TrayHintShown { get; set; }
-    public bool TemplatesSeeded { get; set; }
+    [ClientOnly] public string Language { get; set; } = "";
+    [ClientOnly] public bool StartWithWindows { get; set; } = true;
+    [ClientOnly] public bool TrayHintShown { get; set; }
+    [ServerOwned] public bool TemplatesSeeded { get; set; }
     // Full Rackline backup (folder / NAS)
     /// <summary>Topology positions moved by hand: "client|nodeId" → [x, y].</summary>
-    public Dictionary<string, double[]> TopologyLayout { get; set; } = new();
+    [ClientOnly] public Dictionary<string, double[]> TopologyLayout { get; set; } = new();
     public string? FullBackupFolder { get; set; }
     public bool FullBackupDaily { get; set; }
     public int FullBackupKeep { get; set; } = 14;
     public string? FullBackupPasswordEnc { get; set; }
-    public DateTime? LastFullBackup { get; set; }
-    public string? LastFullBackupError { get; set; }
+    [ServerOwned] public DateTime? LastFullBackup { get; set; }
+    [ServerOwned] public string? LastFullBackupError { get; set; }
     // Notifications and alert thresholds
     public NotificationSettings Notify { get; set; } = new();
     // Events pushed by devices
@@ -395,16 +395,16 @@ public sealed class AppSettings
     public int SyslogAlertLevel { get; set; } = 2;
     public AlertThresholds Thresholds { get; set; } = AlertThresholds.Defaults();
     // Application updates (GitHub Releases)
-    public bool UpdateCheck { get; set; } = true;
-    public DateTime? UpdateCheckedAt { get; set; }
-    public string? UpdateSkipVersion { get; set; }
+    [ClientOnly] public bool UpdateCheck { get; set; } = true;
+    [ClientOnly] public DateTime? UpdateCheckedAt { get; set; }
+    [ClientOnly] public string? UpdateSkipVersion { get; set; }
     // Deadlines: warning / critical alert this many days before expiry
     public int DeadlineWarnDays { get; set; } = 30;
     public int DeadlineCriticalDays { get; set; } = 7;
-    public DateTime? DeadlinesCheckedAt { get; set; }
+    [ServerOwned] public DateTime? DeadlinesCheckedAt { get; set; }
     // License (Ustawienia → Licencja): signed key from Rackline-LicenseGen, one-time Pro trial
-    public string? LicenseKey { get; set; }
-    public DateTime? LicenseTrialStarted { get; set; }
+    [ServerOwned] public string? LicenseKey { get; set; }
+    [ServerOwned] public DateTime? LicenseTrialStarted { get; set; }
 }
 
 /// <summary>Alert thresholds. null = inherit (device → client → global); 0 = disabled.</summary>

@@ -39,6 +39,9 @@ public sealed class LocalStore
     /// <summary>The data key of an encrypted database (Rackline Server), for the history database next to it.</summary>
     internal byte[]? Key => _key;
 
+    /// <summary>After a save that wrote something (Rackline Server sends the changed rows to the apps).</summary>
+    public event Action? Saved;
+
     public string Directory { get; }
     public string FilePath { get; }
     public string LegacyJsonPath { get; }
@@ -56,9 +59,9 @@ public sealed class LocalStore
 
     // ── Tables ─────────────────────────────────────────────────
 
-    private sealed record Table(string Name, Func<AppDatabase, System.Collections.IList> Get, Type Item, Func<object, string> Key);
+    internal sealed record Table(string Name, Func<AppDatabase, System.Collections.IList> Get, Type Item, Func<object, string> Key);
 
-    private static readonly Table[] Tables =
+    internal static readonly Table[] Tables =
     {
         new("clients", db => db.Clients, typeof(Client), o => ((Client)o).Name),
         new("devices", db => db.Devices, typeof(Device), o => ((Device)o).Host),
@@ -276,6 +279,7 @@ public sealed class LocalStore
             _lastWritten["meta:settings"] = settings;
             if (_backupDay != DateTime.Today) { _backupDay = DateTime.Today; BackupIfDue(); }
         }
+        Saved?.Invoke();
     }
 
     // ── Backups ────────────────────────────────────────────────

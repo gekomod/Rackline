@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Microsoft.AspNetCore.SignalR;
 using Rackline.Data;
 using Rackline.Infrastructure;
 using Rackline.Models;
@@ -26,6 +27,8 @@ public sealed class Engine : IDisposable
     public SessionStore Sessions { get; } = new();
     public LocalStore Store { get; private set; } = null!;
     public ServiceHub Hub { get; private set; } = null!;
+    public ServerSync Sync { get; private set; } = null!;
+    private IHubContext<RacklineHub>? _clients;
     internal byte[] DataKey { get; }
 
     public Engine(IConfiguration config, ILogger<Engine> log)
@@ -62,6 +65,7 @@ public sealed class Engine : IDisposable
     {
         var db = SeedData.Create();
         SeedData.RemoveSamples(db, null);
+        db.Users.Clear();   // never the sample administrator with the published default password: init-admin or a migration creates the first account
         db.Settings.HideSampleBanner = true;
         db.Settings.Language = "";
         return db;
@@ -82,12 +86,29 @@ public sealed class Engine : IDisposable
             Store = OpenStore();
             L.SetLanguage(Store.Db.Settings.Language);
             Hub = new ServiceHub(Store, Thread);
+            Sync = new ServerSync(Store);
+            Store.Saved += () => { if (Sync.Detect()) Send("changed", Sync.Version); };
+            Hub.Poller.Completed += PublishLive;
+            Hub.Notifier.ShowToast = (title, text, error) => Send("toast", title, text, error);
             if (_config.GetValue("Rackline:Receivers", true)) Hub.Receiver.Restart();
             if (_config.GetValue("Rackline:Polling", true)) Hub.Poller.Start();
         });
         _log.LogInformation("Rackline Server {Version} started · data {Data} · installation {Id} · certificate {Fingerprint}",
             AppInfo.Version, Paths.DataDir, InstallId, Fingerprint);
     }
+
+    /// <summary>Connects the engine to the apps' notification hub (after the web host is built).</summary>
+    public void AttachClients(IHubContext<RacklineHub> clients) => _clients = clients;
+
+    private void Send(string method, params object?[] args)
+    {
+        if (_clients == null) return;
+        _ = _clients.Clients.All.SendCoreAsync(method, args).ContinueWith(t => _log.LogWarning(t.Exception, "Notice {Method} not sent", method), TaskContinuationOptions.OnlyOnFaulted);
+    }
+
+    /// <summary>Sends the live state of every device (status, uptime, last reading) — after every polling round.</summary>
+    public void PublishLive() => Thread.Post(() =>
+        Send("live", Store.Db.Devices.Where(d => !d.IsDemo).Select(d => new { host = d.Host, live = RecordSync.Live(d) }).ToList()));
 
     public void AcknowledgeRecoveryKey() => PendingRecoveryKey = null;
 

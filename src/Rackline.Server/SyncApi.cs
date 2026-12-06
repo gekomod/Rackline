@@ -1,0 +1,147 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.SignalR;
+using Rackline.Data;
+using Rackline.Models;
+
+namespace Rackline.Server;
+
+/// <summary>
+/// The server's view of the rows the apps hold: a version per row (conflict check), a change log for catching up after a
+/// "changed" notice, and the rows applied from the apps. Runs on the engine thread.
+/// </summary>
+public sealed class ServerSync
+{
+    public const int LogSize = 20_000;
+
+    private sealed class Entry { public string Json = ""; public long Version; }
+
+    private readonly LocalStore _store;
+    private readonly Dictionary<string, Dictionary<string, Entry>> _rows = new();
+    private readonly List<(long Version, string Table, string Key, string? Json)> _log = new();
+    private long _floor;
+
+    public long Version { get; private set; }
+
+    /// <summary>Who may change a table (Ustawienia → Użytkownicy i role).</summary>
+    public static readonly IReadOnlyDictionary<string, string> WritePermission = new Dictionary<string, string>
+    {
+        ["devices"] = Access.Edit, ["discovered"] = Access.Edit, ["topology"] = Access.Edit, ["deadlines"] = Access.Edit,
+        ["alerts"] = Access.Operate, ["backups"] = Access.Operate, ["backuplog"] = Access.Operate,
+        ["snippets"] = Access.Change, ["templates"] = Access.Change, ["reportschedules"] = Access.Change,
+        ["clients"] = Access.Settings, ["users"] = Access.Settings, ["permissions"] = Access.Settings, ["roles"] = Access.Settings,
+        ["credentials"] = Access.Settings, [RecordSync.SettingsTable] = Access.Settings,
+    };
+
+    public ServerSync(LocalStore store)
+    {
+        _store = store;
+        // Versions keep growing across restarts (milliseconds of the start), so an app's old versions never look newer.
+        Version = _floor = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        foreach (var (table, rows) in RecordSync.Rows(store.Db))
+            _rows[table] = rows.GroupBy(r => r.Key).ToDictionary(g => g.Key, g => new Entry { Json = g.Last().Json, Version = Version });
+    }
+
+    /// <summary>Gives new versions to rows that changed since the last call; true when something changed.</summary>
+    public bool Detect()
+    {
+        var now = RecordSync.Rows(_store.Db);
+        var before = _rows.ToDictionary(t => t.Key, t => t.Value.Select(r => new Row(r.Key, r.Value.Json)).ToList());
+        var changes = RecordSync.Diff(before, now);
+        foreach (var c in changes)
+        {
+            Version++;
+            var table = _rows.TryGetValue(c.Table, out var t) ? t : _rows[c.Table] = new();
+            if (c.Json == null) table.Remove(c.Key);
+            else table[c.Key] = new Entry { Json = c.Json, Version = Version };
+            _log.Add((Version, c.Table, c.Key, c.Json));
+        }
+        if (_log.Count > LogSize)
+        {
+            var drop = _log.Count - LogSize;
+            _floor = _log[drop - 1].Version;
+            _log.RemoveRange(0, drop);
+        }
+        return changes.Count > 0;
+    }
+
+    public object Snapshot()
+    {
+        Detect();
+        var tables = new Dictionary<string, object>();
+        foreach (var (table, rows) in RecordSync.Rows(_store.Db))
+            tables[table] = rows.Select(r => new { key = r.Key, v = _rows[table].TryGetValue(r.Key, out var e) ? e.Version : Version, data = JsonDocument.Parse(r.Json).RootElement }).ToList();
+        return new { version = Version, tables };
+    }
+
+    /// <summary>Rows changed after the version, or null when the log no longer reaches back that far (take a snapshot).</summary>
+    public object? Since(long since)
+    {
+        Detect();
+        if (since < _floor) return null;
+        var changes = _log.Where(l => l.Version > since).GroupBy(l => (l.Table, l.Key)).Select(g => g.Last())
+            .OrderBy(l => l.Version)
+            .Select(l => new { table = l.Table, key = l.Key, v = l.Version, data = l.Json == null ? (JsonElement?)null : JsonDocument.Parse(l.Json).RootElement })
+            .ToList();
+        return new { version = Version, changes };
+    }
+
+    /// <summary>Applies rows from an app; rows whose server version is newer than the app's are returned as conflicts.</summary>
+    public List<RowChange> Apply(IEnumerable<RowChange> changes)
+    {
+        Detect();
+        var conflicts = new List<RowChange>();
+        foreach (var c in changes)
+        {
+            if (_rows.TryGetValue(c.Table, out var t) && t.TryGetValue(c.Key, out var current) && current.Version > c.BaseVersion) { conflicts.Add(c); continue; }
+            RecordSync.Apply(_store.Db, c);
+        }
+        _store.Save();
+        Detect();
+        return conflicts;
+    }
+}
+
+public sealed record PutRecords(List<RowChange>? Changes);
+
+/// <summary>Notices to the connected apps: changed(version), live(states), toast(title, text, error).</summary>
+public sealed class RacklineHub : Hub { }
+
+public static class SyncApi
+{
+    public static void Map(WebApplication app)
+    {
+        // The hub needs a live session like the API (token in the query string for WebSockets).
+        app.Use(async (http, next) =>
+        {
+            if (http.Request.Path.StartsWithSegments("/hub"))
+            {
+                var e = http.RequestServices.GetRequiredService<Engine>();
+                var token = http.Request.Query["access_token"].ToString() is { Length: > 0 } q ? q
+                    : http.Request.Headers.Authorization.ToString() is { } h && h.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? h[7..].Trim() : "";
+                if (token.Length == 0 || e.Sessions.Touch(token) == null) { http.Response.StatusCode = 401; return; }
+            }
+            await next(http);
+        });
+        app.MapHub<RacklineHub>("/hub");
+
+        var api = app.MapGroup("/api").RequireUser();
+        api.MapGet("/db", async (Engine e) => Results.Ok(await e.Thread.InvokeAsync(() => e.Sync.Snapshot())));
+        api.MapGet("/records", async (long since, Engine e) =>
+            await e.Thread.InvokeAsync(() => e.Sync.Since(since)) is { } r ? Results.Ok(r) : Results.StatusCode(StatusCodes.Status410Gone));
+        api.MapPut("/records", async (PutRecords body, HttpContext http, Engine e) =>
+        {
+            var changes = body.Changes ?? new();
+            if (changes.FirstOrDefault(c => !ServerSync.WritePermission.ContainsKey(c.Table)) is { } bad)
+                return Results.BadRequest(new { error = $"Unknown table {bad.Table}" });
+            var user = http.CurrentUser();
+            var denied = await e.Thread.InvokeAsync(() => changes.Select(c => c.Table).Distinct().Any(t => !Access.Has(e.Store.Db, user, ServerSync.WritePermission[t])));
+            if (denied) return Results.Json(new { error = Infrastructure.L.T("Brak uprawnień do tej operacji.") }, statusCode: 403);
+            try
+            {
+                var conflicts = await e.Thread.InvokeAsync(() => e.Sync.Apply(changes));
+                return Results.Ok(new { version = e.Sync.Version, conflicts = conflicts.Select(c => new { table = c.Table, key = c.Key }) });
+            }
+            catch (JsonException ex) { return Results.BadRequest(new { error = ex.Message }); }
+        });
+    }
+}
