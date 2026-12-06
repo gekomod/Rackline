@@ -22,8 +22,12 @@ public sealed class LocalStore
     private readonly Dictionary<string, string> _lastWritten = new();
     private DateTime _backupDay = DateTime.Today;
 
-    public LocalStore(string? directory = null)
+    private readonly byte[]? _key;
+
+    /// <param name="key">Rackline Server: the data key — the database and its daily copies are SQLCipher-encrypted (3.18).</param>
+    public LocalStore(string? directory = null, byte[]? key = null)
     {
+        _key = key;
         Directory = directory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rackline");
         FilePath = Path.Combine(Directory, "rackline.db");
         LegacyJsonPath = Path.Combine(Directory, "rackline-db.json");
@@ -43,7 +47,6 @@ public sealed class LocalStore
     public bool StartupNoticeIsError { get; private set; }
     public void ClearStartupNotice() => StartupNotice = null;
 
-    private string ConnectionString => new SqliteConnectionStringBuilder { DataSource = FilePath, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false }.ToString();
 
     // ── Tables ─────────────────────────────────────────────────
 
@@ -156,8 +159,7 @@ public sealed class LocalStore
 
     private AppDatabase ReadSqlite(string path)
     {
-        using var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWrite, Pooling = false }.ToString());
-        c.Open();
+        using var c = SqlCipher.Open(path, _key, SqliteOpenMode.ReadWrite);
         using (var check = c.CreateCommand())
         {
             check.CommandText = "PRAGMA quick_check;";
@@ -231,8 +233,7 @@ public sealed class LocalStore
             var settingsChanged = !_lastWritten.TryGetValue("meta:settings", out var ls) || ls != settings;
             if (pending.Count == 0 && !settingsChanged && File.Exists(FilePath)) return;
 
-            using var c = new SqliteConnection(ConnectionString);
-            c.Open();
+            using var c = SqlCipher.Open(FilePath, _key);
             CreateSchema(c);
             using var tx = c.BeginTransaction();
             using (var m = c.CreateCommand())
@@ -287,10 +288,8 @@ public sealed class LocalStore
     {
         lock (_gate)
         {
-            using var src = new SqliteConnection(ConnectionString);
-            src.Open();
-            using var dst = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = target, Pooling = false }.ToString());
-            dst.Open();
+            using var src = SqlCipher.Open(FilePath, _key);
+            using var dst = SqlCipher.Open(target, _key);
             src.BackupDatabase(dst);
         }
     }

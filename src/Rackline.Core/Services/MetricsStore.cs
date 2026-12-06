@@ -41,12 +41,11 @@ public sealed class HistoryStore : IDisposable
     public event Action<EventEntry>? EventAdded;
     public string FilePath { get; }
 
-    public HistoryStore(string dataDirectory)
+    public HistoryStore(string dataDirectory, byte[]? key = null)
     {
         Directory.CreateDirectory(dataDirectory);
         FilePath = Path.Combine(dataDirectory, "history.db");
-        _db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = FilePath, Pooling = false }.ToString());
-        _db.Open();
+        _db = Data.SqlCipher.Open(FilePath, key);
         Exec("""
             PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
             CREATE TABLE IF NOT EXISTS samples (host TEXT NOT NULL, t INTEGER NOT NULL, cpu REAL, mem REAL, temp REAL, poe REAL, wan_in REAL, wan_out REAL, up INTEGER, PRIMARY KEY (host, t));

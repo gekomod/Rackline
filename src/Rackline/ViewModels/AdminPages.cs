@@ -80,7 +80,7 @@ public sealed class BackupsViewModel : PageViewModel
             if (file == null) ConfigInfo = L.T("Brak zapisanej kopii — kliknij „Pobierz teraz”.");
             else
             {
-                var lines = File.ReadAllLines(file);
+                var lines = Data.FileVault.ReadLines(file);
                 ConfigInfo = L.T($"{Path.GetFileName(file)} · {lines.Length} linii · {new FileInfo(file).Length / 1024.0:0.#} KB · {File.GetLastWriteTime(file):dd.MM.yyyy HH:mm}");
                 ConfigLines = lines.Take(5000).Select((t, i) => new DiffLine { Number = (i + 1).ToString(), Kind = ' ', Text = t }).ToList();
             }

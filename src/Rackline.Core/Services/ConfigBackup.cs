@@ -4,6 +4,8 @@ using Rackline.Models;
 using Renci.SshNet;
 using Rackline.Infrastructure;
 
+using Rackline.Data;
+
 namespace Rackline.Services;
 
 /// <summary>
@@ -56,13 +58,13 @@ public static class ConfigBackup
         var dir = FolderFor(root, device.Host);
         Directory.CreateDirectory(dir);
         var files = Directory.GetFiles(dir, "*.cfg").OrderBy(f => f).ToList();
-        var previous = files.Count > 0 ? File.ReadAllText(files[^1]) : null;
+        var previous = files.Count > 0 ? FileVault.Read(files[^1]) : null;
         if (previous != null && Comparable(previous) == Comparable(text))
             return new Outcome(false, files.Count, files.Count >= 2 ? Diff(files[^2], files[^1]) : null, null)
                 { Command = command, File = files[^1], Bytes = bytes, Lines = lines };
 
         var path = Path.Combine(dir, $"{DateTime.Now:yyyyMMdd-HHmmss}.cfg");
-        File.WriteAllText(path, text);
+        FileVault.Write(path, text);
         files.Add(path);
         return new Outcome(previous != null, files.Count, files.Count >= 2 ? Diff(files[^2], files[^1]) : null, null)
             { Command = command, File = path, Bytes = bytes, Lines = lines };
@@ -108,8 +110,8 @@ public static class ConfigBackup
     /// <summary>Line diff (LCS on the changed middle) with 3 lines of context per hunk.</summary>
     public static ConfigDiff Diff(string oldFile, string newFile)
     {
-        var a = File.ReadAllText(oldFile).Split('\n');
-        var b = File.ReadAllText(newFile).Split('\n');
+        var a = FileVault.Read(oldFile).Split('\n');
+        var b = FileVault.Read(newFile).Split('\n');
         int pre = 0;
         while (pre < a.Length && pre < b.Length && a[pre] == b[pre]) pre++;
         int suf = 0;
