@@ -24,7 +24,19 @@ public static class L
     private static Dictionary<string, string> _map = new();
 
     /// <summary>Current language code ("pl" or "en"); set once at startup — changing it needs a restart.</summary>
-    public static string Language { get; private set; } = Polish;
+    public static string Language { get => Services.TenantScope.Current?.Language is { } scoped ? Resolve(scoped) : _language; private set => _language = value; }
+    private static string _language = Polish;
+
+    /// <summary>Translations of the current scope's language (3.19 cloud), otherwise the process ones.</summary>
+    private static Dictionary<string, string> Map => Services.TenantScope.Current?.Map ?? _map;
+
+    /// <summary>The translation map of a language (shared, loaded once); empty for Polish.</summary>
+    public static Dictionary<string, string> MapFor(string language)
+    {
+        var lang = Resolve(language);
+        if (lang == Polish) return new();
+        lock (_byLanguage) { if (!_byLanguage.TryGetValue(lang, out var map)) _byLanguage[lang] = map = Load(lang); return map; }
+    }
     public static bool IsPolish => Language == Polish;
 
     /// <summary>"pl", "en" or "" (follow Windows: Polish for a Polish Windows, otherwise English).</summary>
@@ -34,7 +46,7 @@ public static class L
     public static void SetLanguage(string? setting)
     {
         Language = Resolve(setting);
-        _map = Language == Polish ? new() : Load(Language);
+        _map = _language == Polish ? new() : Load(_language);
     }
 
     /// <summary>Merges every embedded Assets/i18n/&lt;lang&gt;/*.json; later files never override earlier keys.</summary>
@@ -72,13 +84,14 @@ public static class L
 
     public static bool TryTranslate(string text, out string translated)
     {
-        if (_map.Count > 0 && _map.TryGetValue(text, out var t)) { translated = t; return true; }
+        var map = Map;
+        if (map.Count > 0 && map.TryGetValue(text, out var t)) { translated = t; return true; }
         translated = text;
         return false;
     }
 
     /// <summary>Translated text (the Polish text when there is no translation).</summary>
-    public static string T(string text) => _map.Count > 0 && _map.TryGetValue(text, out var t) ? t : text;
+    public static string T(string text) { var map = Map; return map.Count > 0 && map.TryGetValue(text, out var t) ? t : text; }
 
     /// <summary>Translated interpolated text: the key is the literal parts with {0}, {1}… in place of the holes.</summary>
     public static string T(ref Handler text) => text.Result();

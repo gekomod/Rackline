@@ -14,7 +14,8 @@ public static class FileVault
     private static readonly byte[] Magic = "RLV1"u8.ToArray();
 
     /// <summary>File key (32 bytes) or null for plain files.</summary>
-    public static byte[]? Key { get; set; }
+    public static byte[]? Key { get => Services.TenantScope.Current is { } scope ? scope.FileKey : _key; set => _key = value; }
+    private static byte[]? _key;
 
     public static void Write(string path, string text)
     {

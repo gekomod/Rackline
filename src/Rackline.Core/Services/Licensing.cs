@@ -25,13 +25,20 @@ public static class Licensing
     public const int TrialDays = 30;
     public const int GraceDays = 14;
     /// <summary>Machine binding and trial mark: registry in the app, files on Rackline Server (3.18).</summary>
-    public static ILicenseHost Host { get => _host; set { _host = value; Invalidate(); } }
+    public static ILicenseHost Host { get => TenantScope.Current?.LicenseHost ?? _host; set { _host = value; Invalidate(); } }
     private static ILicenseHost _host = new RegistryLicenseHost();
 
-    private static LicenseState? _current;
-    private static string? _forKey;
-    private static DateTime? _forTrial;
-    private static DateTime _forDay;
+    /// <summary>Last evaluated license and what it was evaluated for (per company scope in the cloud).</summary>
+    internal sealed class Cache
+    {
+        public LicenseState? Current;
+        public string? ForKey;
+        public DateTime? ForTrial;
+        public DateTime ForDay;
+    }
+
+    private static readonly Cache _processCache = new();
+    private static Cache Cached => TenantScope.Current is { LicenseHost: not null } scope ? scope.License : _processCache;
 
     public static event Action? Changed;
 
@@ -50,9 +57,10 @@ public static class Licensing
     public static LicenseState Current(AppSettings s)
     {
         if (Remote != null) return Remote;
-        if (_current != null && _forKey == s.LicenseKey && _forTrial == s.LicenseTrialStarted && _forDay == DateTime.Today) return _current;
-        _forKey = s.LicenseKey; _forTrial = s.LicenseTrialStarted; _forDay = DateTime.Today;
-        return _current = Evaluate(s.LicenseKey, s.LicenseTrialStarted, DateTime.Today);
+        var c = Cached;
+        if (c.Current != null && c.ForKey == s.LicenseKey && c.ForTrial == s.LicenseTrialStarted && c.ForDay == DateTime.Today) return c.Current;
+        c.ForKey = s.LicenseKey; c.ForTrial = s.LicenseTrialStarted; c.ForDay = DateTime.Today;
+        return c.Current = Evaluate(s.LicenseKey, s.LicenseTrialStarted, DateTime.Today);
     }
 
     public static LicenseState Evaluate(string? key, DateTime? trialStarted, DateTime today)
@@ -142,7 +150,7 @@ public static class Licensing
         return Host.TrialUsed();
     }
 
-    public static void Invalidate() { _current = null; Changed?.Invoke(); }
+    public static void Invalidate() { Cached.Current = null; Changed?.Invoke(); }
 
     /// <summary>ID of this installation, bound into keys issued for one computer.</summary>
     public static string MachineId => Host.MachineId;
