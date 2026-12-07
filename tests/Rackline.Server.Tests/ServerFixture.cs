@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Rackline.Server.Cloud;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -34,10 +36,13 @@ public sealed class TestServer : WebApplicationFactory<Program>
         builder.UseSetting("Rackline:Receivers", "false");
         builder.UseSetting("Rackline:Port", "0");
         if (_cloud) builder.UseSetting("Rackline:Cloud:Enabled", "true");
+        builder.ConfigureTestServices(s => s.AddSingleton<ICloudMailer>(Mail));
         if (_log != null) builder.ConfigureLogging(l => l.AddProvider(_log));
     }
 
     public ServerHost Host => Services.GetRequiredService<ServerHost>();
+    /// <summary>The cloud's e-mails (codes, "you already have an account"), kept instead of sent.</summary>
+    public FakeMailer Mail { get; } = new();
     /// <summary>The single company's engine (single-company server).</summary>
     public Engine Engine => Host.Default!;
 
@@ -62,4 +67,13 @@ public sealed class TestServer : WebApplicationFactory<Program>
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         try { Directory.Delete(Root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
+}
+
+/// <summary>Keeps the cloud's e-mails instead of sending them.</summary>
+public sealed class FakeMailer : ICloudMailer
+{
+    public System.Collections.Concurrent.ConcurrentQueue<(string Email, string Kind, string? Code, string Language)> Sent { get; } = new();
+    public Task SendCodeAsync(string email, string code, string language) { Sent.Enqueue((email, "code", code, language)); return Task.CompletedTask; }
+    public Task SendAlreadyRegisteredAsync(string email, string language) { Sent.Enqueue((email, "registered", null, language)); return Task.CompletedTask; }
+    public string LastCode(string email) => Sent.Last(m => m.Email == email && m.Kind == "code").Code!;
 }

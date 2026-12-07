@@ -86,5 +86,15 @@
  " Zamknąć mimo to?": " Close anyway?",
  "To konto firmy jest zablokowane.": "This company account is blocked.",
  "Potwierdź adres e-mail kodem z wiadomości.": "Confirm your e-mail address with the code from the message.",
- "Adres e-mail {0} jest już używany w innej firmie.": "The e-mail address {0} is already used in another company."
+ "Adres e-mail {0} jest już używany w innej firmie.": "The e-mail address {0} is already used in another company.",
+ "Podaj nazwę firmy, imię i nazwisko, adres e-mail i hasło.": "Enter the company name, your name, e-mail address and password.",
+ "Podaj poprawny adres e-mail.": "Enter a valid e-mail address.",
+ "Hasło musi mieć co najmniej {0} znaków.": "The password must have at least {0} characters.",
+ "Nazwa firmy lub imię i nazwisko są za długie.": "The company name or your name is too long.",
+ "Zbyt wiele rejestracji z tego adresu — spróbuj ponownie później.": "Too many sign-ups from this address — try again later.",
+ "Nieprawidłowy kod.": "Invalid code.",
+ "Kod wygasł — wyślij nowy.": "The code has expired — send a new one.",
+ "Poczekaj minutę przed ponownym wysłaniem kodu.": "Wait a minute before sending the code again.",
+ "Nieprawidłowe hasło.": "Incorrect password.",
+ "Konto firmy zostało usunięte.": "The company account has been deleted."
 }

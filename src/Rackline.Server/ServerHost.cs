@@ -32,6 +32,9 @@ public sealed class ServerHost : IDisposable
     public CloudRegistry? Registry { get; }
     /// <summary>The cloud's company engines; null on a single-company server.</summary>
     public TenantEngines? Engines { get; }
+    /// <summary>Removes unconfirmed and deleted companies (cloud), every hour.</summary>
+    public CloudJanitor? Janitor { get; }
+    private Timer? _janitorTimer;
     /// <summary>A company engine is unloaded after this long without requests (cloud).</summary>
     public static readonly TimeSpan IdleUnload = TimeSpan.FromMinutes(30);
     private Timer? _idleTimer;
@@ -72,6 +75,7 @@ public sealed class ServerHost : IDisposable
         {
             Registry = new CloudRegistry(Paths.CloudFile, Derive("cloud"));
             Engines = new TenantEngines(Registry, Paths, DataKey, log, _secretLog, () => _clients);
+            Janitor = new CloudJanitor(this, log);
         }
     }
 
@@ -86,6 +90,12 @@ public sealed class ServerHost : IDisposable
                 try { Engines.UnloadIdle(IdleUnload); }
                 catch (Exception ex) { _log.LogError(ex, "Unloading idle companies"); }
             }, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+        if (Janitor != null)
+            _janitorTimer = new Timer(_ =>
+            {
+                try { Janitor.Run(DateTime.UtcNow); }
+                catch (Exception ex) { _log.LogError(ex, "Removing old companies"); }
+            }, null, TimeSpan.FromMinutes(5), TimeSpan.FromHours(1));
         _log.LogInformation("Rackline Server {Version} started · data {Data} · installation {Id} · certificate {Fingerprint}",
             Infrastructure.AppInfo.Version, Paths.DataDir, InstallId, Fingerprint);
     }
@@ -94,7 +104,7 @@ public sealed class ServerHost : IDisposable
     public async Task<Engine?> EngineForAsync(string tenantId)
     {
         if (Engines == null) return tenantId == Engine.DefaultId ? Default : null;
-        if (Registry!.Find(tenantId) is not { Blocked: null }) return null;
+        if (Registry!.Find(tenantId) is not { Blocked: null, DeleteAfter: null }) return null;
         try { return await Engines.GetAsync(tenantId); }
         catch (KeyNotFoundException) { return null; }
     }
@@ -116,6 +126,7 @@ public sealed class ServerHost : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
         _idleTimer?.Dispose();
+        _janitorTimer?.Dispose();
         Default?.Dispose();
         Engines?.Dispose();
         Registry?.Dispose();

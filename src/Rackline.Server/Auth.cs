@@ -128,6 +128,7 @@ public static class Auth
                 host.Sessions.Failed(email);
                 return Error(401, L.T("Nieprawidłowy e-mail lub hasło."));
             }
+            if (tenant?.DeleteAfter != null) return Error(403, L.T("Konto firmy zostało usunięte."));
             if (tenant?.Blocked != null) return Error(403, L.T("To konto firmy jest zablokowane."));
             if (tenant != null && tenant.Verified == null) return Error(403, L.T("Potwierdź adres e-mail kodem z wiadomości."));
             if (user.State == "Zawieszone") return Error(403, L.T("To konto jest zawieszone. Skontaktuj się z administratorem."));
