@@ -57,5 +57,8 @@
  "Konto firmy w chmurze": "Company account in the cloud",
  "Dane firmy są w chmurze w osobnej, zaszyfrowanej bazie z własnym kluczem. Usunięcie konta kasuje je po 30 dniach — wcześniej przenieś je na własny serwer, jeśli będą potrzebne.": "The company's data is kept in the cloud in a separate encrypted database with its own key. Deleting the account erases it after 30 days — move it to your own server first if you will need it.",
  "Łączenie…": "Connecting…",
- "Usuń konto firmy w chmurze…": "Delete the company account in the cloud…"
+ "Usuń konto firmy w chmurze…": "Delete the company account in the cloud…",
+ "Porównaj odcisk certyfikatu z odciskiem podanym przez operatora tej chmury. Zaufaj tylko, jeśli są identyczne.": "Compare the certificate fingerprint with the one given by the operator of this cloud. Trust it only if they are identical.",
+ "Certyfikat chmury Rackline nie jest zaufany — połączenie przerwane, hasło nie zostało wysłane. Sprawdź sieć (np. publiczne Wi-Fi, serwer pośredniczący) i spróbuj ponownie.": "The Rackline Cloud certificate is not trusted — the connection was stopped and the password was not sent. Check your network (e.g. public Wi-Fi, a proxy) and try again.",
+ "Wpisz kod z wiadomości wysłanej na {0}. Jeśli wygasł, wyślij nowy.": "Enter the code from the e-mail sent to {0}. If it has expired, send a new one."
 }

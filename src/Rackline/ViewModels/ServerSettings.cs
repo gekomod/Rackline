@@ -23,7 +23,10 @@ public sealed partial class SettingsViewModel
     public bool IsServerConnection => Shell.IsRemote && !App.Client.IsCloud;
     public string RemoteTitle => IsCloud ? L.T("Chmura Rackline") : L.T("Serwer Rackline");
     public string ConnectionTitle => IsCloud ? L.T("Połączenie z chmurą Rackline") : L.T("Połączenie z serwerem");
-    public bool CanMoveLocalToCloud => IsCloud && Shell.IsAdmin && (Application.Current as App)?.Local is { } l && HasLocalDevices(l.Db);
+    public bool CanMoveLocalToCloud => IsCloud && Shell.IsAdmin && !_movedToCloud && (Application.Current as App)?.Local is { } l && HasLocalDevices(l.Db);
+    /// <summary>One move per session: the cloud accepts it only into a fresh company (a second one ends with its 409).</summary>
+    private static bool _movingToCloud, _movedToCloud;
+    private bool _deleting;
 
     public static bool HasLocalDevices(AppDatabase db) => db.Devices.Any(d => !d.IsDemo);
 
@@ -42,10 +45,10 @@ public sealed partial class SettingsViewModel
     private RelayCommand? _ackRecovery, _leaveServer, _migrate, _refreshSecurity, _moveToCloud, _export, _deleteCloud;
     public RelayCommand MoveLocalToCloudCommand => _moveToCloud ??= new RelayCommand(() =>
     {
-        if ((Application.Current as App)?.Local is { } local) OfferMoveToCloud(Shell, local, ask: false, this);
-    }, () => CanMoveLocalToCloud && !MigrationBusy);
+        if ((Application.Current as App)?.Local is { } local) OfferMoveToCloud(Shell, local, this);
+    }, () => CanMoveLocalToCloud && !MigrationBusy && !_movingToCloud);
     public RelayCommand ExportToServerCommand => _export ??= new RelayCommand(StartExport, () => Shell.IsAdmin && Shell.IsRemote && !MigrationBusy);
-    public RelayCommand DeleteCloudAccountCommand => _deleteCloud ??= new RelayCommand(DeleteCloudAccount, () => Shell.IsAdmin && IsCloud);
+    public RelayCommand DeleteCloudAccountCommand => _deleteCloud ??= new RelayCommand(DeleteCloudAccount, () => Shell.IsAdmin && IsCloud && !_deleting);
     public RelayCommand AckRecoveryCommand => _ackRecovery ??= new RelayCommand(async () =>
     {
         if (Shell.Remote is not { } r) return;
@@ -186,7 +189,7 @@ public sealed partial class SettingsViewModel
     // ── Rackline Cloud (3.19) ──
 
     /// <summary>The local database into the company's cloud (a fresh company only; the server refuses otherwise).</summary>
-    public static void OfferMoveToCloud(ShellViewModel shell, LocalStore local, bool ask = true, SettingsViewModel? page = null)
+    public static void OfferMoveToCloud(ShellViewModel shell, LocalStore local, SettingsViewModel? page = null)
     {
         void Run() => _ = MoveToCloudAsync(shell, local, page);
         var devices = local.Db.Devices.Count(d => !d.IsDemo);
@@ -196,7 +199,8 @@ public sealed partial class SettingsViewModel
 
     private static async Task MoveToCloudAsync(ShellViewModel shell, LocalStore local, SettingsViewModel? page)
     {
-        if (shell.Remote is not { } remote) return;
+        if (shell.Remote is not { } remote || _movingToCloud || _movedToCloud) return;
+        _movingToCloud = true;
         if (page != null) { page.MigrationBusy = true; page.MigrationStatus = L.T("Przenoszenie danych do chmury…"); }
         try
         {
@@ -204,7 +208,12 @@ public sealed partial class SettingsViewModel
             var text = error ?? Summary(report!.Value);
             if (page != null) page.MigrationStatus = text;
             shell.ShowToast(error == null ? L.T("Dane są w chmurze Rackline.") : error, error != null);
-            if (error == null) await remote.SyncAsync(full: true);
+            if (error == null)
+            {
+                _movedToCloud = true;
+                page?.OnPropertyChanged(nameof(CanMoveLocalToCloud));
+                await remote.SyncAsync(full: true);
+            }
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or JsonException or IOException)
         {
@@ -212,7 +221,11 @@ public sealed partial class SettingsViewModel
             if (page != null) page.MigrationStatus = text;
             shell.ShowToast(text, true);
         }
-        finally { if (page != null) page.MigrationBusy = false; }
+        finally
+        {
+            _movingToCloud = false;
+            if (page != null) page.MigrationBusy = false;
+        }
     }
 
     /// <summary>"Przenieś na inny serwer…": the company's data from the cloud (or this server) to another Rackline Server.</summary>
@@ -253,19 +266,21 @@ public sealed partial class SettingsViewModel
 
     private async Task DeleteCloudAccountAsync(string password)
     {
-        if (Shell.Remote is not { } remote) return;
+        if (Shell.Remote is not { } remote || _deleting) return;
+        _deleting = true;
         try
         {
             if (await remote.DeleteCloudAccountAsync(password) is { } error) { Shell.ShowToast(error, true); return; }
             App.Client.Mode = ClientSettings.LocalMode;
             App.TrySaveClient();
             App.Model.Logout();
-            App.Model.Shell()?.ShowToast(L.T("Konto firmy w chmurze zostało usunięte."));
+            App.Model.ShowLogin(L.T("Konto firmy w chmurze zostało usunięte."));
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or JsonException)
         {
             Shell.ShowToast(L.T($"Nie udało się połączyć z chmurą Rackline: {ex.Message}"), true);
         }
+        finally { _deleting = false; }
     }
 
     private static string Summary(JsonElement report)

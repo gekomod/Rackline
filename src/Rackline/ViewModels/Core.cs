@@ -111,7 +111,8 @@ public sealed class LoginViewModel : ObservableObject
         _mode = client.IsCloud ? CloudIndex : client.IsServer ? ServerIndex : LocalIndex;
         _serverAddress = client.ServerUrl ?? "";
         _cloudAddress = client.CloudUrl ?? "";
-        if (client.IsRemote && client.ServerEmail is { Length: > 0 } se) _email = se;
+        if (client.IsCloud && client.CloudEmail is { Length: > 0 } ce) _email = ce;
+        else if (client.IsServer && client.ServerEmail is { Length: > 0 } se) _email = se;
         LoginCommand = new RelayCommand(p => { if (!Busy) Login(p as PasswordBox); });
         ForgotCommand = new RelayCommand(() => { Error = null; Info = CloudMode
             ? L.T("Hasło konta w chmurze resetuje administrator Twojej firmy w Ustawienia → Użytkownicy i role.")
@@ -122,7 +123,7 @@ public sealed class LoginViewModel : ObservableObject
         CancelTrustCommand = new RelayCommand(() => { PendingFingerprint = null; _pendingPassword = null; });
         ChangeCloudCommand = new RelayCommand(() => ShowCloudAddress = !ShowCloudAddress);
         ShowSignupCommand = new RelayCommand(() => { Error = null; Info = null; Panel = SignupPanel; });
-        BackCommand = new RelayCommand(() => { Error = null; Info = null; Panel = LoginPanel; Code = ""; });
+        BackCommand = new RelayCommand(() => { Error = null; Info = null; Panel = LoginPanel; Code = ""; _signupPassword = null; });
         ResendCommand = new RelayCommand(async () => await ResendAsync(), () => !Busy);
         VerifyCommand = new RelayCommand(async () => await VerifyAsync(), () => !Busy);
     }
@@ -141,7 +142,7 @@ public sealed class LoginViewModel : ObservableObject
         set
         {
             if (!Set(ref _mode, Math.Clamp(value, LocalIndex, CloudIndex))) return;
-            Error = null; Info = null; PendingFingerprint = null; Panel = LoginPanel;
+            Error = null; Info = null; PendingFingerprint = null; Panel = LoginPanel; _signupPassword = null;
             foreach (var p in new[] { nameof(ServerMode), nameof(LocalMode), nameof(CloudMode), nameof(Server), nameof(ShowSignupLink), nameof(LoginPanelVisible) })
                 OnPropertyChanged(p);
         }
@@ -160,6 +161,9 @@ public sealed class LoginViewModel : ObservableObject
     public string PendingFingerprintText => Infrastructure.ClientSettings.Pretty(PendingFingerprint);
     public bool FingerprintChanged { get => _fingerprintChanged; private set => Set(ref _fingerprintChanged, value); }
     public string TrustTitle => FingerprintChanged ? L.T("Certyfikat serwera się zmienił") : L.T("Pierwsze połączenie z tym serwerem");
+    public string TrustHint => _pendingCloud
+        ? L.T("Porównaj odcisk certyfikatu z odciskiem podanym przez operatora tej chmury. Zaufaj tylko, jeśli są identyczne.")
+        : L.T("Porównaj odcisk certyfikatu z wynikiem polecenia „rackline-server id” na serwerze. Zaufaj tylko, jeśli są identyczne.");
     public RelayCommand TrustCommand { get; }
     public RelayCommand CancelTrustCommand { get; }
     public RelayCommand ChangeCloudCommand { get; }
@@ -169,6 +173,7 @@ public sealed class LoginViewModel : ObservableObject
     private int _panel;
     private string _company = "", _name = "", _code = "";
     private string? _signupPassword;
+    private bool _codeSent;
     public int Panel
     {
         get => _panel;
@@ -189,7 +194,9 @@ public sealed class LoginViewModel : ObservableObject
     public string Subtitle => Panel switch
     {
         SignupPanel => L.T("Chmura Rackline: bez instalowania serwera. 30 dni planu Pro na start."),
-        CodePanel => L.T($"Wysłaliśmy 6-cyfrowy kod na {Email.Trim()}. Kod jest ważny 30 minut."),
+        CodePanel => _codeSent
+            ? L.T($"Wysłaliśmy 6-cyfrowy kod na {Email.Trim()}. Kod jest ważny 30 minut.")
+            : L.T($"Wpisz kod z wiadomości wysłanej na {Email.Trim()}. Jeśli wygasł, wyślij nowy."),
         _ => L.T("Witaj ponownie. Zaloguj się do konsoli MSP."),
     };
     public string Company { get => _company; set => Set(ref _company, value); }
@@ -204,7 +211,7 @@ public sealed class LoginViewModel : ObservableObject
     {
         if (PendingFingerprint == null || _pendingUri == null) return;
         var client = App.Client;
-        if (_pendingCloud) client.CloudFingerprint = PendingFingerprint;
+        if (_pendingCloud) client.PinCloud(_pendingUri, PendingFingerprint);
         else
         {
             client.ServerUrl = _pendingUri.ToString();
@@ -225,6 +232,7 @@ public sealed class LoginViewModel : ObservableObject
         _pendingCloud = cloud;
         FingerprintChanged = changed;
         OnPropertyChanged(nameof(TrustTitle));
+        OnPropertyChanged(nameof(TrustHint));
         PendingFingerprint = fp;
     }
 
@@ -237,8 +245,7 @@ public sealed class LoginViewModel : ObservableObject
             if (CloudMode)
             {
                 var uri = CloudAddress.Trim().Length == 0 ? Infrastructure.ClientSettings.DefaultCloud : RemoteBackend.ParseCloud(CloudAddress);
-                var same = string.Equals(client.CloudUri().ToString(), uri.ToString(), StringComparison.OrdinalIgnoreCase);
-                return (uri, same ? client.CloudFingerprint : null, true);
+                return (uri, client.CloudPinFor(uri), true);
             }
             var server = RemoteBackend.ParseServer(ServerAddress);
             return (server, string.Equals(client.ServerUrl, server.ToString(), StringComparison.OrdinalIgnoreCase) ? client.PinnedFingerprint : null, false);
@@ -272,8 +279,10 @@ public sealed class LoginViewModel : ObservableObject
                 if (cloud && backend.LoginNeedsCode)
                 {
                     _signupPassword = password;
+                    _codeSent = false;
                     Code = "";
                     Panel = CodePanel;
+                    OnPropertyChanged(nameof(Subtitle));
                     Info = L.T("Konto czeka na potwierdzenie — wpisz kod z wiadomości e-mail.");
                 }
                 else Error = error;
@@ -284,6 +293,12 @@ public sealed class LoginViewModel : ObservableObject
         catch (System.Net.Http.HttpRequestException ex) when (ex.InnerException is System.Security.Authentication.AuthenticationException)
         {
             // The server shows another certificate than the one confirmed before, or the cloud's chain is not trusted here.
+            // The publisher's cloud has a public certificate: a refused one there is an intercepted connection, not a question.
+            if (cloud && !Infrastructure.ClientSettings.CanPinCloud(uri))
+            {
+                Error = L.T("Certyfikat chmury Rackline nie jest zaufany — połączenie przerwane, hasło nie zostało wysłane. Sprawdź sieć (np. publiczne Wi-Fi, serwer pośredniczący) i spróbuj ponownie.");
+                return;
+            }
             try { await AskTrustAsync(uri, password, changed: pinned != null, cloud); }
             catch (Exception ex2) when (ex2 is System.Net.Http.HttpRequestException or TaskCanceledException) { Error = ConnectError(cloud, ex2); }
         }
@@ -314,13 +329,14 @@ public sealed class LoginViewModel : ObservableObject
         {
             client.Mode = Infrastructure.ClientSettings.CloudMode;
             client.CloudUrl = uri == Infrastructure.ClientSettings.DefaultCloud ? null : uri.ToString();
+            client.CloudEmail = user.Email;
         }
         else
         {
             client.Mode = Infrastructure.ClientSettings.ServerMode;
             client.ServerUrl = uri.ToString();
+            client.ServerEmail = user.Email;
         }
-        client.ServerEmail = user.Email;
         client.ClientOnly = backend.ClientOnlySettings;
         App.TrySaveClient();
         var local = _main.Store;
@@ -349,8 +365,10 @@ public sealed class LoginViewModel : ObservableObject
             await using var backend = NewBackend(target.Uri, target.Pinned, cloud: true);
             if (await backend.SignupAsync(Company.Trim(), FullName.Trim(), Email.Trim(), password, L.Language) is { } error) { Error = error; return; }
             _signupPassword = password;
+            _codeSent = true;
             Code = "";
             Panel = CodePanel;
+            OnPropertyChanged(nameof(Subtitle));
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
@@ -368,7 +386,7 @@ public sealed class LoginViewModel : ObservableObject
         {
             await using var backend = NewBackend(target.Uri, target.Pinned, cloud: true);
             if (await backend.ResendCodeAsync(Email.Trim()) is { } error) Error = error;
-            else Info = L.T("Wysłano nowy kod.");
+            else { Info = L.T("Wysłano nowy kod."); _codeSent = true; OnPropertyChanged(nameof(Subtitle)); }
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {

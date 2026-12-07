@@ -125,7 +125,7 @@
                             Visibility="{Binding PendingFingerprint, Converter={StaticResource NullVis}}">
                         <StackPanel>
                             <TextBlock Text="{Binding TrustTitle}" FontWeight="SemiBold" Foreground="{DynamicResource WarnTextStrong}"/>
-                            <TextBlock Text="Porównaj odcisk certyfikatu z wynikiem polecenia „rackline-server id” na serwerze. Zaufaj tylko, jeśli są identyczne."
+                            <TextBlock Text="{Binding TrustHint}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource WarnTextStrong}" Margin="0,6,0,0"/>
                             <TextBox Text="{Binding PendingFingerprintText, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap"
                                      BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Text}" Margin="0,8,0,0"/>
