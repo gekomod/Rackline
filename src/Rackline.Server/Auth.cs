@@ -80,8 +80,17 @@ public static class Auth
             using (engine.RequestScope()) await next(http);
             return;
         }
+        // No company: an endpoint for signed-in users answers 401 here (its parameters would not bind without an engine).
+        if (http.GetEndpoint()?.Metadata.GetMetadata<SignedInOnly>() != null)
+        {
+            await Error(401, L.T("Sesja wygasła — zaloguj się ponownie.")).ExecuteAsync(http);
+            return;
+        }
         await next(http);
     });
+
+    /// <summary>Endpoint metadata of <see cref="RequireUser"/>.</summary>
+    private sealed class SignedInOnly;
 
     public static UserInfo Info(User u) => new(u.Email, u.Name, u.Role, u.Scope, u.Initials);
 
@@ -94,11 +103,19 @@ public static class Auth
     {
         app.MapPost("/api/login", async (LoginRequest req, ServerHost host) =>
         {
-            if (host.Default is not { } e) return Error(404, "");
             var email = req.Email?.Trim() ?? "";
             var password = req.Password ?? "";
             if (email.Length == 0 || password.Length == 0) return Error(400, L.T("Podaj adres e-mail i hasło."));
             if (host.Sessions.IsLocked(email)) return Error(429, L.T("Zbyt wiele nieudanych prób logowania — spróbuj ponownie za kilka minut."));
+            // The cloud finds the company by the e-mail (unique in the whole cloud).
+            var tenant = host.Registry?.TenantOfEmail(email) is { } id ? host.Registry.Find(id) : null;
+            var e = host.Engines == null ? host.Default : tenant == null ? null : await host.Engines.GetAsync(tenant.Id);
+            if (e == null)
+            {
+                PasswordHasher.Hash(password);   // the same work as a wrong password: no hint which e-mails exist
+                host.Sessions.Failed(email);
+                return Error(401, L.T("Nieprawidłowy e-mail lub hasło."));
+            }
             var (user, overLimit) = await e.Thread.InvokeAsync(() =>
             {
                 var u = e.Store.Db.Users.FirstOrDefault(x => string.Equals(x.Email, email, StringComparison.OrdinalIgnoreCase));
@@ -111,6 +128,8 @@ public static class Auth
                 host.Sessions.Failed(email);
                 return Error(401, L.T("Nieprawidłowy e-mail lub hasło."));
             }
+            if (tenant?.Blocked != null) return Error(403, L.T("To konto firmy jest zablokowane."));
+            if (tenant != null && tenant.Verified == null) return Error(403, L.T("Potwierdź adres e-mail kodem z wiadomości."));
             if (user.State == "Zawieszone") return Error(403, L.T("To konto jest zawieszone. Skontaktuj się z administratorem."));
             if (overLimit && user.Role != "Administrator")
                 return Error(403, L.T("Liczba użytkowników przekracza limit licencji — zaloguje się tylko administrator."));
@@ -146,7 +165,7 @@ public static class Auth
         : http.Request.Query["access_token"].ToString() is { Length: > 0 } q ? q : null;   // SignalR WebSockets
 
     /// <summary>Requests in this group need a live session of an active account.</summary>
-    public static RouteGroupBuilder RequireUser(this RouteGroupBuilder group) => group.AddEndpointFilter(async (ctx, next) =>
+    public static RouteGroupBuilder RequireUser(this RouteGroupBuilder group) => group.WithMetadata(new SignedInOnly()).AddEndpointFilter(async (ctx, next) =>
     {
         var http = ctx.HttpContext;
         var host = http.RequestServices.GetRequiredService<ServerHost>();

@@ -16,11 +16,14 @@ public sealed class TestServer : WebApplicationFactory<Program>
     public string KeyDir => Path.Combine(Root, "keys");
 
     private readonly Microsoft.Extensions.Logging.ILoggerProvider? _log;
+    private readonly bool _cloud;
 
-    public TestServer(string? root = null, Microsoft.Extensions.Logging.ILoggerProvider? log = null)
+    /// <param name="cloud">Rackline:Cloud:Enabled — many companies, each with its own data folder and key (3.19).</param>
+    public TestServer(string? root = null, Microsoft.Extensions.Logging.ILoggerProvider? log = null, bool cloud = false)
     {
         Root = root ?? Directory.CreateTempSubdirectory("rl-srv-").FullName;
         _log = log;
+        _cloud = cloud;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -30,6 +33,7 @@ public sealed class TestServer : WebApplicationFactory<Program>
         builder.UseSetting("Rackline:Polling", "false");
         builder.UseSetting("Rackline:Receivers", "false");
         builder.UseSetting("Rackline:Port", "0");
+        if (_cloud) builder.UseSetting("Rackline:Cloud:Enabled", "true");
         if (_log != null) builder.ConfigureLogging(l => l.AddProvider(_log));
     }
 

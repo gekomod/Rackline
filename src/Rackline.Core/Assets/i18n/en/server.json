@@ -83,5 +83,8 @@
  "zmiana nie dotarła": "change has not reached",
  "zmian nie dotarło": "changes have not reached",
  "Baza z kopiami konfiguracji jest za duża dla serwera ({0} MB). Usuń stare kopie konfiguracji i spróbuj ponownie.": "The database with configuration backups is too large for the server ({0} MB). Delete old configuration backups and try again.",
- " Zamknąć mimo to?": " Close anyway?"
+ " Zamknąć mimo to?": " Close anyway?",
+ "To konto firmy jest zablokowane.": "This company account is blocked.",
+ "Potwierdź adres e-mail kodem z wiadomości.": "Confirm your e-mail address with the code from the message.",
+ "Adres e-mail {0} jest już używany w innej firmie.": "The e-mail address {0} is already used in another company."
 }

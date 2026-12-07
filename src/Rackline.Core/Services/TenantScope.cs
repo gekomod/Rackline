@@ -20,6 +20,9 @@ public sealed class TenantScope
     /// <summary>"pl", "en" or null (the process language).</summary>
     public string? Language { get; init; }
 
+    /// <summary>The company's services (set by the hub made in this scope): <see cref="ServiceHub.Current"/> inside the scope.</summary>
+    public ServiceHub? Hub { get; internal set; }
+
     /// <summary>The company's cached license state (see <see cref="Licensing"/>).</summary>
     internal Licensing.Cache License { get; } = new();
 

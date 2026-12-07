@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Rackline.Data;
+using Rackline.Server.Cloud;
 using Rackline.Services;
 
 namespace Rackline.Server;
@@ -27,6 +28,13 @@ public sealed class ServerHost : IDisposable
     public string? PendingRecoveryKey { get; private set; }
     /// <summary>The only engine of a single-company server; null in the cloud.</summary>
     public Engine? Default { get; }
+    /// <summary>The cloud's companies and e-mails; null on a single-company server.</summary>
+    public CloudRegistry? Registry { get; }
+    /// <summary>The cloud's company engines; null on a single-company server.</summary>
+    public TenantEngines? Engines { get; }
+    /// <summary>A company engine is unloaded after this long without requests (cloud).</summary>
+    public static readonly TimeSpan IdleUnload = TimeSpan.FromMinutes(30);
+    private Timer? _idleTimer;
     internal byte[] DataKey { get; }
 
     public ServerHost(IConfiguration config, ILogger log, ILogger? secretLog = null, ILoggerFactory? loggers = null)
@@ -37,7 +45,8 @@ public sealed class ServerHost : IDisposable
         Paths = ServerPaths.From(config);
         Directory.CreateDirectory(Paths.DataDir);
         var keys = Paths.Keys();
-        var opened = keys.OpenOrCreate(File.Exists(Paths.DatabaseFile));
+        Cloud = config.GetValue("Rackline:Cloud:Enabled", false);
+        var opened = keys.OpenOrCreate(File.Exists(Cloud ? Paths.CloudFile : Paths.DatabaseFile));
         InstallId = keys.InstallId;
         DataKey = opened.Dek;
         if (opened.NewRecoveryKey is { } recovery)
@@ -45,7 +54,6 @@ public sealed class ServerHost : IDisposable
             PendingRecoveryKey = recovery;
             _secretLog.LogWarning("Rackline Server: new encrypted database. RECOVERY KEY (shown once, write it down — needed to move or restore the server): {RecoveryKey}", recovery);
         }
-        Cloud = config.GetValue("Rackline:Cloud:Enabled", false);
 
         Certificate = config["Rackline:Certificate:Path"] is { Length: > 0 } own
             ? new X509Certificate2(own, config["Rackline:Certificate:Password"], X509KeyStorageFlags.EphemeralKeySet)
@@ -60,6 +68,11 @@ public sealed class ServerHost : IDisposable
             // One company per process: the app's code outside the engine thread (requests, CLI) sees its keys too.
             Default.MakeProcessWide();
         }
+        else
+        {
+            Registry = new CloudRegistry(Paths.CloudFile, Derive("cloud"));
+            Engines = new TenantEngines(Registry, Paths, DataKey, log, _secretLog, () => _clients);
+        }
     }
 
     private byte[] Derive(string purpose) => HKDF.DeriveKey(HashAlgorithmName.SHA256, DataKey, 32, null, System.Text.Encoding.ASCII.GetBytes("rackline-" + purpose));
@@ -67,12 +80,24 @@ public sealed class ServerHost : IDisposable
     public async Task StartAsync()
     {
         if (Default != null) await Default.StartAsync();
+        if (Engines != null)
+            _idleTimer = new Timer(_ =>
+            {
+                try { Engines.UnloadIdle(IdleUnload); }
+                catch (Exception ex) { _log.LogError(ex, "Unloading idle companies"); }
+            }, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
         _log.LogInformation("Rackline Server {Version} started · data {Data} · installation {Id} · certificate {Fingerprint}",
             Infrastructure.AppInfo.Version, Paths.DataDir, InstallId, Fingerprint);
     }
 
     /// <summary>The engine of a company (the default one on a single-company server), or null.</summary>
-    public Task<Engine?> EngineForAsync(string tenantId) => Task.FromResult(tenantId == Engine.DefaultId ? Default : null);
+    public async Task<Engine?> EngineForAsync(string tenantId)
+    {
+        if (Engines == null) return tenantId == Engine.DefaultId ? Default : null;
+        if (Registry!.Find(tenantId) is not { Blocked: null }) return null;
+        try { return await Engines.GetAsync(tenantId); }
+        catch (KeyNotFoundException) { return null; }
+    }
 
     public void AcknowledgeRecoveryKey() => PendingRecoveryKey = null;
 
@@ -84,12 +109,16 @@ public sealed class ServerHost : IDisposable
     {
         _clients = clients;
         Default?.AttachClients(clients);
+        Engines?.AttachClients(clients);
     }
 
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        _idleTimer?.Dispose();
         Default?.Dispose();
+        Engines?.Dispose();
+        Registry?.Dispose();
     }
 }
 

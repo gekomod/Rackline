@@ -122,6 +122,16 @@ public sealed class RacklineHub : Hub
 
 public static class SyncApi
 {
+    /// <summary>The e-mail of a users row: its key and the e-mail in its data.</summary>
+    private static IEnumerable<string> EmailsOf(RowChange c)
+    {
+        if (c.Key.Trim().Length > 0) yield return c.Key;
+        string? inData = null;
+        try { if (JsonDocument.Parse(c.Json!).RootElement is { ValueKind: JsonValueKind.Object } o && o.TryGetProperty("Email", out var m) && m.ValueKind == JsonValueKind.String) inData = m.GetString(); }
+        catch (JsonException) { }
+        if (inData is { Length: > 0 } && !string.Equals(inData.Trim(), c.Key.Trim(), StringComparison.OrdinalIgnoreCase)) yield return inData;
+    }
+
     public static void Map(WebApplication app)
     {
         // The hub needs a live session like the API (token in the query string for WebSockets).
@@ -142,7 +152,7 @@ public static class SyncApi
             e.Store.Db.Devices.Where(d => !d.IsDemo).Select(d => new { host = d.Host, live = RecordSync.Live(d) }).ToList())));
         api.MapGet("/records", async (long since, Engine e) =>
             await e.Thread.InvokeAsync(() => e.Sync.Since(since)) is { } r ? Results.Ok(r) : Results.StatusCode(StatusCodes.Status410Gone));
-        api.MapPut("/records", async (PutRecords body, HttpContext http, Engine e) =>
+        api.MapPut("/records", async (PutRecords body, HttpContext http, Engine e, ServerHost host) =>
         {
             var changes = body.Changes ?? new();
             if (changes.FirstOrDefault(c => !ServerSync.WritePermission.ContainsKey(c.Table)) is { } bad)
@@ -150,6 +160,11 @@ public static class SyncApi
             var user = http.CurrentUser();
             var denied = await e.Thread.InvokeAsync(() => changes.Select(c => c.Table).Distinct().Any(t => !Access.Has(e.Store.Db, user, ServerSync.WritePermission[t])));
             if (denied) return Results.Json(new { error = Infrastructure.L.T("Brak uprawnień do tej operacji.") }, statusCode: 403);
+            // Cloud: an account's e-mail belongs to one company — claimed before the row is written.
+            if (host.Registry is { } registry)
+                foreach (var email in changes.Where(c => c.Table == "users" && c.Json != null).SelectMany(EmailsOf))
+                    if (!registry.ClaimEmail(e.Id, email))
+                        return Results.Json(new { error = Infrastructure.L.T($"Adres e-mail {email} jest już używany w innej firmie.") }, statusCode: 409);
             try
             {
                 var conflicts = await e.Thread.InvokeAsync(() => e.Sync.Apply(changes));
