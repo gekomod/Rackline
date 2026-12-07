@@ -142,8 +142,10 @@ public static partial class DataApi
         }).RequirePermission(Access.Settings);
 
         // The recovery key made on the first start, for the administrator to write down (then forgotten by the server).
-        api.MapGet("/security", (Engine e) => Results.Ok(new { recoveryKey = e.PendingRecoveryKey, installId = e.InstallId, fingerprint = e.Fingerprint, dataDir = e.Paths.DataDir, keyDir = e.Paths.KeyDir }))
+        // Server-wide: only on a single-company server (a company in the cloud never sees the cloud's keys or folders).
+        api.MapGet("/security", (ServerHost h) => h.Cloud ? Results.NotFound()
+            : Results.Ok(new { recoveryKey = h.PendingRecoveryKey, installId = h.InstallId, fingerprint = h.Fingerprint, dataDir = h.Paths.DataDir, keyDir = h.Paths.KeyDir }))
             .RequirePermission(Access.Settings);
-        api.MapPost("/security/ack", (Engine e) => { e.AcknowledgeRecoveryKey(); return Results.NoContent(); }).RequirePermission(Access.Settings);
+        api.MapPost("/security/ack", (ServerHost h) => { if (h.Cloud) return Results.NotFound(); h.AcknowledgeRecoveryKey(); return Results.NoContent(); }).RequirePermission(Access.Settings);
     }
 }

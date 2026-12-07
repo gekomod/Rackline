@@ -17,7 +17,7 @@ public sealed class SessionStore
     public static readonly TimeSpan LockFor = TimeSpan.FromMinutes(5);
     public const int MaxFailures = 5;
 
-    private readonly ConcurrentDictionary<string, (string Email, DateTime Expires)> _sessions = new();
+    private readonly ConcurrentDictionary<string, (string Tenant, string Email, DateTime Expires)> _sessions = new();
     private readonly ConcurrentDictionary<string, (int Count, DateTime Since)> _failures = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Clock (UTC); replaceable in tests.</summary>
@@ -29,25 +29,32 @@ public sealed class SessionStore
     public void Failed(string email) => _failures.AddOrUpdate(email, _ => (1, Now()),
         (_, f) => Now() - f.Since >= LockFor ? (1, Now()) : (f.Count + 1, f.Since));
 
-    public (string Token, DateTime Expires) Open(string email)
+    public (string Token, DateTime Expires) Open(string tenantId, string email)
     {
         _failures.TryRemove(email, out _);
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var expires = Now() + Lifetime;
-        _sessions[token] = (email, expires);
+        _sessions[token] = (tenantId, email, expires);
         return (token, expires);
     }
 
-    /// <summary>The e-mail of a live session (and extends it), or null.</summary>
-    public string? Touch(string token)
+    /// <summary>The company and e-mail of a live session (and extends it), or null.</summary>
+    public (string TenantId, string Email)? Touch(string token)
     {
         if (!_sessions.TryGetValue(token, out var s)) return null;
         if (Now() >= s.Expires) { _sessions.TryRemove(token, out _); return null; }
-        _sessions[token] = (s.Email, Now() + Lifetime);
-        return s.Email;
+        _sessions[token] = (s.Tenant, s.Email, Now() + Lifetime);
+        return (s.Tenant, s.Email);
     }
 
     public void Close(string token) => _sessions.TryRemove(token, out _);
+
+    /// <summary>Ends every session of a company (blocked, deleted).</summary>
+    public void CloseTenant(string tenantId)
+    {
+        foreach (var (token, s) in _sessions)
+            if (s.Tenant == tenantId) _sessions.TryRemove(token, out _);
+    }
 }
 
 public sealed record LoginRequest(string? Email, string? Password);
@@ -56,6 +63,25 @@ public sealed record UserInfo(string Email, string Name, string Role, string Sco
 public static class Auth
 {
     private const string UserKey = "rackline.user";
+    /// <summary>The company engine of the request's session (set by <see cref="UseTenants"/>).</summary>
+    public const string EngineKey = "rackline.engine";
+
+    /// <summary>
+    /// Finds the company of the request's session before the endpoint binds its parameters: <see cref="Engine.BindAsync"/>
+    /// takes it from here. In the cloud the request runs in the company's scope (its keys, license and language).
+    /// </summary>
+    public static void UseTenants(WebApplication app) => app.Use(async (http, next) =>
+    {
+        var host = http.RequestServices.GetRequiredService<ServerHost>();
+        if (BearerToken(http) is { } token && host.Sessions.Touch(token) is { } session && await host.EngineForAsync(session.TenantId) is { } engine)
+        {
+            http.Items[EngineKey] = engine;
+            engine.Touch();
+            using (engine.RequestScope()) await next(http);
+            return;
+        }
+        await next(http);
+    });
 
     public static UserInfo Info(User u) => new(u.Email, u.Name, u.Role, u.Scope, u.Initials);
 
@@ -66,12 +92,13 @@ public static class Auth
 
     public static void Map(WebApplication app)
     {
-        app.MapPost("/api/login", async (LoginRequest req, Engine e) =>
+        app.MapPost("/api/login", async (LoginRequest req, ServerHost host) =>
         {
+            if (host.Default is not { } e) return Error(404, "");
             var email = req.Email?.Trim() ?? "";
             var password = req.Password ?? "";
             if (email.Length == 0 || password.Length == 0) return Error(400, L.T("Podaj adres e-mail i hasło."));
-            if (e.Sessions.IsLocked(email)) return Error(429, L.T("Zbyt wiele nieudanych prób logowania — spróbuj ponownie za kilka minut."));
+            if (host.Sessions.IsLocked(email)) return Error(429, L.T("Zbyt wiele nieudanych prób logowania — spróbuj ponownie za kilka minut."));
             var (user, overLimit) = await e.Thread.InvokeAsync(() =>
             {
                 var u = e.Store.Db.Users.FirstOrDefault(x => string.Equals(x.Email, email, StringComparison.OrdinalIgnoreCase));
@@ -81,20 +108,20 @@ public static class Auth
             });
             if (user == null || !PasswordHasher.Verify(password, user.PasswordSalt, user.PasswordHash))
             {
-                e.Sessions.Failed(email);
+                host.Sessions.Failed(email);
                 return Error(401, L.T("Nieprawidłowy e-mail lub hasło."));
             }
             if (user.State == "Zawieszone") return Error(403, L.T("To konto jest zawieszone. Skontaktuj się z administratorem."));
             if (overLimit && user.Role != "Administrator")
                 return Error(403, L.T("Liczba użytkowników przekracza limit licencji — zaloguje się tylko administrator."));
-            var (token, expires) = e.Sessions.Open(user.Email);
+            var (token, expires) = host.Sessions.Open(e.Id, user.Email);
             return Results.Ok(new { token, expires, user = Info(user) });
         });
 
         var api = app.MapGroup("/api").RequireUser();
-        api.MapPost("/logout", (HttpContext http, Engine e) =>
+        api.MapPost("/logout", (HttpContext http, ServerHost host) =>
         {
-            e.Sessions.Close(BearerToken(http)!);
+            host.Sessions.Close(BearerToken(http)!);
             return Results.NoContent();
         });
         api.MapGet("/me", (HttpContext http) => Results.Ok(Info(http.CurrentUser())));
@@ -114,7 +141,7 @@ public static class Auth
         api.MapPost("/poll", (Engine e) => { e.Hub.Poller.PollNow(); return Results.Accepted(); }).RequirePermission(Access.Operate);
     }
 
-    private static string? BearerToken(HttpContext http) =>
+    internal static string? BearerToken(HttpContext http) =>
         http.Request.Headers.Authorization.ToString() is { } h && h.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? h[7..].Trim()
         : http.Request.Query["access_token"].ToString() is { Length: > 0 } q ? q : null;   // SignalR WebSockets
 
@@ -122,10 +149,12 @@ public static class Auth
     public static RouteGroupBuilder RequireUser(this RouteGroupBuilder group) => group.AddEndpointFilter(async (ctx, next) =>
     {
         var http = ctx.HttpContext;
-        var e = http.RequestServices.GetRequiredService<Engine>();
-        if (BearerToken(http) is not { } token || e.Sessions.Touch(token) is not { } email) return Error(401, L.T("Sesja wygasła — zaloguj się ponownie."));
+        var host = http.RequestServices.GetRequiredService<ServerHost>();
+        if (BearerToken(http) is not { } token || host.Sessions.Touch(token) is not { } session || http.Items[EngineKey] is not Engine e || e.Id != session.TenantId)
+            return Error(401, L.T("Sesja wygasła — zaloguj się ponownie."));
+        var email = session.Email;
         var user = await e.Thread.InvokeAsync(() => e.Store.Db.Users.FirstOrDefault(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase)));
-        if (user == null || user.State == "Zawieszone") { e.Sessions.Close(token); return Error(401, L.T("Sesja wygasła — zaloguj się ponownie.")); }
+        if (user == null || user.State == "Zawieszone") { host.Sessions.Close(token); return Error(401, L.T("Sesja wygasła — zaloguj się ponownie.")); }
         http.Items[UserKey] = user;
         return await next(ctx);
     });
@@ -135,7 +164,7 @@ public static class Auth
         builder.AddEndpointFilter(async (ctx, next) =>
         {
             var http = ctx.HttpContext;
-            var e = http.RequestServices.GetRequiredService<Engine>();
+            var e = (Engine)http.Items[EngineKey]!;
             var user = http.CurrentUser();
             if (!await e.Thread.InvokeAsync(() => Access.Has(e.Store.Db, user, permission))) return Error(403, L.T("Brak uprawnień do tej operacji."));
             return await next(ctx);

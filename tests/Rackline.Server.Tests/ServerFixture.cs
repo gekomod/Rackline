@@ -33,7 +33,9 @@ public sealed class TestServer : WebApplicationFactory<Program>
         if (_log != null) builder.ConfigureLogging(l => l.AddProvider(_log));
     }
 
-    public Engine Engine => Services.GetRequiredService<Engine>();
+    public ServerHost Host => Services.GetRequiredService<ServerHost>();
+    /// <summary>The single company's engine (single-company server).</summary>
+    public Engine Engine => Host.Default!;
 
     /// <summary>Collects every log line the server writes (category, level, text).</summary>
     public sealed class CapturedLog : Microsoft.Extensions.Logging.ILoggerProvider

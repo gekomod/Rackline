@@ -104,7 +104,21 @@ public sealed class ServerSync
 public sealed record PutRecords(List<RowChange>? Changes);
 
 /// <summary>Notices to the connected apps: changed(version), live(states), toast(title, text, error).</summary>
-public sealed class RacklineHub : Hub { }
+public sealed class RacklineHub : Hub
+{
+    private readonly ServerHost _host;
+    public RacklineHub(ServerHost host) => _host = host;
+
+    /// <summary>Every connection joins its company's group: notices never reach another company.</summary>
+    public override async Task OnConnectedAsync()
+    {
+        var http = Context.GetHttpContext();
+        if (http != null && Auth.BearerToken(http) is { } token && _host.Sessions.Touch(token) is { } session)
+            await Groups.AddToGroupAsync(Context.ConnectionId, "t:" + session.TenantId);
+        else Context.Abort();
+        await base.OnConnectedAsync();
+    }
+}
 
 public static class SyncApi
 {
@@ -115,10 +129,8 @@ public static class SyncApi
         {
             if (http.Request.Path.StartsWithSegments("/hub"))
             {
-                var e = http.RequestServices.GetRequiredService<Engine>();
-                var token = http.Request.Query["access_token"].ToString() is { Length: > 0 } q ? q
-                    : http.Request.Headers.Authorization.ToString() is { } h && h.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? h[7..].Trim() : "";
-                if (token.Length == 0 || e.Sessions.Touch(token) == null) { http.Response.StatusCode = 401; return; }
+                var host = http.RequestServices.GetRequiredService<ServerHost>();
+                if (Auth.BearerToken(http) is not { } token || host.Sessions.Touch(token) == null) { http.Response.StatusCode = 401; return; }
             }
             await next(http);
         });

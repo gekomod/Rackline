@@ -93,7 +93,7 @@ public class AuthTests : IDisposable
     {
         for (var i = 0; i < 5; i++) Assert.Equal(HttpStatusCode.Unauthorized, (await Login("admin@firma.pl", "zle")).StatusCode);
         Assert.Equal(HttpStatusCode.TooManyRequests, (await Login("admin@firma.pl", "haslo-admina")).StatusCode);
-        _s.Engine.Sessions.Now = () => DateTime.UtcNow.AddMinutes(6);
+        _s.Host.Sessions.Now = () => DateTime.UtcNow.AddMinutes(6);
         Assert.Equal(HttpStatusCode.OK, (await Login("admin@firma.pl", "haslo-admina")).StatusCode);
     }
 
@@ -108,9 +108,9 @@ public class AuthTests : IDisposable
     public async Task Expired_token_401_and_logout_ends_session()
     {
         var token = await Token("admin@firma.pl", "haslo-admina");
-        _s.Engine.Sessions.Now = () => DateTime.UtcNow.AddHours(13);
+        _s.Host.Sessions.Now = () => DateTime.UtcNow.AddHours(13);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _http.SendAsync(With(HttpMethod.Get, "/api/me", token))).StatusCode);
-        _s.Engine.Sessions.Now = () => DateTime.UtcNow;
+        _s.Host.Sessions.Now = () => DateTime.UtcNow;
 
         var t2 = await Token("admin@firma.pl", "haslo-admina");
         Assert.Equal(HttpStatusCode.NoContent, (await _http.SendAsync(With(HttpMethod.Post, "/api/logout", t2))).StatusCode);

@@ -23,12 +23,15 @@ public sealed class EngineThread : IUiContext, IDisposable
 
     public bool IsEngineThread => Thread.CurrentThread == _thread;
 
+    /// <summary>The company scope every piece of work runs in (3.19 cloud); null: none.</summary>
+    public Func<Rackline.Services.TenantScope?>? Scope { get; init; }
+
     private void Run()
     {
         SynchronizationContext.SetSynchronizationContext(new Context(this));
         foreach (var work in _queue.GetConsumingEnumerable())
         {
-            try { work(); }
+            try { using (Scope?.Invoke()?.Enter()) work(); }
             catch (Exception ex) { _log(ex); }
         }
     }

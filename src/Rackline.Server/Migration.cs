@@ -57,8 +57,9 @@ public static class Migration
             var noUsers = await e.Thread.InvokeAsync(() => e.Store.Db.Users.Count == 0);
             return noUsers && expected != null && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(code.Trim().ToUpperInvariant()), Encoding.UTF8.GetBytes(expected));
         }
-        var auth = http.Request.Headers.Authorization.ToString();
-        if (!auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) || e.Sessions.Touch(auth[7..].Trim()) is not { } email) return false;
+        var host = http.RequestServices.GetRequiredService<ServerHost>();
+        if (Auth.BearerToken(http) is not { } token || host.Sessions.Touch(token) is not { } session || session.TenantId != e.Id) return false;
+        var email = session.Email;
         return await e.Thread.InvokeAsync(() => e.Store.Db.Users.FirstOrDefault(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase)) is { } u
             && u.State != "Zawieszone" && Access.Has(e.Store.Db, u, Access.Settings));
     }

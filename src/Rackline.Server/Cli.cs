@@ -88,7 +88,7 @@ public static class Cli
         return 1;
     }
 
-    private static Engine Open(IConfiguration config) => new(config, NullLogger<Engine>.Instance);
+    private static ServerHost Open(IConfiguration config) => new(config, NullLogger<ServerHost>.Instance);
 
     private static int InitAdmin(string[] args, TextReader input, TextWriter output, IConfiguration config)
     {
@@ -99,7 +99,8 @@ public static class Cli
         var password = input.ReadLine() ?? "";
         if (password.Length < 8) { output.WriteLine("The password is too short."); return 2; }
 
-        using var e = Open(config);
+        using var host = Open(config);
+        if (host.Default is not { } e) { output.WriteLine("This is a Rackline cloud: accounts belong to companies (sign-up in the app); for the cloud owner use owner-add."); return 2; }
         var created = false;
         e.Thread.Invoke(() =>
         {
@@ -119,7 +120,7 @@ public static class Cli
             (user.PasswordSalt, user.PasswordHash) = PasswordHasher.Hash(password);
             store.Save();
         });
-        if (e.PendingRecoveryKey is { } key)
+        if (host.PendingRecoveryKey is { } key)
         {
             output.WriteLine("New encrypted database. RECOVERY KEY — write it down, it is shown only now:");
             output.WriteLine("  " + key);
