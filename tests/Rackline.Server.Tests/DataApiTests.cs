@@ -90,6 +90,31 @@ public class DataApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Device_own_login_secret_is_decrypted_for_its_users()
+    {
+        string own = "", ownOther = "";
+        _s.Engine.Thread.Invoke(() =>
+        {
+            var db = _s.Engine.Store.Db;
+            var (salt, hash) = PasswordHasher.Hash("haslo-12345");
+            db.Users.Add(new User { Email = "inz2@firma.pl", Name = "Inz", Role = "Inżynier sieci", Scope = "Moja firma", State = "Aktywne", PasswordSalt = salt, PasswordHash = hash });
+            db.Devices.Add(new Device { Host = "mt-wlasny", Ip = "10.1.0.1", Client = "Moja firma", OwnCredential = new CredentialProfile { Username = "admin", PasswordEnc = Secrets.Protect("mt-haslo") } });
+            db.Devices.Add(new Device { Host = "mt-cudzy", Ip = "10.9.0.2", Client = "Inna firma", OwnCredential = new CredentialProfile { Username = "admin", PasswordEnc = Secrets.Protect("cudze-mt") } });
+            _s.Engine.Store.Save();
+            own = db.Devices.Single(d => d.Host == "mt-wlasny").OwnCredential!.PasswordEnc!;
+            ownOther = db.Devices.Single(d => d.Host == "mt-cudzy").OwnCredential!.PasswordEnc!;
+        });
+        var engineer = Client("inz2@firma.pl");
+
+        var r = await _admin.PostAsJsonAsync("/api/secrets/unprotect", new { cipher = own });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.Equal("mt-haslo", (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("plain").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await engineer.PostAsJsonAsync("/api/secrets/unprotect", new { cipher = own })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await engineer.PostAsJsonAsync("/api/secrets/unprotect", new { cipher = ownOther })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _auditor.PostAsJsonAsync("/api/secrets/unprotect", new { cipher = own })).StatusCode);
+    }
+
+    [Fact]
     public async Task Backup_now_runs_on_server_and_is_logged()
     {
         _s.Engine.Thread.Invoke(() => { _s.Engine.Store.Db.Devices.Add(new Device { Host = "bez-ssh", Ip = "10.0.0.9", Client = "Moja firma" }); _s.Engine.Store.Save(); });

@@ -32,12 +32,17 @@ public static partial class DataApi
         var s = db.Settings;
         if (cipher == s.FullBackupPasswordEnc || cipher == s.Notify.SmtpPasswordEnc || cipher == s.Notify.TelegramTokenEnc || cipher == s.Notify.DiscordWebhookEnc)
             return settings;
-        var profiles = db.Credentials.Where(c => new[] { c.PasswordEnc, c.PassphraseEnc, c.CommunityEnc, c.WriteCommunityEnc, c.EnableEnc, c.V3AuthEnc, c.V3PrivEnc }.Contains(cipher)).Select(c => c.Id).ToHashSet();
-        if (profiles.Count == 0) return false;
+        static bool Holds(CredentialProfile c, string cipher) =>
+            new[] { c.PasswordEnc, c.PassphraseEnc, c.CommunityEnc, c.WriteCommunityEnc, c.EnableEnc, c.V3AuthEnc, c.V3PrivEnc }.Contains(cipher);
+        var profiles = db.Credentials.Where(c => Holds(c, cipher)).Select(c => c.Id).ToHashSet();
+        // A device's own login (entered in the device, not in the vault) is a secret of that device only.
+        var owners = db.Devices.Where(d => d.OwnCredential != null && Holds(d.OwnCredential, cipher)).ToList();
+        if (profiles.Count == 0 && owners.Count == 0) return false;
         if (settings) return true;
         if (!new[] { Access.Console, Access.Change, Access.Edit }.Any(p => Access.Has(db, user, p))) return false;
         var scope = Access.Clients(user);
-        return db.Devices.Any(d => d.CredentialId != null && profiles.Contains(d.CredentialId) && (scope == null || scope.Contains(d.Client)));
+        return owners.Concat(db.Devices.Where(d => d.CredentialId != null && profiles.Contains(d.CredentialId)))
+            .Any(d => scope == null || scope.Contains(d.Client));
     }
 
     public static void Map(WebApplication app)

@@ -29,8 +29,8 @@
 | --- | --- |
 | [**Rackline-Setup-3.2.0-x64.msi**](https://github.com/gekomod/Rackline/releases/latest) — instalator dla Windows | 86 MB |
 | `winget install Rackline.Console` | — |
-| [**Rackline-Server-Setup-3.18.0.exe**](https://github.com/gekomod/Rackline/releases/latest) — Rackline Server dla Windows (także jako MSI) | 53 MB |
-| [rackline-server_3.18.0_amd64.deb / _arm64.deb, .tar.gz](https://github.com/gekomod/Rackline/releases/latest) — Rackline Server dla Linuksa (Debian, Ubuntu, RHEL; Docker) | 46 MB |
+| [**Rackline-Server-Setup-3.18.1.exe**](https://github.com/gekomod/Rackline/releases/latest) — Rackline Server dla Windows (także jako MSI) | 53 MB |
+| [rackline-server_3.18.1_amd64.deb / _arm64.deb, .tar.gz](https://github.com/gekomod/Rackline/releases/latest) — Rackline Server dla Linuksa (Debian, Ubuntu, RHEL; Docker) | 46 MB |
 
 ## Funkcje
 
