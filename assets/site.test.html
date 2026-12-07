@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="utf-8"><title>site.js — testy</title><meta name="robots" content="noindex">
+<script>
+  // Przed site.js: pusty wybór języka i przeglądarka po angielsku.
+  localStorage.removeItem('rackline-lang');
+  Object.defineProperty(navigator, 'language', { get: () => 'en-GB' });
+  window.RACKLINE_NO_FETCH = true;
+</script>
+<script src="/assets/site.js"></script>
+</head><body><pre id="out"></pre>
+<script>
+  const out = [];
+  const check = (name, fn) => { let ok = false; try { ok = fn() === true; } catch (e) { out.push('FAIL ' + name + ' — ' + e); return; } out.push((ok ? 'PASS ' : 'FAIL ') + name); };
+  const R = window.Rackline || {};
+  check('pickApp skips server installer', () => R.pickApp([{ name: 'Rackline-Server-Setup-3.19.0.exe' }, { name: 'Rackline-Setup-3.19.0.exe' }], 'pl').exe.name === 'Rackline-Setup-3.19.0.exe');
+  check('pickApp with only server files has no exe', () => R.pickApp([{ name: 'Rackline-Server-Setup-3.19.0.exe' }], 'pl').exe === undefined);
+  check('pickApp msi by language', () => R.pickApp([{ name: 'Rackline-3.19.0-pl-PL.msi' }, { name: 'Rackline-3.19.0-en-US.msi' }], 'en').msi.name.endsWith('en-US.msi'));
+  check('pickApp msi never server', () => R.pickApp([{ name: 'RacklineServer-3.19.0-x64-pl-PL.msi' }, { name: 'Rackline-3.19.0-x64-pl-PL.msi' }], 'pl').msi.name === 'Rackline-3.19.0-x64-pl-PL.msi');
+  check('pickServer finds three files', () => R.pickServer([{ name: 'Rackline-Server-Setup-3.19.0.exe' }, { name: 'rackline-server_3.19.0_amd64.deb' }, { name: 'rackline-server-3.19.0-linux-x64.tar.gz' }, { name: 'Rackline-Setup-3.19.0.exe' }]).map(x => x.key).join() === 'exe,deb,tar');
+  check('parseNotes fix section', () => JSON.stringify(R.parseNotes('## Poprawki\n- Naprawiono logowanie', true)) === JSON.stringify([['fix', 'Naprawiono logowanie']]));
+  check('parseNotes picks language block', () => R.parseNotes('## Nowe\n- Logowanie przez chmurę ąę\n## New\n- Cloud sign-in', false)[0][1] === 'Cloud sign-in');
+  check('lang() follows browser when nothing saved', () => R.lang() === 'en');
+  check('setLang saves and marks html', () => { R.setLang('pl'); return localStorage.getItem('rackline-lang') === 'pl' && document.documentElement.dataset.lang === 'pl' && document.documentElement.lang === 'pl'; });
+  check('lang() keeps saved choice', () => R.lang() === 'pl');
+  localStorage.removeItem('rackline-lang');
+  document.getElementById('out').textContent = out.join('\n');
+  document.title = out.some(l => l.startsWith('FAIL')) ? 'FAIL' : 'PASS';
+</script></body></html>
