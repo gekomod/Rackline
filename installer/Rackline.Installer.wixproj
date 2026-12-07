@@ -14,6 +14,12 @@
     <SuppressIces>ICE61</SuppressIces>
   </PropertyGroup>
 
+  <!-- The server MSI (server\RacklineServer.wixproj) lives below this folder: keep its sources out of the app MSI.
+       WiX adds its default **/*.wxs and **/*.wxl items in wix.targets, after this file, so Remove would come too early. -->
+  <PropertyGroup>
+    <DefaultItemExcludes>$(DefaultItemExcludes);server\**</DefaultItemExcludes>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
     <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
