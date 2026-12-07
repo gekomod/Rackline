@@ -96,5 +96,8 @@
  "Kod wygasł — wyślij nowy.": "The code has expired — send a new one.",
  "Poczekaj minutę przed ponownym wysłaniem kodu.": "Wait a minute before sending the code again.",
  "Nieprawidłowe hasło.": "Incorrect password.",
- "Konto firmy zostało usunięte.": "The company account has been deleted."
+ "Konto firmy zostało usunięte.": "The company account has been deleted.",
+ "Bazę można przenieść tylko do nowej firmy w chmurze (bez urządzeń i innych kont).": "A database can be moved only into a new company in the cloud (no devices or other accounts).",
+ "Adresy e-mail są już używane w innej firmie: {0}. Nic nie zmieniono.": "These e-mail addresses are already used in another company: {0}. Nothing was changed.",
+ "Eksport danych firmy przez {0}": "Company data exported by {0}"
 }

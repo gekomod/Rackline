@@ -37,15 +37,54 @@ public static class Migration
     public static void Map(WebApplication app)
     {
         AllowLargeBody(app);
-        app.MapPost("/api/migrate", async (MigrationRequest req, HttpContext http, Engine e) =>
+        app.MapPost("/api/migrate", async (MigrationRequest req, HttpContext http, Engine? e, ServerHost host) =>
         {
-            if (!await Authorized(http, e)) return Results.Json(new { error = L.T("Sesja wygasła — zaloguj się ponownie.") }, statusCode: 401);
+            if (e == null || !await Authorized(http, e)) return Results.Json(new { error = L.T("Sesja wygasła — zaloguj się ponownie.") }, statusCode: 401);
             AppDatabase incoming;
             try { incoming = JsonSerializer.Deserialize<AppDatabase>(RecordSync.ProtectNewSecrets(req.Db.GetRawText())) ?? throw new JsonException("empty"); }
             catch (JsonException ex) { return Results.BadRequest(new { error = ex.Message }); }
-            var (report, error) = await e.Thread.InvokeAsync(() => Run(e, incoming, req.Configs ?? new()));
+            var defaultPassword = Clean(incoming);
+
+            // Cloud: only a fresh company (its founder's account, no devices) takes a database, by its administrator's session;
+            // the accounts it brings must not belong to another company — checked and claimed before anything changes.
+            string? founder = null;
+            var claimed = new List<string>();
+            if (host.Registry is { } registry)
+            {
+                founder = host.Sessions.Touch(Auth.BearerToken(http)!)?.Email;
+                var fresh = await e.Thread.InvokeAsync(() => e.Store.Db.Users.Count <= 1 && !e.Store.Db.Devices.Any(d => !d.IsDemo));
+                if (!fresh) return Results.Json(new { error = L.T("Bazę można przenieść tylko do nowej firmy w chmurze (bez urządzeń i innych kont).") }, statusCode: 409);
+                var emails = incoming.Users.Select(u => u.Email.Trim()).Where(m => m.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var taken = emails.Where(m => registry.TenantOfEmail(m) is { } t && t != e.Id).ToList();
+                if (taken.Count == 0)
+                    foreach (var m in emails.Where(m => registry.TenantOfEmail(m) == null))
+                    {
+                        if (registry.ClaimEmail(e.Id, m)) claimed.Add(m);
+                        else taken.Add(m);
+                    }
+                if (taken.Count > 0)
+                {
+                    foreach (var m in claimed) registry.ReleaseEmail(e.Id, m);
+                    return Results.Json(new { error = L.T($"Adresy e-mail są już używane w innej firmie: {string.Join(", ", taken)}. Nic nie zmieniono."), emails = taken }, statusCode: 409);
+                }
+            }
+            var (report, error) = await e.Thread.InvokeAsync(() => Run(e, incoming, req.Configs ?? new(), defaultPassword, founder));
+            if (error != null) foreach (var m in claimed) host.Registry!.ReleaseEmail(e.Id, m);
             return error != null ? Results.Json(new { error }, statusCode: 409) : Results.Ok(report);
         });
+    }
+
+    /// <summary>
+    /// Sample data and accounts without a password (they could never sign in to the server) stay behind, and so do accounts
+    /// still on the published sample password (an open door on a network server). Returns those accounts' e-mails.
+    /// </summary>
+    private static List<string> Clean(AppDatabase incoming)
+    {
+        incoming.Devices.RemoveAll(d => d.IsDemo);
+        incoming.Users.RemoveAll(u => u.PasswordHash == null);
+        var defaultPassword = incoming.Users.Where(u => PasswordHasher.Verify(SeedData.DefaultAdminPassword, u.PasswordSalt, u.PasswordHash)).Select(u => u.Email).ToList();
+        incoming.Users.RemoveAll(u => defaultPassword.Contains(u.Email));
+        return defaultPassword;
     }
 
     /// <summary>An administrator's session, or — while the server has no account — the one-time setup code from the key directory.</summary>
@@ -64,21 +103,18 @@ public static class Migration
             && u.State != "Zawieszone" && Access.Has(e.Store.Db, u, Access.Settings));
     }
 
-    private static (MigrationReport? Report, string? Error) Run(Engine e, AppDatabase incoming, List<MigrationConfig> configs)
+    /// <param name="founder">Cloud: the e-mail of the company's founder, whose account stays (with its password and role).</param>
+    private static (MigrationReport? Report, string? Error) Run(Engine e, AppDatabase incoming, List<MigrationConfig> configs, List<string> defaultPassword, string? founder)
     {
         var db = e.Store.Db;
-        // Sample data and accounts without a password (they could never sign in to the server) stay behind.
-        incoming.Devices.RemoveAll(d => d.IsDemo);
-        incoming.Users.RemoveAll(u => u.PasswordHash == null);
-        // An account still on the published sample password would be an open door on a network server.
-        var defaultPassword = incoming.Users.Where(u => PasswordHasher.Verify(SeedData.DefaultAdminPassword, u.PasswordSalt, u.PasswordHash)).Select(u => u.Email).ToList();
-        incoming.Users.RemoveAll(u => defaultPassword.Contains(u.Email));
+        var keep = founder == null ? null : db.Users.FirstOrDefault(u => string.Equals(u.Email, founder, StringComparison.OrdinalIgnoreCase));
+        if (keep != null) incoming.Users.RemoveAll(u => string.Equals(u.Email, keep.Email, StringComparison.OrdinalIgnoreCase));
         var hosts = incoming.Devices.Select(d => d.Host).ToHashSet();
         incoming.Alerts.RemoveAll(a => !hosts.Contains(a.Host));
         incoming.Backups.RemoveAll(b => !hosts.Contains(b.Host));
         incoming.BackupLog.RemoveAll(b => !hosts.Contains(b.Host));
 
-        var first = db.Users.Count == 0 && db.Devices.Count(d => !d.IsDemo) == 0;
+        var first = (db.Users.Count == 0 || (keep != null && db.Users.Count == 1)) && db.Devices.Count(d => !d.IsDemo) == 0;
 
         // License of the app: taken over unless it is bound to another installation.
         string? importKey = null, note = null;
@@ -103,7 +139,7 @@ public static class Migration
         }
         var lic = Licensing.Evaluate(importKey ?? db.Settings.LicenseKey, db.Settings.LicenseTrialStarted, DateTime.Today);
         var devices = (first ? 0 : Licensing.CountDevices(db)) + added["devices"];
-        var users = (first ? 0 : db.Users.Count) + added["users"];
+        var users = (first ? (keep == null ? 0 : 1) : db.Users.Count) + added["users"];
         if (lic.MaxDevices != TierLimits.Unlimited && devices > lic.MaxDevices)
             return (null, L.T($"Licencja serwera pozwala na {lic.MaxDevices} urządzeń, a po przeniesieniu byłoby ich {devices}. Nic nie zmieniono."));
         if (lic.MaxUsers != TierLimits.Unlimited && users > lic.MaxUsers)
@@ -124,6 +160,7 @@ public static class Migration
                 foreach (var row in t.Get(incoming).Cast<object>().Where(r => !have.Contains(t.Key(r))).ToList()) list.Add(row);
             }
         }
+        if (first && keep != null) db.Users.Insert(0, keep);
         if (first)
             RecordSync.Apply(db, new RowChange(RecordSync.SettingsTable, RecordSync.SettingsTable, JsonSerializer.Serialize(incoming.Settings, RecordSync.WriteJson)));
         var licenseImported = importKey != null && Licensing.Activate(db.Settings, importKey) == null;
