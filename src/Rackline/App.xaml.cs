@@ -71,11 +71,11 @@ public partial class App : Application
         Infrastructure.L.SetLanguage(store.Db.Settings.Language);   // before any service, view model or view creates text
         Infrastructure.XamlTranslator.Register();
         _hub = new Services.ServiceHub(store, new Infrastructure.DispatcherUiContext(Dispatcher));
-        Model = new MainViewModel(store, startRemote: Client.IsServer);
+        Model = new MainViewModel(store, startRemote: Client.IsRemote);
         WireHub();
         if (restored != null) store.SetStartupNotice(restored);
         var settings = store.Db.Settings;
-        if (!Client.IsServer) _hub.Receiver.Restart();   // Syslog / SNMP traps (after the database is loaded); the server receives them in server mode
+        if (!Client.IsRemote) _hub.Receiver.Restart();   // Syslog / SNMP traps (after the database is loaded); the server receives them in server mode
 
         // Started by Windows (--tray) while the user switched autostart off (installer entry for all users): quit quietly.
         if (startHidden && !settings.StartWithWindows && !CustomDataFolder) { Exiting = true; Shutdown(); return; }

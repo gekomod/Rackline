@@ -98,6 +98,8 @@ public static class Auth
     public static User CurrentUser(this HttpContext http) => (User)http.Items[UserKey]!;
 
     private static IResult Error(int status, string message) => Results.Json(new { error = message }, statusCode: status);
+    /// <summary>The company waits for its e-mailed code: the app opens the code field (3.19).</summary>
+    private static IResult Unverified() => Results.Json(new { error = L.T("Potwierdź adres e-mail kodem z wiadomości."), reason = "unverified" }, statusCode: 403);
 
     public static void Map(WebApplication app)
     {
@@ -113,7 +115,7 @@ public static class Auth
             if (tenant is { Verified: null })
             {
                 if (host.Registry!.SignupOf(tenant.Id) is { } pending && PasswordHasher.Verify(password, pending.PasswordSalt, pending.PasswordHash))
-                    return Error(403, L.T("Potwierdź adres e-mail kodem z wiadomości."));
+                    return Unverified();
                 host.Sessions.Failed(email);
                 return Error(401, L.T("Nieprawidłowy e-mail lub hasło."));
             }
@@ -138,7 +140,7 @@ public static class Auth
             }
             if (tenant?.DeleteAfter != null) return Error(403, L.T("Konto firmy zostało usunięte."));
             if (tenant?.Blocked != null) return Error(403, L.T("To konto firmy jest zablokowane."));
-            if (tenant != null && tenant.Verified == null) return Error(403, L.T("Potwierdź adres e-mail kodem z wiadomości."));
+            if (tenant != null && tenant.Verified == null) return Unverified();
             if (user.State == "Zawieszone") return Error(403, L.T("To konto jest zawieszone. Skontaktuj się z administratorem."));
             if (overLimit && user.Role != "Administrator")
                 return Error(403, L.T("Liczba użytkowników przekracza limit licencji — zaloguje się tylko administrator."));

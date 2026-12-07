@@ -55,6 +55,8 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
     public Uri Server { get; }
     /// <summary>SHA-256 of the server certificate the user confirmed (hex); a different certificate is refused.</summary>
     public string? PinnedFingerprint { get; set; }
+    /// <summary>Rackline Cloud (3.19): a certificate valid for the system (public CA) is accepted too; a server keeps the pin only.</summary>
+    public bool TrustSystemChain { get; init; }
     public string? Token { get; private set; }
     public string? Email { get; private set; }
     public AppDatabase Db { get; private set; } = new();
@@ -93,9 +95,15 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
         return CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(actual), System.Text.Encoding.ASCII.GetBytes(expected.ToUpperInvariant()));
     }
 
+    /// <summary>The certificate check: the confirmed fingerprint, or (cloud) a chain the system trusts for this name.</summary>
+    public static bool AcceptCertificate(X509Certificate? cert, SslPolicyErrors errors, string? pinned, bool trustSystemChain) =>
+        (trustSystemChain && errors == SslPolicyErrors.None) || CertificateMatches(cert, pinned);
+
+    private bool Accept(X509Certificate? cert, SslPolicyErrors errors) => AcceptCertificate(cert, errors, PinnedFingerprint, TrustSystemChain);
+
     private HttpMessageHandler PinnedHandler() => new SocketsHttpHandler
     {
-        SslOptions = new SslClientAuthenticationOptions { RemoteCertificateValidationCallback = (_, cert, _, _) => CertificateMatches(cert, PinnedFingerprint) },
+        SslOptions = new SslClientAuthenticationOptions { RemoteCertificateValidationCallback = (_, cert, _, errors) => Accept(cert, errors) },
         PooledConnectionLifetime = TimeSpan.FromMinutes(10),
     };
 
@@ -126,18 +134,80 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
         return b.Uri;
     }
 
+    /// <summary>"https://cloud.rackline.pl/" from what the user typed: like <see cref="ParseServer"/>, but the HTTPS port stays 443.</summary>
+    public static Uri ParseCloud(string text)
+    {
+        var t = text.Trim();
+        if (!t.Contains("://")) t = "https://" + t;
+        var b = new UriBuilder(t) { Path = "/", Query = "", Fragment = "" };
+        return b.Uri;
+    }
+
     // ── Session ────────────────────────────────────────────────
+
+    /// <summary>The last <see cref="LoginAsync"/> found a cloud company still waiting for its e-mailed code (right password).</summary>
+    public bool LoginNeedsCode { get; private set; }
 
     /// <summary>Signs in; null on success, otherwise the server's message.</summary>
     public async Task<string?> LoginAsync(string email, string password)
     {
         using var r = await _http.PostAsJsonAsync("/api/login", new { email, password }).ConfigureAwait(false);
         var body = await r.Content.ReadFromJsonAsync<JsonElement>().ConfigureAwait(false);
+        LoginNeedsCode = !r.IsSuccessStatusCode && body.ValueKind == JsonValueKind.Object && body.TryGetProperty("reason", out var why) && why.GetString() == "unverified";
         if (!r.IsSuccessStatusCode) return body.ValueKind == JsonValueKind.Object && body.TryGetProperty("error", out var e) ? e.GetString() : $"HTTP {(int)r.StatusCode}";
-        Token = body.GetProperty("token").GetString();
+        SignedIn(body.GetProperty("token").GetString(), email);
+        return null;
+    }
+
+    // ── Rackline Cloud (3.19) ──────────────────────────────────
+
+    /// <summary>Signs a company up; the server e-mails a code. Null when accepted, otherwise the server's message.</summary>
+    public Task<string?> SignupAsync(string company, string name, string email, string password, string language) =>
+        PostAsync("/api/cloud/signup", new { company, name, email, password, language });
+
+    /// <summary>A new code for a sign-up still waiting for one.</summary>
+    public Task<string?> ResendCodeAsync(string email) => PostAsync("/api/cloud/resend", new { email });
+
+    /// <summary>Confirms the sign-up with the e-mailed code and the sign-up's password; signs in like <see cref="LoginAsync"/>.</summary>
+    public async Task<string?> VerifySignupAsync(string email, string code, string password)
+    {
+        using var r = await _http.PostAsJsonAsync("/api/cloud/verify", new { email, code, password }).ConfigureAwait(false);
+        var (body, error) = await ReadAsync(r).ConfigureAwait(false);
+        if (error != null) return error;
+        SignedIn(body.GetProperty("token").GetString(), email);
+        return null;
+    }
+
+    /// <summary>Deletes the company's cloud account (Administrator, with the password); the server keeps it 30 days.</summary>
+    public async Task<string?> DeleteCloudAccountAsync(string password)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Delete, "/api/cloud/account") { Content = JsonContent.Create(new { password }) };
+        using var r = await _http.SendAsync(req).ConfigureAwait(false);
+        return (await ReadAsync(r).ConfigureAwait(false)).Error;
+    }
+
+    /// <summary>The company's data as a migration body (same shape as <see cref="MigrationBody"/>), for another server.</summary>
+    public async Task<string> ExportAsync()
+    {
+        using var r = await _http.GetAsync("/api/export").ConfigureAwait(false);
+        if (!r.IsSuccessStatusCode) throw new HttpRequestException((await ReadAsync(r).ConfigureAwait(false)).Error);
+        return await r.Content.ReadAsStringAsync().ConfigureAwait(false);
+    }
+
+    private static async Task<(JsonElement Body, string? Error)> ReadAsync(HttpResponseMessage r)
+    {
+        JsonElement body = default;
+        try { body = await r.Content.ReadFromJsonAsync<JsonElement>(Web).ConfigureAwait(false); }
+        catch (JsonException) { }
+        if (r.IsSuccessStatusCode) return (body, null);
+        return (body, body.ValueKind == JsonValueKind.Object && body.TryGetProperty("error", out var e) && e.GetString() is { Length: > 0 } text ? text : $"HTTP {(int)r.StatusCode}");
+    }
+
+    private void SignedIn(string? token, string email)
+    {
+        Token = token;
         Email = email;
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token);
-        return null;
     }
 
     /// <summary>Loads the database from the server and opens the notice channel.</summary>
@@ -159,7 +229,7 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
                 o.AccessTokenProvider = () => Task.FromResult(Token);
                 if (_transport.LongPolling) o.Transports = HttpTransportType.LongPolling;
                 // WebSockets do not go through the HTTP handler: the pinned certificate is checked here too.
-                else o.WebSocketConfiguration = ws => ws.RemoteCertificateValidationCallback = (_, cert, _, _) => CertificateMatches(cert, PinnedFingerprint);
+                else o.WebSocketConfiguration = ws => ws.RemoteCertificateValidationCallback = (_, cert, _, errors) => Accept(cert, errors);
             })
             .WithAutomaticReconnect(new[] { TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30) })
             .Build();

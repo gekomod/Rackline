@@ -258,7 +258,7 @@ public sealed class LoginViewModel : ObservableObject
         var s = _main.Store.Db.Settings;
         s.RememberedEmail = user.Email;
         s.RememberUntil = Remember ? DateTime.Now.AddDays(30) : null;
-        if (App.Client.IsServer) { App.Client.Mode = Infrastructure.ClientSettings.LocalMode; App.TrySaveClient(); }
+        if (App.Client.IsRemote) { App.Client.Mode = Infrastructure.ClientSettings.LocalMode; App.TrySaveClient(); }
         _main.StartSession(user);
     }
 }

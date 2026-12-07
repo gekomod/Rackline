@@ -12,14 +12,23 @@ public sealed class ClientSettings
 {
     public const string LocalMode = "local";
     public const string ServerMode = "server";
+    /// <summary>Rackline Cloud (3.19): a server run by the publisher, reached at <see cref="CloudUri"/>.</summary>
+    public const string CloudMode = "cloud";
+    public static readonly Uri DefaultCloud = new("https://cloud.rackline.pl/");
 
     public string Mode { get; set; } = LocalMode;
     public string? ServerUrl { get; set; }
     public string? PinnedFingerprint { get; set; }
     public string? ServerEmail { get; set; }
     public string? ClientOnly { get; set; }
+    /// <summary>Another cloud address (owner's test or own instance); null = <see cref="DefaultCloud"/>.</summary>
+    public string? CloudUrl { get; set; }
 
     public bool IsServer => Mode == ServerMode;
+    public bool IsCloud => Mode == CloudMode;
+    /// <summary>The database lives on Rackline Server or in Rackline Cloud.</summary>
+    public bool IsRemote => IsServer || IsCloud;
+    public Uri CloudUri() => CloudUrl is { Length: > 0 } u ? Data.RemoteBackend.ParseCloud(u) : DefaultCloud;
 
     public static string PathFor(string dataDirectory) => Path.Combine(dataDirectory, "client.json");
 
