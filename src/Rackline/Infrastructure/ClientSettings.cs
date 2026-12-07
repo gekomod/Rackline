@@ -23,6 +23,8 @@ public sealed class ClientSettings
     public string? ClientOnly { get; set; }
     /// <summary>Another cloud address (owner's test or own instance); null = <see cref="DefaultCloud"/>.</summary>
     public string? CloudUrl { get; set; }
+    /// <summary>A cloud address whose certificate is not trusted by the system: the fingerprint the user confirmed.</summary>
+    public string? CloudFingerprint { get; set; }
 
     public bool IsServer => Mode == ServerMode;
     public bool IsCloud => Mode == CloudMode;

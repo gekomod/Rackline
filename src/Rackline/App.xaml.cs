@@ -23,6 +23,8 @@ public partial class App : Application
     /// <summary>How this installation connects: the local database or Rackline Server (3.18).</summary>
     public static Infrastructure.ClientSettings Client { get; private set; } = new();
     private LocalStore? _localStore;
+    /// <summary>The database on this computer (also while signed in to a server or the cloud: moving it there).</summary>
+    public LocalStore? Local => _localStore;
     private RemoteBackend? _remote;
 
     protected override void OnStartup(StartupEventArgs e)

@@ -473,7 +473,21 @@ firmy → 409. Niepotwierdzone firmy są usuwane po 7 dniach (`CloudJanitor`, co
 - Wiersz poleceń: `rackline-server tenants list | block | unblock | delete | restore <id>` (działa też przy uruchomionej
   usłudze — nowe żądania i logowania sprawdzają rejestr; otwarte połączenia zamyka tylko API właściciela).
 
-Testy: `CloudTests`, `SignupTests`, `CloudMigrationTests`, `OwnerTests` w `tests\Rackline.Server.Tests`.
+**Aplikacja**
+
+- Logowanie: „Ten komputer” / „Własny serwer” / „Chmura Rackline”. Tryb zapisany w `client.json` jako `cloud`
+  (`CloudUrl` — inny adres niż domyślny `https://cloud.rackline.pl/`, port 443; `CloudFingerprint` — odcisk potwierdzony,
+  gdy certyfikat chmury nie ma zaufanego łańcucha).
+- Certyfikat: serwer jak w 3.18 tylko przez przypięty odcisk; chmura przez łańcuch systemowy (`RemoteBackend.TrustSystemChain`)
+  albo potwierdzony odcisk.
+- „Załóż konto firmy” → `/api/cloud/signup` → panel kodu (`/api/cloud/verify` z hasłem z formularza, „Wyślij kod ponownie”).
+  Logowanie na niepotwierdzoną firmę (`reason: "unverified"`) otwiera panel kodu. Po założeniu firmy, gdy lokalna baza ma
+  własne urządzenia, aplikacja proponuje „Przenieść dane z tego komputera do chmury?” (`/api/migrate` sesją administratora).
+- Ustawienia → Serwer Rackline w chmurze: „Przenieś dane do chmury”, „Przenieś na inny serwer…” (`/api/export` → zwykła
+  migracja na serwer kodem konfiguracji albo kontem administratora), „Usuń konto firmy w chmurze…” (hasło → `DELETE
+  /api/cloud/account`, aplikacja wraca do bazy lokalnej).
+
+Testy: `CloudTests`, `SignupTests`, `CloudMigrationTests`, `OwnerTests`, `CloudClientTests` w `tests\Rackline.Server.Tests`.
 
 ## Firmware serwerów Dell / HPE (3.14)
 
