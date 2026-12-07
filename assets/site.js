@@ -23,6 +23,11 @@
     var html = document.documentElement;
     html.dataset.lang = l;
     html.lang = l;
+    var en = document.body && document.body.getAttribute('data-title-en');
+    if (en) {
+      if (!html.dataset.titlePl) html.dataset.titlePl = document.title;
+      document.title = l === 'en' ? en : html.dataset.titlePl;
+    }
     var btns = document.querySelectorAll('[data-set-lang]');
     for (var i = 0; i < btns.length; i++) btns[i].setAttribute('aria-pressed', String(btns[i].getAttribute('data-set-lang') === l));
     render();

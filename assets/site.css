@@ -48,6 +48,7 @@ html[data-lang="pl"] [data-lang="en"], html[data-lang="en"] [data-lang="pl"] { d
 .nav a { color: var(--text); font-weight: 600; font-size: 15px; padding: 8px 12px; border-radius: 10px; display: inline-flex; align-items: center; gap: 7px; }
 .nav a:hover { color: var(--ink); background: var(--bg-soft); text-decoration: none; }
 .nav a[aria-current="page"] { color: var(--brand-dark); background: var(--brand-soft); }
+.nav .nav-dl { display: none; }
 .nav a img { width: 18px; height: 18px; border-radius: 5px; }
 .head-side { display: flex; align-items: center; gap: 12px; }
 .lang-toggle { display: inline-flex; padding: 3px; background: #f2f4f7; border-radius: 10px; }
@@ -94,7 +95,7 @@ html[data-lang="pl"] [data-lang="en"], html[data-lang="en"] [data-lang="pl"] { d
 .vendors { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 34px; align-items: center; }
 .vendor { display: inline-flex; align-items: center; gap: 9px; color: #344054; font-weight: 700; font-size: 16px; }
 .vendor img { width: 26px; height: 26px; }
-.vendor.wide img { width: 56px; height: 34px; }
+.vendor.wide img { width: 64px; height: 64px; margin: -19px 0; }
 
 /* Siatki i karty */
 .grid { display: grid; gap: 20px; }
@@ -105,6 +106,7 @@ html[data-lang="pl"] [data-lang="en"], html[data-lang="en"] [data-lang="pl"] { d
 .card.soon { border: 1px dashed #d0d5dd; }
 .card.hl { border: 2px solid #6366f1; box-shadow: 0 20px 50px rgba(79,70,229,.15); }
 .card h3 { margin-top: 4px; }
+.card h2 { font-size: 24px; }
 .card p:last-child { margin-bottom: 0; }
 .card .grow { flex: 1; }
 .card-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
@@ -135,13 +137,13 @@ html[data-lang="pl"] [data-lang="en"], html[data-lang="en"] [data-lang="pl"] { d
 .dl-file { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .dl-file:first-of-type { border-top: 0; }
 .dl-file .what b { display: block; color: var(--ink); }
-.dl-file .what span { font: 13px var(--mono); color: var(--muted); word-break: break-all; }
+.dl-file .what .fname { font: 13px var(--mono); color: var(--muted); word-break: break-all; }
 .sha { font: 12px var(--mono); color: var(--muted); word-break: break-all; margin-top: 10px; }
 .table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .table th, .table td { text-align: left; padding: 11px 0; border-top: 1px solid var(--line); vertical-align: top; }
 .table th { color: var(--ink); font-weight: 700; width: 34%; padding-right: 16px; }
 .table tr:first-child th, .table tr:first-child td { border-top: 0; }
-pre.code { background: #0f172a; color: #e2e8f0; padding: 14px 16px; border-radius: 12px; overflow-x: auto; margin: 10px 0 0; line-height: 1.55; white-space: pre; }
+pre.code { font-size: 12.5px; background: #0f172a; color: #e2e8f0; padding: 14px 16px; border-radius: 12px; overflow-x: auto; margin: 10px 0 0; line-height: 1.55; white-space: pre; }
 
 /* Kroki, FAQ */
 .steps { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 16px; }
@@ -211,6 +213,7 @@ pre.code { background: #0f172a; color: #e2e8f0; padding: 14px 16px; border-radiu
   .nav { display: none; position: absolute; left: 0; right: 0; top: 68px; background: #fff; border-bottom: 1px solid var(--line); flex-direction: column; align-items: stretch; padding: 10px 16px 16px; box-shadow: 0 16px 30px rgba(16,24,40,.08); }
   .site-head.open .nav { display: flex; }
   .nav a { padding: 12px; }
+  .nav .nav-dl { display: flex; color: var(--brand); }
   .head-side .btn { display: none; }
   .site-head.open .head-side .btn { display: none; }
 }
