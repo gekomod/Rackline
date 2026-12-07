@@ -109,6 +109,14 @@ public static class Auth
             if (host.Sessions.IsLocked(email)) return Error(429, L.T("Zbyt wiele nieudanych prób logowania — spróbuj ponownie za kilka minut."));
             // The cloud finds the company by the e-mail (unique in the whole cloud).
             var tenant = host.Registry?.TenantOfEmail(email) is { } id ? host.Registry.Find(id) : null;
+            // An unconfirmed company has no data yet (no folder, no key): its sign-up holds the password.
+            if (tenant is { Verified: null })
+            {
+                if (host.Registry!.SignupOf(tenant.Id) is { } pending && PasswordHasher.Verify(password, pending.PasswordSalt, pending.PasswordHash))
+                    return Error(403, L.T("Potwierdź adres e-mail kodem z wiadomości."));
+                host.Sessions.Failed(email);
+                return Error(401, L.T("Nieprawidłowy e-mail lub hasło."));
+            }
             var e = host.Engines == null ? host.Default : tenant == null ? null : await host.Engines.GetAsync(tenant.Id);
             if (e == null)
             {

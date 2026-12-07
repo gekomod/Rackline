@@ -15,14 +15,19 @@ public sealed class TenantEngines : IDisposable
     private readonly ILogger _secretLog;
     private readonly Func<IHubContext<RacklineHub>?> _clients;
     private readonly Dictionary<string, Task<Engine>> _engines = new();
+    /// <summary>Companies with report schedules or deadlines: kept loaded, their scheduler must run.</summary>
+    private readonly HashSet<string> _pinned = new();
+    private readonly TimeSpan _schedulerEvery;
     private readonly object _lock = new();
     private bool _disposed;
 
     /// <summary>Clock (UTC) of the idle check; replaceable in tests.</summary>
     public Func<DateTime> Now { get; set; } = () => DateTime.UtcNow;
 
-    public TenantEngines(CloudRegistry registry, ServerPaths paths, byte[] masterKey, ILogger log, ILogger secretLog, Func<IHubContext<RacklineHub>?> clients)
+    public TenantEngines(CloudRegistry registry, ServerPaths paths, byte[] masterKey, ILogger log, ILogger secretLog, Func<IHubContext<RacklineHub>?> clients,
+        TimeSpan? schedulerEvery = null)
     {
+        _schedulerEvery = schedulerEvery ?? TimeSpan.FromMinutes(1);
         _registry = registry;
         _paths = paths;
         _masterKey = masterKey;
@@ -64,7 +69,7 @@ public sealed class TenantEngines : IDisposable
         try
         {
             var key = TenantKeys.LoadOrCreate(_paths.KeyDir, id, _masterKey);
-            e = new Engine(new EngineOptions(id, DataDirOf(id), key, id, Polling: false, Receivers: false, SetupCodeFile: null), _log, _secretLog);
+            e = new Engine(new EngineOptions(id, DataDirOf(id), key, id, Polling: false, Receivers: false, SetupCodeFile: null, SchedulerEvery: _schedulerEvery), _log, _secretLog);
             await e.StartAsync();
             if (_clients() is { } clients) e.AttachClients(clients);
             var engine = e;
@@ -90,6 +95,8 @@ public sealed class TenantEngines : IDisposable
     {
         var db = e.Store.Db;
         _registry.SyncEmails(e.Id, db.Users.Select(u => u.Email));
+        var pin = db.ReportSchedules.Any(r => r.Enabled) || db.Deadlines.Count > 0;
+        lock (_lock) { if (pin) _pinned.Add(e.Id); else _pinned.Remove(e.Id); }
         var lic = Rackline.Services.Licensing.Current(db.Settings);
         _registry.UpdateStats(e.Id, new TenantStats(Rackline.Services.Licensing.CountDevices(db), db.Users.Count, lic.IsTrial ? lic.TierName + " (trial)" : lic.TierName));
     }
@@ -118,7 +125,7 @@ public sealed class TenantEngines : IDisposable
         List<Engine> idleOnes;
         lock (_lock)
         {
-            idleOnes = _engines.Values.Where(t => t.IsCompletedSuccessfully && now - t.Result.LastUsed > idle).Select(t => t.Result).ToList();
+            idleOnes = _engines.Values.Where(t => t.IsCompletedSuccessfully && now - t.Result.LastUsed > idle && !_pinned.Contains(t.Result.Id)).Select(t => t.Result).ToList();
             foreach (var e in idleOnes) _engines.Remove(e.Id);
         }
         foreach (var e in idleOnes) Close(e);
@@ -130,6 +137,7 @@ public sealed class TenantEngines : IDisposable
         Task<Engine>? task;
         lock (_lock)
         {
+            _pinned.Remove(id);
             if (!_engines.Remove(id, out task)) return;
         }
         if (task.IsCompleted) { if (task.IsCompletedSuccessfully) Close(task.Result); }

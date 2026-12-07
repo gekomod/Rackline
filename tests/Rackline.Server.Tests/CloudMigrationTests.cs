@@ -22,7 +22,7 @@ public sealed class CloudMigrationTests : IDisposable
     private async Task<(string Id, HttpClient Admin)> Company(string email)
     {
         Assert.Equal(HttpStatusCode.Accepted, (await _c.PostAsJsonAsync("/api/cloud/signup", new { company = "Firma " + email, name = "Założyciel", email, password = Password, language = "pl" })).StatusCode);
-        var r = await _c.PostAsJsonAsync("/api/cloud/verify", new { email, code = _s.Mail.LastCode(email) });
+        var r = await _c.PostAsJsonAsync("/api/cloud/verify", new { email, code = _s.Mail.LastCode(email), password = Password });
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         return (_s.Host.Registry!.TenantOfEmail(email)!, Client((await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!));
     }

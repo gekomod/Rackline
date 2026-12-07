@@ -24,7 +24,7 @@ public sealed class SignupTests : IDisposable
     private Task<HttpResponseMessage> Signup(string email, string password = Password) =>
         _c.PostAsJsonAsync("/api/cloud/signup", new { company = "Firma A", name = "Jan Kowalski", email, password, language = "pl" });
 
-    private Task<HttpResponseMessage> Verify(string email, string code) => _c.PostAsJsonAsync("/api/cloud/verify", new { email, code });
+    private Task<HttpResponseMessage> Verify(string email, string code, string password = Password) => _c.PostAsJsonAsync("/api/cloud/verify", new { email, code, password });
 
     private async Task<HttpClient> SignedUp(string email)
     {
@@ -67,16 +67,38 @@ public sealed class SignupTests : IDisposable
     }
 
     [Fact]
-    public async Task Signup_again_before_verifying_never_replaces_the_password()
+    public async Task Code_works_only_with_the_password_of_its_signup()
     {
-        await Signup("jan@firma-a.pl");
+        // Someone signs up first on another person's e-mail; the owner of the inbox signs up later.
+        await Signup("jan@firma-a.pl", "haslo-napastnika");
+        var attackerCode = _s.Mail.LastCode("jan@firma-a.pl");
         Signups.Now = () => DateTime.UtcNow.AddMinutes(2);
-        Assert.Equal(HttpStatusCode.Accepted, (await Signup("jan@firma-a.pl", "haslo-napastnika")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await Verify("jan@firma-a.pl", _s.Mail.LastCode("jan@firma-a.pl"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await Signup("jan@firma-a.pl")).StatusCode);
+        var code = _s.Mail.LastCode("jan@firma-a.pl");
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Verify("jan@firma-a.pl", code, "haslo-napastnika")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _c.PostAsJsonAsync("/api/cloud/verify", new { email = "jan@firma-a.pl", code })).StatusCode);
+        if (attackerCode != code) Assert.Equal(HttpStatusCode.BadRequest, (await Verify("jan@firma-a.pl", attackerCode)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Verify("jan@firma-a.pl", code)).StatusCode);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await _c.PostAsJsonAsync("/api/login", new { email = "jan@firma-a.pl", password = "haslo-napastnika" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await _c.PostAsJsonAsync("/api/login", new { email = "jan@firma-a.pl", password = Password })).StatusCode);
         Assert.Single(Registry.All());
+    }
+
+    [Fact]
+    public async Task A_signup_gets_at_most_five_codes()
+    {
+        await Signup("jan@firma-a.pl");
+        for (var i = 1; i <= 4; i++)
+        {
+            Signups.Now = () => DateTime.UtcNow.AddMinutes(2 * i);
+            Assert.Equal(HttpStatusCode.Accepted, (await _c.PostAsJsonAsync("/api/cloud/resend", new { email = "jan@firma-a.pl" })).StatusCode);
+        }
+        Assert.Equal(5, _s.Mail.Sent.Count(m => m.Kind == "code"));
+        Signups.Now = () => DateTime.UtcNow.AddMinutes(20);
+        Assert.Equal((HttpStatusCode)429, (await _c.PostAsJsonAsync("/api/cloud/resend", new { email = "jan@firma-a.pl" })).StatusCode);
+        Assert.Equal(5, _s.Mail.Sent.Count(m => m.Kind == "code"));
     }
 
     [Fact]

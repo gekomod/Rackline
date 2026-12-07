@@ -17,7 +17,7 @@ public sealed record TenantStats(int Devices, int Users, string Plan);
 
 /// <summary>A sign-up waiting for its code: the administrator's account (password hash only) and the code's hash.</summary>
 public sealed record Signup(string TenantId, string Name, string PasswordSalt, string PasswordHash, string Language,
-    string CodeSalt, string CodeHash, DateTime CodeExpires, int Attempts, DateTime LastSent);
+    string CodeSalt, string CodeHash, DateTime CodeExpires, int Attempts, DateTime LastSent, int Codes = 0);
 
 /// <summary>
 /// cloud.db — the index of the cloud's companies and of every account's e-mail (an e-mail belongs to one company in the
@@ -38,7 +38,7 @@ public sealed class CloudRegistry : IDisposable
             CREATE TABLE IF NOT EXISTS emails (email TEXT PRIMARY KEY COLLATE NOCASE, tenant TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS emails_tenant ON emails(tenant);
             CREATE TABLE IF NOT EXISTS signups (tenant TEXT PRIMARY KEY, name TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL,
-              language TEXT NOT NULL, code_salt TEXT NOT NULL, code_hash TEXT NOT NULL, code_expires TEXT NOT NULL, attempts INTEGER NOT NULL, last_sent TEXT NOT NULL);
+              language TEXT NOT NULL, code_salt TEXT NOT NULL, code_hash TEXT NOT NULL, code_expires TEXT NOT NULL, attempts INTEGER NOT NULL, last_sent TEXT NOT NULL, codes INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS stats (tenant TEXT PRIMARY KEY, devices INTEGER NOT NULL, users INTEGER NOT NULL, plan TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS owners (email TEXT PRIMARY KEY COLLATE NOCASE, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, created TEXT NOT NULL);
             """);
@@ -196,20 +196,20 @@ public sealed class CloudRegistry : IDisposable
     public void SaveSignup(Signup s)
     {
         lock (_lock)
-            Exec("INSERT OR REPLACE INTO signups VALUES ($t, $n, $ps, $ph, $l, $cs, $ch, $ce, $a, $ls)", ("$t", s.TenantId), ("$n", s.Name),
+            Exec("INSERT OR REPLACE INTO signups VALUES ($t, $n, $ps, $ph, $l, $cs, $ch, $ce, $a, $ls, $co)", ("$t", s.TenantId), ("$n", s.Name),
                 ("$ps", s.PasswordSalt), ("$ph", s.PasswordHash), ("$l", s.Language), ("$cs", s.CodeSalt), ("$ch", s.CodeHash),
-                ("$ce", Text(s.CodeExpires)), ("$a", s.Attempts), ("$ls", Text(s.LastSent)));
+                ("$ce", Text(s.CodeExpires)), ("$a", s.Attempts), ("$ls", Text(s.LastSent)), ("$co", s.Codes));
     }
 
     public Signup? SignupOf(string tenantId)
     {
         lock (_lock)
         {
-            using var c = Command("SELECT tenant, name, password_salt, password_hash, language, code_salt, code_hash, code_expires, attempts, last_sent FROM signups WHERE tenant = $t");
+            using var c = Command("SELECT tenant, name, password_salt, password_hash, language, code_salt, code_hash, code_expires, attempts, last_sent, codes FROM signups WHERE tenant = $t");
             c.Parameters.AddWithValue("$t", tenantId);
             using var r = c.ExecuteReader();
             return r.Read() ? new Signup(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6),
-                Time(r.GetValue(7))!.Value, r.GetInt32(8), Time(r.GetValue(9))!.Value) : null;
+                Time(r.GetValue(7))!.Value, r.GetInt32(8), Time(r.GetValue(9))!.Value, r.GetInt32(10)) : null;
         }
     }
 

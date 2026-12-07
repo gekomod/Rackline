@@ -266,7 +266,7 @@ public sealed class CloudTests : IDisposable
     public async Task Blocked_or_unverified_company_cannot_sign_in()
     {
         var (tb, _) = await Company("Firma B", "admin@b.pl");
-        await Company("Firma C", "admin@c.pl", verified: false);
+        await _s.CreateClient().PostAsJsonAsync("/api/cloud/signup", new { company = "Firma C", name = "C", email = "admin@c.pl", password = Password, language = "pl" });
         Registry.Update(tb with { Blocked = DateTime.UtcNow });
         var c = _s.CreateClient();
 
@@ -277,6 +277,66 @@ public sealed class CloudTests : IDisposable
         Assert.Equal(HttpStatusCode.Forbidden, unverified.StatusCode);
         Assert.Equal("Potwierdź adres e-mail kodem z wiadomości.", (await unverified.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
         Assert.Equal(HttpStatusCode.Unauthorized, (await c.PostAsJsonAsync("/api/login", new { email = "nikt@x.pl", password = Password })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Cloud_never_connects_to_devices_itself()
+    {
+        var (_, ea) = await Company("Firma A", "admin@a.pl");
+        await ea.Thread.InvokeAsync(() => { ea.Store.Db.Devices.Add(new Device { Host = "127.0.0.1", Ip = "127.0.0.1", Client = "Klient" }); ea.Store.Save(); });
+        var a = await Login("admin@a.pl");
+        Assert.Equal(HttpStatusCode.Conflict, (await a.PostAsync("/api/devices/127.0.0.1/backup", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Scheduled_reports_run_in_the_cloud_and_leave_no_file()
+    {
+        using var s = new TestServer(cloud: true);
+        s.Settings["Rackline:Cloud:SchedulerSeconds"] = "1";
+        s.CreateClient();
+        try
+        {
+            var t = s.Host.Registry!.Create("Firma R", "admin@r.pl");
+            var e = await s.Host.Engines!.GetAsync(t.Id);
+            var client = "Klient-" + Guid.NewGuid().ToString("N")[..8];
+            var schedule = new ReportSchedule { Client = client, Recipients = "odbiorca@r.pl", Period = "weekly" };
+            await e.Thread.InvokeAsync(() => { e.Store.Db.ReportSchedules.Add(schedule); e.Store.Save(); });
+
+            var deadline = DateTime.UtcNow.AddSeconds(30);
+            while (await e.Thread.InvokeAsync(() => schedule.LastError) == null && DateTime.UtcNow < deadline) await Task.Delay(250);
+
+            Assert.NotNull(await e.Thread.InvokeAsync(() => schedule.LastError));   // tried: no SMTP set up
+            var temp = Path.Combine(Path.GetTempPath(), "Rackline-raporty");
+            Assert.Empty(Directory.Exists(temp) ? Directory.GetFiles(temp, "*" + client + "*", SearchOption.AllDirectories) : Array.Empty<string>());
+        }
+        finally { s.Dispose(); s.DeleteFiles(); }
+    }
+
+    [Fact]
+    public async Task Company_with_report_schedules_stays_loaded()
+    {
+        var (ta, ea) = await Company("Firma A", "admin@a.pl");
+        var (tb, _) = await Company("Firma B", "admin@b.pl");
+        await ea.Thread.InvokeAsync(() => { ea.Store.Db.ReportSchedules.Add(new ReportSchedule { Recipients = "x@a.pl" }); ea.Store.Save(); });
+        Engines.Now = () => DateTime.UtcNow.AddHours(2);
+        Engines.UnloadIdle(TimeSpan.FromMinutes(30));
+        Assert.True(Engines.IsLoaded(ta.Id));
+        Assert.False(Engines.IsLoaded(tb.Id));
+    }
+
+    [Fact]
+    public async Task Sign_in_on_an_unconfirmed_company_creates_no_files()
+    {
+        var c = _s.CreateClient();
+        Assert.Equal(HttpStatusCode.Accepted, (await c.PostAsJsonAsync("/api/cloud/signup", new { company = "Firma P", name = "Jan", email = "jan@p.pl", password = "dlugie-haslo-1", language = "pl" })).StatusCode);
+        var id = Registry.TenantOfEmail("jan@p.pl")!;
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.PostAsJsonAsync("/api/login", new { email = "jan@p.pl", password = "zle-haslo-123" })).StatusCode);
+        var right = await c.PostAsJsonAsync("/api/login", new { email = "jan@p.pl", password = "dlugie-haslo-1" });
+        Assert.Equal(HttpStatusCode.Forbidden, right.StatusCode);
+        Assert.Equal("Potwierdź adres e-mail kodem z wiadomości.", (await right.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+        Assert.False(Directory.Exists(Path.Combine(_s.DataDir, "tenants", id)));
+        Assert.False(File.Exists(TenantKeys.FileOf(_s.KeyDir, id)));
     }
 
     [Fact]

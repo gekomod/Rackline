@@ -77,8 +77,10 @@ public static partial class DataApi
         }).RequirePermission(Access.Console);
 
         // "Pobierz teraz" in the app: the server makes the backup (its credentials, its folder) and the rows reach every app.
-        api.MapPost("/devices/{host}/backup", async (string host, Engine e) =>
+        api.MapPost("/devices/{host}/backup", async (string host, Engine e, ServerHost server) =>
         {
+            // The cloud never connects to a company's devices (nor to its own network): the company's collector does.
+            if (server.Cloud) return Error(409, L.T("W chmurze kopie konfiguracji wykonuje kolektor w sieci firmy."));
             var run = await e.Thread.InvokeAsync(() => e.Store.Db.Devices.FirstOrDefault(x => x.Host == host) is { } d ? e.Hub.Backups.RunAsync(d) : null);
             if (run == null) return Results.NotFound();
             var o = await run;

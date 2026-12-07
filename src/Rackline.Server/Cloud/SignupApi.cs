@@ -8,7 +8,8 @@ using Rackline.Services;
 namespace Rackline.Server.Cloud;
 
 public sealed record SignupRequest(string? Company, string? Name, string? Email, string? Password, string? Language);
-public sealed record VerifyRequest(string? Email, string? Code);
+/// <param name="Password">The password of the sign-up the code was sent for: a code alone (an inbox) never sets someone else's password.</param>
+public sealed record VerifyRequest(string? Email, string? Code, string? Password);
 public sealed record EmailRequest(string? Email);
 public sealed record DeleteAccountRequest(string? Password);
 
@@ -22,6 +23,8 @@ public sealed class CloudSignups
     public static readonly TimeSpan ResendAfter = TimeSpan.FromSeconds(60);
     public static readonly TimeSpan DeleteAfter = TimeSpan.FromDays(30);
     public const int MaxAttempts = 5;
+    /// <summary>Codes one sign-up may get (with 5 tries each); then it waits for the 7-day clean-up.</summary>
+    public const int MaxCodes = 5;
     public const int MinPassword = 10;
 
     private readonly ServerHost _host;
@@ -64,7 +67,7 @@ public sealed class CloudSignups
     private Signup WithNewCode(Signup s, string code)
     {
         var (salt, hash) = HashCode(code);
-        return s with { CodeSalt = salt, CodeHash = hash, CodeExpires = Now() + CodeLife, Attempts = 0, LastSent = Now() };
+        return s with { CodeSalt = salt, CodeHash = hash, CodeExpires = Now() + CodeLife, Attempts = 0, LastSent = Now(), Codes = s.Codes + 1 };
     }
 
     private static bool IsEmail(string e) => e.Length <= 254 && e.IndexOf('@') is > 0 and var at && at < e.Length - 1 && !e.Any(char.IsWhiteSpace);
@@ -95,15 +98,16 @@ public sealed class CloudSignups
         {
             if (Registry.TenantOfEmail(email) is { } id)
             {
-                // A sign-up waiting for its code keeps its password (no one else may set it): the code is sent again.
-                if (Registry.Find(id) is { Verified: null } && Registry.SignupOf(id) is { } pending)
+                // A sign-up waiting for its code is replaced by the newest one (company, name, password) with a new code; the
+                // code works only together with that password, so whoever signed up first on someone's e-mail gains nothing.
+                if (Registry.Find(id) is { Verified: null } tenant && Registry.SignupOf(id) is { } pending)
                 {
-                    if (Now() - pending.LastSent >= ResendAfter)
-                    {
-                        var code = NewCode();
-                        Registry.SaveSignup(WithNewCode(pending, code));
-                        send = () => _mail.SendCodeAsync(email, code, pending.Language);
-                    }
+                    if (Now() - pending.LastSent < ResendAfter || pending.Codes >= MaxCodes) return TooSoon(pending);
+                    var (salt, hash) = PasswordHasher.Hash(password);
+                    var code = NewCode();
+                    Registry.Update(tenant with { Company = company });
+                    Registry.SaveSignup(WithNewCode(pending with { Name = name, PasswordSalt = salt, PasswordHash = hash, Language = language }, code));
+                    send = () => _mail.SendCodeAsync(email, code, language);
                 }
                 else send = () => _mail.SendAlreadyRegisteredAsync(email, language);
             }
@@ -122,17 +126,22 @@ public sealed class CloudSignups
         return Results.Json(new { }, statusCode: StatusCodes.Status202Accepted);
     }
 
+    private static IResult TooSoon(Signup pending) => pending.Codes >= MaxCodes
+        ? Error(429, L.T("Wysłano już zbyt wiele kodów dla tego adresu — spróbuj ponownie za kilka dni."))
+        : Error(429, L.T("Poczekaj minutę przed ponownym wysłaniem kodu."));
+
     public async Task<IResult> VerifyAsync(VerifyRequest req)
     {
         var email = req.Email?.Trim() ?? "";
         var code = req.Code?.Trim() ?? "";
+        var password = req.Password ?? "";
         await _gate.WaitAsync();
         try
         {
             if (Registry.TenantOfEmail(email) is not { } id || Registry.Find(id) is not { Verified: null } tenant || Registry.SignupOf(id) is not { } pending)
                 return Error(400, L.T("Nieprawidłowy kod."));
             if (Now() > pending.CodeExpires || pending.Attempts >= MaxAttempts) return Error(410, L.T("Kod wygasł — wyślij nowy."));
-            if (!Matches(pending, code))
+            if (!Matches(pending, code) || !PasswordHasher.Verify(password, pending.PasswordSalt, pending.PasswordHash))
             {
                 Registry.SaveSignup(pending with { Attempts = pending.Attempts + 1 });
                 return Error(400, L.T("Nieprawidłowy kod."));
@@ -172,7 +181,7 @@ public sealed class CloudSignups
         {
             if (Registry.TenantOfEmail(email) is { } id && Registry.Find(id) is { Verified: null } && Registry.SignupOf(id) is { } pending)
             {
-                if (Now() - pending.LastSent < ResendAfter) return Error(429, L.T("Poczekaj minutę przed ponownym wysłaniem kodu."));
+                if (Now() - pending.LastSent < ResendAfter || pending.Codes >= MaxCodes) return TooSoon(pending);
                 var code = NewCode();
                 Registry.SaveSignup(WithNewCode(pending, code));
                 send = () => _mail.SendCodeAsync(email, code, pending.Language);

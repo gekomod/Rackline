@@ -10,7 +10,9 @@ namespace Rackline.Server;
 /// <summary>One company's engine (3.19): its data folder and key, the database thread and the services.</summary>
 /// <param name="Id">"default" on a single-company server; the company id in the cloud.</param>
 /// <param name="SetupCodeFile">Where the one-time migration code is written while there is no account (null: no code, the cloud).</param>
-public sealed record EngineOptions(string Id, string DataDir, byte[] DataKey, string InstallId, bool Polling, bool Receivers, string? SetupCodeFile);
+/// <param name="SchedulerEvery">Without polling (the cloud): how often reports and deadlines are checked (the poller does it otherwise).</param>
+public sealed record EngineOptions(string Id, string DataDir, byte[] DataKey, string InstallId, bool Polling, bool Receivers, string? SetupCodeFile,
+    TimeSpan? SchedulerEvery = null);
 
 /// <summary>
 /// The Rackline engine of one company: the encrypted database and the same services the app runs — polling, backups,
@@ -41,6 +43,7 @@ public sealed class Engine : IDisposable
     /// <summary>Last request, connection or work for the company (UTC) — idle engines are unloaded in the cloud.</summary>
     public DateTime LastUsed { get; private set; } = DateTime.UtcNow;
     private IHubContext<RacklineHub>? _clients;
+    private IUiTimer? _scheduler;
     private bool _processWide;
 
     public Engine(EngineOptions o, ILogger log, ILogger? secretLog = null)
@@ -137,6 +140,11 @@ public sealed class Engine : IDisposable
             Hub.Notifier.ShowToast = (title, text, error) => Send("toast", title, text, error);
             if (_o.Receivers) Hub.Receiver.Restart();
             if (_o.Polling) Hub.Poller.Start();
+            else if (_o.SchedulerEvery is { } every)
+            {
+                _scheduler = Thread.CreateTimer(every, () => Hub.Scheduler.TickAsync());
+                _scheduler.Start();
+            }
         });
     }
 
@@ -174,7 +182,7 @@ public sealed class Engine : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
-        try { if (Hub != null) Thread.Invoke(() => Hub.Dispose()); }
+        try { if (Hub != null) Thread.Invoke(() => { _scheduler?.Stop(); Hub.Dispose(); }); }
         catch (Exception ex) { _log.LogError(ex, "Stopping the engine"); }
         Thread.Dispose();
         _lock?.Dispose();

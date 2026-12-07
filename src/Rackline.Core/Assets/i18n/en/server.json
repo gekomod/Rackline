@@ -99,5 +99,7 @@
  "Konto firmy zostało usunięte.": "The company account has been deleted.",
  "Bazę można przenieść tylko do nowej firmy w chmurze (bez urządzeń i innych kont).": "A database can be moved only into a new company in the cloud (no devices or other accounts).",
  "Adresy e-mail są już używane w innej firmie: {0}. Nic nie zmieniono.": "These e-mail addresses are already used in another company: {0}. Nothing was changed.",
- "Eksport danych firmy przez {0}": "Company data exported by {0}"
+ "Eksport danych firmy przez {0}": "Company data exported by {0}",
+ "Wysłano już zbyt wiele kodów dla tego adresu — spróbuj ponownie za kilka dni.": "Too many codes have been sent to this address — try again in a few days.",
+ "W chmurze kopie konfiguracji wykonuje kolektor w sieci firmy.": "In the cloud, configuration backups are made by the collector in the company's network."
 }

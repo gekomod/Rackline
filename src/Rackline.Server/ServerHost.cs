@@ -77,7 +77,8 @@ public sealed class ServerHost : IDisposable
         else
         {
             Registry = new CloudRegistry(Paths.CloudFile, Derive("cloud"));
-            Engines = new TenantEngines(Registry, Paths, DataKey, log, _secretLog, () => _clients);
+            Engines = new TenantEngines(Registry, Paths, DataKey, log, _secretLog, () => _clients,
+                TimeSpan.FromSeconds(Math.Max(1, config.GetValue("Rackline:Cloud:SchedulerSeconds", 60))));
             Janitor = new CloudJanitor(this, log);
         }
     }
