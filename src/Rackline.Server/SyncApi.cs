@@ -114,9 +114,34 @@ public sealed class RacklineHub : Hub
     {
         var http = Context.GetHttpContext();
         if (http != null && Auth.BearerToken(http) is { } token && _host.Sessions.Touch(token) is { } session)
+        {
             await Groups.AddToGroupAsync(Context.ConnectionId, "t:" + session.TenantId);
+            _host.Connections.Add(session.TenantId, Context);
+        }
         else Context.Abort();
         await base.OnConnectedAsync();
+    }
+
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        _host.Connections.Remove(Context.ConnectionId);
+        return base.OnDisconnectedAsync(exception);
+    }
+}
+
+/// <summary>The apps' open hub connections by company: a blocked or deleted company is disconnected at once.</summary>
+public sealed class HubConnections
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Tenant, HubCallerContext Context)> _all = new();
+
+    public void Add(string tenantId, HubCallerContext context) => _all[context.ConnectionId] = (tenantId, context);
+    public void Remove(string connectionId) => _all.TryRemove(connectionId, out _);
+
+    /// <summary>Closes every connection of the company.</summary>
+    public void Abort(string tenantId)
+    {
+        foreach (var (id, c) in _all)
+            if (c.Tenant == tenantId && _all.TryRemove(id, out _)) c.Context.Abort();
     }
 }
 

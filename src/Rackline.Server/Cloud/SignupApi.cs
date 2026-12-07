@@ -195,6 +195,7 @@ public sealed class CloudSignups
         if (Registry.Find(e.Id) is not { } tenant) return Error(404, "");
         Registry.Update(tenant with { DeleteAfter = Now() + DeleteAfter });
         _host.Sessions.CloseTenant(e.Id);
+        _host.Connections.Abort(e.Id);
         _log.LogInformation("Cloud company {Id} deleted by its administrator; data purged after {Days} days", e.Id, DeleteAfter.TotalDays);
         return Results.Json(new { }, statusCode: StatusCodes.Status202Accepted);
     }

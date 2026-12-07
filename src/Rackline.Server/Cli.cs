@@ -12,10 +12,11 @@ namespace Rackline.Server;
 ///   version · id (installation ID for license keys) · init-admin &lt;e-mail&gt; [name] (password from standard input)
 ///   · recover &lt;recovery key&gt; (a copied or restored data directory on a new machine)
 ///   · health (exit code 0 when the local server answers — container health checks).
+///   Rackline cloud (3.19): owner-add &lt;e-mail&gt; (password from standard input) · tenants list|block|unblock|delete|restore &lt;id&gt;.
 /// </summary>
 public static class Cli
 {
-    private static readonly string[] Commands = { "version", "--version", "id", "health", "init-admin", "recover", "help", "--help" };
+    private static readonly string[] Commands = { "version", "--version", "id", "health", "init-admin", "recover", "owner-add", "tenants", "help", "--help" };
 
     public static bool IsCommand(string arg) => Commands.Contains(arg, StringComparer.OrdinalIgnoreCase);
 
@@ -43,6 +44,10 @@ public static class Cli
                     return Health(output, config);
                 case "init-admin":
                     return InitAdmin(args, input, output, config);
+                case "owner-add":
+                    return OwnerAdd(args, input, output, config);
+                case "tenants":
+                    return Tenants(args, output, config);
                 case "recover":
                 {
                     if (args.Length < 2) { output.WriteLine("Usage: rackline-server recover <recovery key>"); return 2; }
@@ -53,6 +58,7 @@ public static class Cli
                 }
                 default:
                     output.WriteLine("rackline-server [version | id | health | init-admin <e-mail> [name] | recover <recovery key>]");
+                    output.WriteLine("Rackline cloud: rackline-server [owner-add <e-mail> | tenants list | tenants block|unblock|delete|restore <id>]");
                     output.WriteLine("Without a command: runs the server (port 8743, see appsettings.json).");
                     return 0;
             }
@@ -89,6 +95,62 @@ public static class Cli
     }
 
     private static ServerHost Open(IConfiguration config) => new(config, NullLogger<ServerHost>.Instance);
+
+    private const string CloudOnly = "This command works only in a Rackline cloud (Rackline:Cloud:Enabled=true).";
+
+    private static int OwnerAdd(string[] args, TextReader input, TextWriter output, IConfiguration config)
+    {
+        if (!config.GetValue("Rackline:Cloud:Enabled", false)) { output.WriteLine(CloudOnly); return 2; }
+        if (args.Length < 2 || !args[1].Contains('@')) { output.WriteLine("Usage: rackline-server owner-add <e-mail>  (password from standard input)"); return 2; }
+        output.WriteLine("Password (at least 12 characters):");
+        var password = input.ReadLine() ?? "";
+        if (password.Length < 12) { output.WriteLine("The password is too short."); return 2; }
+        using var host = Open(config);
+        host.Registry!.SetOwner(args[1].Trim(), password);
+        if (host.PendingRecoveryKey is { } key)
+        {
+            output.WriteLine("New cloud. RECOVERY KEY — write it down, it is shown only now:");
+            output.WriteLine("  " + key);
+        }
+        output.WriteLine($"Cloud owner {args[1].Trim()} saved.");
+        return 0;
+    }
+
+    /// <summary>The cloud's companies: list, block / unblock (sign-in refused at once), delete (purged after 30 days) / restore.</summary>
+    private static int Tenants(string[] args, TextWriter output, IConfiguration config)
+    {
+        if (!config.GetValue("Rackline:Cloud:Enabled", false)) { output.WriteLine(CloudOnly); return 2; }
+        var action = args.Length > 1 ? args[1].ToLowerInvariant() : "list";
+        using var host = Open(config);
+        var registry = host.Registry!;
+        if (action == "list")
+        {
+            var all = registry.All();
+            output.WriteLine($"{all.Count} companies");
+            foreach (var t in all)
+            {
+                var state = t.DeleteAfter is { } d ? $"deleted (purged {d:yyyy-MM-dd})" : t.Blocked != null ? "blocked" : t.Verified == null ? "unconfirmed" : "active";
+                var stats = registry.StatsOf(t.Id);
+                output.WriteLine($"{t.Id}  {t.Company}  {t.AdminEmail}  {state}  devices {stats?.Devices ?? 0}  users {stats?.Users ?? 0}  {stats?.Plan}  created {t.Created:yyyy-MM-dd}");
+            }
+            return 0;
+        }
+        if (args.Length < 3 || action is not ("block" or "unblock" or "delete" or "restore"))
+        {
+            output.WriteLine("Usage: rackline-server tenants list | tenants block|unblock|delete|restore <id>");
+            return 2;
+        }
+        if (registry.Find(args[2].Trim()) is not { } tenant) { output.WriteLine($"No company {args[2]}."); return 2; }
+        registry.Update(action switch
+        {
+            "block" => tenant with { Blocked = DateTime.UtcNow },
+            "unblock" => tenant with { Blocked = null },
+            "delete" => tenant with { DeleteAfter = DateTime.UtcNow + Cloud.CloudSignups.DeleteAfter },
+            _ => tenant with { DeleteAfter = null },
+        });
+        output.WriteLine($"{tenant.Company} ({tenant.Id}): {action} done.");
+        return 0;
+    }
 
     private static int InitAdmin(string[] args, TextReader input, TextWriter output, IConfiguration config)
     {

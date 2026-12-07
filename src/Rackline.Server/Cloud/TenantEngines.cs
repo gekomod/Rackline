@@ -70,8 +70,8 @@ public sealed class TenantEngines : IDisposable
             var engine = e;
             await e.Thread.InvokeAsync(() =>
             {
-                engine.Store.Saved += () => _registry.SyncEmails(id, engine.Store.Db.Users.Select(u => u.Email));
-                _registry.SyncEmails(id, engine.Store.Db.Users.Select(u => u.Email));
+                engine.Store.Saved += () => Index(engine);
+                Index(engine);
             });
             _log.LogInformation("Company {Id} loaded", id);
             return e;
@@ -83,6 +83,21 @@ public sealed class TenantEngines : IDisposable
             e?.Dispose();
             throw;
         }
+    }
+
+    /// <summary>The cloud's index after a save: the company's e-mails and the counts the owner sees.</summary>
+    private void Index(Engine e)
+    {
+        var db = e.Store.Db;
+        _registry.SyncEmails(e.Id, db.Users.Select(u => u.Email));
+        var lic = Rackline.Services.Licensing.Current(db.Settings);
+        _registry.UpdateStats(e.Id, new TenantStats(Rackline.Services.Licensing.CountDevices(db), db.Users.Count, lic.IsTrial ? lic.TierName + " (trial)" : lic.TierName));
+    }
+
+    /// <summary>When the company's engine was last used, if it is loaded.</summary>
+    public DateTime? LastUsedOf(string id)
+    {
+        lock (_lock) return _engines.TryGetValue(id, out var t) && t.IsCompletedSuccessfully ? t.Result.LastUsed : null;
     }
 
     /// <summary>Connects the loaded engines to the apps' notification hub.</summary>

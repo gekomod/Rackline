@@ -53,7 +53,11 @@ SyncApi.Map(app);
 DataApi.Map(app);
 Migration.Map(app);
 ExportApi.Map(app);
-if (app.Services.GetRequiredService<ServerHost>().Cloud) Rackline.Server.Cloud.SignupApi.Map(app);
+if (app.Services.GetRequiredService<ServerHost>().Cloud)
+{
+    Rackline.Server.Cloud.SignupApi.Map(app);
+    Rackline.Server.Cloud.OwnerApi.Map(app);
+}
 app.MapGet("/api/health", (ServerHost h) => Results.Ok(new { version = AppInfo.Version, installId = h.InstallId, fingerprint = h.Fingerprint }));
 
 app.Lifetime.ApplicationStopped.Register(() => app.Services.GetRequiredService<ServerHost>().Dispose());

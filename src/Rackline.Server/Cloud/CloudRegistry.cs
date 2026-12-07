@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 using Rackline.Data;
+using Rackline.Services;
 
 namespace Rackline.Server.Cloud;
 
@@ -10,6 +11,9 @@ namespace Rackline.Server.Cloud;
 /// <param name="Blocked">Blocked by the cloud owner (no sign-in, sessions closed).</param>
 /// <param name="DeleteAfter">Deleted by its administrator: the data is removed after this time.</param>
 public sealed record Tenant(string Id, string Company, string AdminEmail, DateTime Created, DateTime? Verified, DateTime? Blocked, DateTime? DeleteAfter, DateTime LastActive);
+
+/// <summary>What the owner sees of a company's data: counts and plan, updated on every save (never hosts, addresses or names).</summary>
+public sealed record TenantStats(int Devices, int Users, string Plan);
 
 /// <summary>A sign-up waiting for its code: the administrator's account (password hash only) and the code's hash.</summary>
 public sealed record Signup(string TenantId, string Name, string PasswordSalt, string PasswordHash, string Language,
@@ -35,6 +39,8 @@ public sealed class CloudRegistry : IDisposable
             CREATE INDEX IF NOT EXISTS emails_tenant ON emails(tenant);
             CREATE TABLE IF NOT EXISTS signups (tenant TEXT PRIMARY KEY, name TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL,
               language TEXT NOT NULL, code_salt TEXT NOT NULL, code_hash TEXT NOT NULL, code_expires TEXT NOT NULL, attempts INTEGER NOT NULL, last_sent TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS stats (tenant TEXT PRIMARY KEY, devices INTEGER NOT NULL, users INTEGER NOT NULL, plan TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS owners (email TEXT PRIMARY KEY COLLATE NOCASE, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, created TEXT NOT NULL);
             """);
     }
 
@@ -182,6 +188,7 @@ public sealed class CloudRegistry : IDisposable
             {
                 Exec("DELETE FROM emails WHERE tenant = $id", ("$id", id));
                 Exec("DELETE FROM signups WHERE tenant = $id", ("$id", id));
+                Exec("DELETE FROM stats WHERE tenant = $id", ("$id", id));
                 Exec("DELETE FROM tenants WHERE id = $id", ("$id", id));
             });
     }
@@ -209,6 +216,47 @@ public sealed class CloudRegistry : IDisposable
     public void DeleteSignup(string tenantId)
     {
         lock (_lock) Exec("DELETE FROM signups WHERE tenant = $t", ("$t", tenantId));
+    }
+
+    public void UpdateStats(string tenantId, TenantStats stats)
+    {
+        lock (_lock)
+            Exec("INSERT OR REPLACE INTO stats VALUES ($t, $d, $u, $p)", ("$t", tenantId), ("$d", stats.Devices), ("$u", stats.Users), ("$p", stats.Plan));
+    }
+
+    public TenantStats? StatsOf(string tenantId)
+    {
+        lock (_lock)
+        {
+            using var c = Command("SELECT devices, users, plan FROM stats WHERE tenant = $t");
+            c.Parameters.AddWithValue("$t", tenantId);
+            using var r = c.ExecuteReader();
+            return r.Read() ? new TenantStats(r.GetInt32(0), r.GetInt32(1), r.GetString(2)) : null;
+        }
+    }
+
+    /// <summary>Creates the cloud owner's account or sets its new password.</summary>
+    public void SetOwner(string email, string password)
+    {
+        var (salt, hash) = PasswordHasher.Hash(password);
+        lock (_lock)
+            Exec("INSERT INTO owners VALUES ($e, $s, $h, $c) ON CONFLICT(email) DO UPDATE SET password_salt = $s, password_hash = $h",
+                ("$e", Normalize(email)), ("$s", salt), ("$h", hash), ("$c", Text(DateTime.UtcNow)));
+    }
+
+    /// <summary>True when the e-mail is an owner's and the password is right.</summary>
+    public bool VerifyOwner(string email, string password)
+    {
+        string? salt = null, hash = null;
+        lock (_lock)
+        {
+            using var c = Command("SELECT password_salt, password_hash FROM owners WHERE email = $e");
+            c.Parameters.AddWithValue("$e", Normalize(email));
+            using var r = c.ExecuteReader();
+            if (r.Read()) (salt, hash) = (r.GetString(0), r.GetString(1));
+        }
+        if (salt == null) { PasswordHasher.Hash(password); return false; }   // the same work: no hint which e-mails are owners
+        return PasswordHasher.Verify(password, salt, hash);
     }
 
     public void Dispose()

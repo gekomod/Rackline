@@ -24,6 +24,9 @@ public sealed class ServerHost : IDisposable
     public string Fingerprint { get; }
     public bool Cloud { get; }
     public SessionStore Sessions { get; } = new();
+    /// <summary>Sessions of the cloud owner (separate: an owner's token never opens a company's API, nor the reverse).</summary>
+    public SessionStore OwnerSessions { get; } = new();
+    public HubConnections Connections { get; } = new();
     /// <summary>The recovery key made on the first start: shown once (log, administrator's security page), never stored.</summary>
     public string? PendingRecoveryKey { get; private set; }
     /// <summary>The only engine of a single-company server; null in the cloud.</summary>
@@ -110,6 +113,18 @@ public sealed class ServerHost : IDisposable
     }
 
     public void AcknowledgeRecoveryKey() => PendingRecoveryKey = null;
+
+    /// <summary>
+    /// The company stops working at once (blocked, deleted): its sessions end, its apps get "blocked" and are disconnected,
+    /// its engine is unloaded. New requests and sign-ins are refused by the registry.
+    /// </summary>
+    public void Disconnect(string tenantId)
+    {
+        Sessions.CloseTenant(tenantId);
+        _ = _clients?.Clients.Group("t:" + tenantId).SendCoreAsync("blocked", Array.Empty<object?>());
+        Connections.Abort(tenantId);
+        Engines?.Unload(tenantId);
+    }
 
     private Microsoft.AspNetCore.SignalR.IHubContext<RacklineHub>? _clients;
     internal Microsoft.AspNetCore.SignalR.IHubContext<RacklineHub>? Clients => _clients;
