@@ -31,6 +31,8 @@ public sealed class CloudSignups
     private readonly ICloudMailer _mail;
     private readonly ILogger _log;
     private readonly bool _trustProxy;
+    /// <summary>Rackline:Cloud:Mailer=none — a cloud without SMTP: a sign-up is confirmed at once, no code.</summary>
+    private readonly bool _instant;
     private readonly RateLimit _limit = new((TimeSpan.FromHours(1), 3), (TimeSpan.FromDays(1), 10));
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -43,6 +45,7 @@ public sealed class CloudSignups
         _mail = mail;
         _log = log;
         _trustProxy = config.GetValue("Rackline:Cloud:TrustProxy", false);
+        _instant = config["Rackline:Cloud:Mailer"] == "none";
     }
 
     private CloudRegistry Registry => _host.Registry!;
@@ -91,6 +94,7 @@ public sealed class CloudSignups
         if (password.Length < MinPassword) return Error(400, L.T($"Hasło musi mieć co najmniej {MinPassword} znaków."));
         if (company.Length > 200 || name.Length > 200) return Error(400, L.T("Nazwa firmy lub imię i nazwisko są za długie."));
         if (!_limit.TryTake(address, Now())) return Error(429, L.T("Zbyt wiele rejestracji z tego adresu — spróbuj ponownie później."));
+        if (_instant) return await SignupInstantAsync(company, name, email, password, language);
 
         Func<Task>? send = null;
         await _gate.WaitAsync();
@@ -126,6 +130,27 @@ public sealed class CloudSignups
         return Results.Json(new { }, statusCode: StatusCodes.Status202Accepted);
     }
 
+    /// <summary>Without SMTP: the company is created and confirmed at once (a taken e-mail is refused openly — nothing can be mailed).</summary>
+    private async Task<IResult> SignupInstantAsync(string company, string name, string email, string password, string language)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var (salt, hash) = PasswordHasher.Hash(password);
+            Tenant tenant;
+            if (Registry.TenantOfEmail(email) is { } id)
+            {
+                if (Registry.Find(id) is not { Verified: null } waiting) return Error(409, L.T("Ten adres e-mail ma już konto w chmurze — zaloguj się."));
+                tenant = waiting with { Company = company };
+                Registry.Update(tenant);
+            }
+            else tenant = Registry.Create(company, email);
+            _log.LogInformation("Cloud sign-up without e-mail check: company {Id}", tenant.Id);
+            return await ConfirmAsync(tenant, email, new Signup(tenant.Id, name, salt, hash, language, "", "", default, 0, default));
+        }
+        finally { _gate.Release(); }
+    }
+
     private static IResult TooSoon(Signup pending) => pending.Codes >= MaxCodes
         ? Error(429, L.T("Wysłano już zbyt wiele kodów dla tego adresu — spróbuj ponownie za kilka dni."))
         : Error(429, L.T("Poczekaj minutę przed ponownym wysłaniem kodu."));
@@ -147,29 +172,36 @@ public sealed class CloudSignups
                 return Error(400, L.T("Nieprawidłowy kod."));
             }
 
-            var e = await _host.Engines!.GetAsync(id);
-            var user = await e.Thread.InvokeAsync(() =>
-            {
-                var db = e.Store.Db;
-                var u = db.Users.FirstOrDefault(x => string.Equals(x.Email, email, StringComparison.OrdinalIgnoreCase));
-                if (u == null)
-                {
-                    u = new User { Email = email, Name = pending.Name, Role = "Administrator", Scope = "Wszyscy klienci", State = "Aktywne" };
-                    db.Users.Add(u);
-                }
-                (u.PasswordSalt, u.PasswordHash) = (pending.PasswordSalt, pending.PasswordHash);
-                db.Settings.Language = pending.Language;
-                if (!Licensing.TrialUsed(db.Settings)) Licensing.StartTrial(db.Settings);
-                e.Store.Save();
-                return u;
-            });
-            Registry.Update(tenant with { Verified = Now(), LastActive = Now() });
-            Registry.DeleteSignup(id);
-            var (token, expires) = _host.Sessions.Open(id, user.Email);
-            _log.LogInformation("Cloud sign-up confirmed: company {Id}", id);
-            return Results.Ok(new { token, expires, user = Auth.Info(user) });
+            return await ConfirmAsync(tenant, email, pending);
         }
         finally { _gate.Release(); }
+    }
+
+    /// <summary>Makes the sign-up's company real: its administrator, language and Pro trial; signs them in. Called under the gate.</summary>
+    private async Task<IResult> ConfirmAsync(Tenant tenant, string email, Signup pending)
+    {
+        var id = tenant.Id;
+        var e = await _host.Engines!.GetAsync(id);
+        var user = await e.Thread.InvokeAsync(() =>
+        {
+            var db = e.Store.Db;
+            var u = db.Users.FirstOrDefault(x => string.Equals(x.Email, email, StringComparison.OrdinalIgnoreCase));
+            if (u == null)
+            {
+                u = new User { Email = email, Name = pending.Name, Role = "Administrator", Scope = "Wszyscy klienci", State = "Aktywne" };
+                db.Users.Add(u);
+            }
+            (u.PasswordSalt, u.PasswordHash) = (pending.PasswordSalt, pending.PasswordHash);
+            db.Settings.Language = pending.Language;
+            if (!Licensing.TrialUsed(db.Settings)) Licensing.StartTrial(db.Settings);
+            e.Store.Save();
+            return u;
+        });
+        Registry.Update(tenant with { Verified = Now(), LastActive = Now() });
+        Registry.DeleteSignup(id);
+        var (token, expires) = _host.Sessions.Open(id, user.Email);
+        _log.LogInformation("Cloud sign-up confirmed: company {Id}", id);
+        return Results.Ok(new { token, expires, user = Auth.Info(user) });
     }
 
     public async Task<IResult> ResendAsync(EmailRequest req)

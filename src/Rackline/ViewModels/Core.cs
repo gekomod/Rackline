@@ -341,12 +341,43 @@ public sealed class LoginViewModel : ObservableObject
         App.TrySaveClient();
         var local = _main.Store;
         (System.Windows.Application.Current as App)?.UseRemote(backend);
-        if (newCompany && SettingsViewModel.HasLocalDevices(local.Db)) _main.AfterShell = s => SettingsViewModel.OfferMoveToCloud(s, local);
+        if (newCompany)
+        {
+            var summary = AccountSummary(Company.Trim(), FullName.Trim(), user.Email, uri, DateTime.Now);
+            var file = AccountFileName(Company.Trim());
+            var offerMove = SettingsViewModel.HasLocalDevices(local.Db);
+            _main.AfterShell = s => s.ShowDialog(new TextDialogViewModel(s, L.T("Zapamiętaj te dane"),
+                L.T("Konto firmy w chmurze Rackline jest gotowe. Zapisz te dane albo je skopiuj — przydadzą się przy logowaniu na innym komputerze. Hasła tu nie ma: zapamiętaj je osobno."),
+                summary, file, L.T("Tekst (*.txt)|*.txt"), L.T("Zapisz .txt…"),
+                offerMove ? () => SettingsViewModel.OfferMoveToCloud(s, local) : null));
+        }
         _main.StartSession(user);
         return true;
     }
 
     // ── Sign-up ──
+
+    /// <summary>The new cloud account's data to keep (shown once after the sign-up) — never the password.</summary>
+    public static string AccountSummary(string company, string name, string email, Uri cloud, DateTime created) => string.Join(Environment.NewLine,
+        L.T("Rackline — konto firmy w chmurze"),
+        "",
+        L.T($"Firma: {company}"),
+        L.T($"Administrator: {name}"),
+        L.T($"Login (e-mail): {email}"),
+        L.T($"Adres chmury: {cloud}"),
+        L.T($"Założone: {created:yyyy-MM-dd HH:mm}"),
+        "",
+        L.T("Logowanie: aplikacja Rackline → „Chmura Rackline” → e-mail i hasło."),
+        L.T("Hasło: to, które podano przy zakładaniu konta (nie jest zapisane w tym pliku)."),
+        "");
+
+    /// <summary>"rackline-chmura-&lt;company&gt;.txt" with characters a file name cannot hold replaced.</summary>
+    public static string AccountFileName(string company)
+    {
+        var bad = System.IO.Path.GetInvalidFileNameChars();
+        var safe = new string(company.Select(c => bad.Contains(c) ? '-' : c).ToArray()).Trim(' ', '.', '-');
+        return $"rackline-chmura-{(safe.Length > 0 ? safe : "konto")}.txt";
+    }
 
     /// <summary>"Załóż konto": checks the form, sends it, opens the code panel.</summary>
     public async Task SignupAsync(string password, string repeat)
@@ -360,21 +391,31 @@ public sealed class LoginViewModel : ObservableObject
         if (password != repeat) { Error = L.T("Hasła nie są takie same."); return; }
         if (Target() is not { } target) return;
         Busy = true;
+        RemoteBackend? backend = NewBackend(target.Uri, target.Pinned, cloud: true);
         try
         {
-            await using var backend = NewBackend(target.Uri, target.Pinned, cloud: true);
             if (await backend.SignupAsync(Company.Trim(), FullName.Trim(), Email.Trim(), password, L.Language) is { } error) { Error = error; return; }
+            // A cloud without SMTP confirms the company at once: no code panel.
+            if (backend.Token != null)
+            {
+                if (await FinishAsync(backend, target.Uri, cloud: true, newCompany: true)) backend = null;
+                return;
+            }
             _signupPassword = password;
             _codeSent = true;
             Code = "";
             Panel = CodePanel;
             OnPropertyChanged(nameof(Subtitle));
         }
-        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
         {
             Error = ConnectError(true, ex);
         }
-        finally { Busy = false; }
+        finally
+        {
+            Busy = false;
+            if (backend != null) { try { await backend.DisposeAsync(); } catch (Exception) { /* closing */ } }
+        }
     }
 
     private async Task ResendAsync()

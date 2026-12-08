@@ -48,6 +48,20 @@ public sealed class CloudClientTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Signup_in_a_cloud_without_mail_signs_in_at_once()
+    {
+        _s.Settings["Rackline:Cloud:Mailer"] = "none";
+        var c = Client();
+
+        Assert.Null(await c.SignupAsync("Firma N", "Jan Nowak", "jan@n.pl", Password, "pl"));
+
+        Assert.NotNull(c.Token);
+        Assert.Equal("jan@n.pl", c.Email);
+        await c.ConnectAsync();
+        Assert.Contains(await _ui.InvokeAsync(() => c.Db.Users.Select(u => u.Email).ToList()), e => e == "jan@n.pl");
+    }
+
+    [Fact]
     public async Task Wrong_code_returns_the_server_message()
     {
         var c = Client();

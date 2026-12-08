@@ -59,6 +59,7 @@ public sealed class ServerHost : IDisposable
         {
             PendingRecoveryKey = recovery;
             _secretLog.LogWarning("Rackline Server: new encrypted database. RECOVERY KEY (shown once, write it down — needed to move or restore the server): {RecoveryKey}", recovery);
+            if (Cloud) SaveRecoveryKey(recovery);
         }
 
         Certificate = config["Rackline:Certificate:Path"] is { Length: > 0 } own
@@ -114,6 +115,20 @@ public sealed class ServerHost : IDisposable
     }
 
     public void AcknowledgeRecoveryKey() => PendingRecoveryKey = null;
+
+    /// <summary>The cloud has no admin app to show its recovery key: it is also written to recovery-key.txt in the key folder
+    /// (owner-only), to be copied somewhere safe and deleted.</summary>
+    private void SaveRecoveryKey(string recovery)
+    {
+        var file = Path.Combine(Paths.KeyDir, "recovery-key.txt");
+        try
+        {
+            File.WriteAllText(file, $"Rackline cloud — RECOVERY KEY (needed to move or restore the cloud; copy it somewhere safe and delete this file):{Environment.NewLine}{recovery}{Environment.NewLine}");
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            _log.LogWarning("Rackline cloud: recovery key saved to {File} — copy it somewhere safe and delete the file", file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log.LogError(ex, "Recovery key not saved to {File}", file); }
+    }
 
     /// <summary>
     /// The company stops working at once (blocked, deleted): its sessions end, its apps get "blocked" and are disconnected,

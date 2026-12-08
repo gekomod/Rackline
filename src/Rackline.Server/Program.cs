@@ -22,7 +22,8 @@ builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 builder.Services.AddSingleton(sp => new ServerHost(builder.Configuration, sp.GetRequiredService<ILogger<Engine>>(),   // 3.18 log category, kept for log filters
     sp.GetRequiredService<ILoggerFactory>().CreateLogger(Engine.SecretsLogCategory), sp.GetRequiredService<ILoggerFactory>()));
 builder.Services.AddHostedService<HostService>();
-// Rackline cloud (Rackline:Cloud:Enabled): sign-up codes by the cloud's SMTP, or only to the console log (Rackline:Cloud:Mailer=log).
+// Rackline cloud (Rackline:Cloud:Enabled): sign-up codes by the cloud's SMTP, or only to the console log (Rackline:Cloud:Mailer=log);
+// Mailer=none — no SMTP and no codes: a sign-up is confirmed at once (CloudSignups).
 builder.Services.AddSingleton<Rackline.Server.Cloud.ICloudMailer>(sp => builder.Configuration["Rackline:Cloud:Mailer"] == "log"
     ? new Rackline.Server.Cloud.LogCloudMailer(sp.GetRequiredService<ILoggerFactory>().CreateLogger(Engine.SecretsLogCategory))
     : new Rackline.Server.Cloud.SmtpCloudMailer(builder.Configuration));

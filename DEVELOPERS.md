@@ -432,10 +432,12 @@ działa dokładnie jak 3.18: jedna firma, te same pliki i klucze, te same odpowi
 | `Rackline:Cloud:Enabled` | `true` włącza chmurę |
 | `Rackline:Cloud:Smtp:Host`, `Port`, `User`, `Password`, `From`, `Ssl` | SMTP chmury do kodów rejestracji (domyślnie port 587 + STARTTLS, `Ssl=true` → 465) |
 | `Rackline:Cloud:Mailer=log` | tylko do testów: kod rejestracji trafia do logu konsoli (kategoria `Rackline.Server.Secrets`), nic nie jest wysyłane |
+| `Rackline:Cloud:Mailer=none` | chmura bez SMTP: rejestracja bez kodu — `/api/cloud/signup` od razu zakłada i potwierdza firmę i zwraca 200 `{token, expires, user}` (zajęty e-mail → 409); aplikacja pokazuje wtedy okno „Zapamiętaj te dane” (Kopiuj / Zapisz .txt, bez hasła) |
 | `Rackline:Cloud:TrustProxy` | `true` za odwrotnym proxy: adres klienta (limity rejestracji) z pierwszego wpisu `X-Forwarded-For` |
 
 **Układ danych**
 
+- Klucz odzyskiwania nowej chmury trafia też do `recovery-key.txt` w folderze kluczy (tylko właściciel) — skopiuj go w bezpieczne miejsce i usuń plik.
 - `cloud.db` (SQLCipher, klucz HKDF z klucza głównego, „rackline-cloud”): firmy, indeks e-mail → firma (e-mail jest unikalny
   w całej chmurze), oczekujące rejestracje (tylko skróty hasła i kodu), liczniki dla właściciela, konta właściciela.
 - `tenants/<id>/` — układ katalogu danych 3.18 (rackline.db, history.db, configs, backups) zaszyfrowany kluczem firmy;

@@ -470,11 +470,14 @@ public static class RouterOsTime
 /// <summary>Read-only text (e.g. a generated configuration) with Copy and Save.</summary>
 public sealed class TextDialogViewModel
 {
+    /// <param name="saveLabel">The Save button (default "Zapisz .conf…").</param>
+    /// <param name="onClose">Runs after the dialog closes (e.g. the next dialog).</param>
     public TextDialogViewModel(ShellViewModel shell, string title, string message, string text, string fileName,
-        string? filter = null)
+        string? filter = null, string? saveLabel = null, Action? onClose = null)
     {
         filter ??= L.T("Konfiguracja WireGuard (*.conf)|*.conf|Tekst (*.txt)|*.txt");
         Title = title; Message = message; Text = text;
+        SaveLabel = saveLabel ?? L.T("Zapisz .conf…");
         CopyCommand = new RelayCommand(() =>
         {
             try { System.Windows.Clipboard.SetText(text); shell.ShowToast(L.T("Skopiowano do schowka")); }
@@ -489,12 +492,13 @@ public sealed class TextDialogViewModel
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
             { shell.ShowToast(L.T($"Nie udało się zapisać pliku: {ex.Message}"), true); }
         });
-        CloseCommand = shell.CloseDialogCommand;
+        CloseCommand = onClose == null ? shell.CloseDialogCommand : new RelayCommand(() => { shell.CloseDialog(); onClose(); });
     }
 
     public string Title { get; }
     public string Message { get; }
     public string Text { get; }
+    public string SaveLabel { get; }
     public RelayCommand CopyCommand { get; }
     public RelayCommand SaveCommand { get; }
     public RelayCommand CloseCommand { get; }

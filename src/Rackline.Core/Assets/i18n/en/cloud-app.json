@@ -60,5 +60,18 @@
  "Usuń konto firmy w chmurze…": "Delete the company account in the cloud…",
  "Porównaj odcisk certyfikatu z odciskiem podanym przez operatora tej chmury. Zaufaj tylko, jeśli są identyczne.": "Compare the certificate fingerprint with the one given by the operator of this cloud. Trust it only if they are identical.",
  "Certyfikat chmury Rackline nie jest zaufany — połączenie przerwane, hasło nie zostało wysłane. Sprawdź sieć (np. publiczne Wi-Fi, serwer pośredniczący) i spróbuj ponownie.": "The Rackline Cloud certificate is not trusted — the connection was stopped and the password was not sent. Check your network (e.g. public Wi-Fi, a proxy) and try again.",
- "Wpisz kod z wiadomości wysłanej na {0}. Jeśli wygasł, wyślij nowy.": "Enter the code from the e-mail sent to {0}. If it has expired, send a new one."
+ "Wpisz kod z wiadomości wysłanej na {0}. Jeśli wygasł, wyślij nowy.": "Enter the code from the e-mail sent to {0}. If it has expired, send a new one.",
+ "Zapamiętaj te dane": "Keep these details",
+ "Konto firmy w chmurze Rackline jest gotowe. Zapisz te dane albo je skopiuj — przydadzą się przy logowaniu na innym komputerze. Hasła tu nie ma: zapamiętaj je osobno.": "Your company's Rackline Cloud account is ready. Save or copy these details — you will need them to sign in on another computer. The password is not here: keep it separately.",
+ "Tekst (*.txt)|*.txt": "Text (*.txt)|*.txt",
+ "Zapisz .txt…": "Save .txt…",
+ "Rackline — konto firmy w chmurze": "Rackline — company cloud account",
+ "Firma: {0}": "Company: {0}",
+ "Administrator: {0}": "Administrator: {0}",
+ "Login (e-mail): {0}": "Login (e-mail): {0}",
+ "Adres chmury: {0}": "Cloud address: {0}",
+ "Założone: {0}": "Created: {0}",
+ "Logowanie: aplikacja Rackline → „Chmura Rackline” → e-mail i hasło.": "Sign in: Rackline app → “Rackline Cloud” → e-mail and password.",
+ "Hasło: to, które podano przy zakładaniu konta (nie jest zapisane w tym pliku).": "Password: the one entered when creating the account (not stored in this file).",
+ "Ten adres e-mail ma już konto w chmurze — zaloguj się.": "This e-mail address already has a cloud account — sign in."
 }

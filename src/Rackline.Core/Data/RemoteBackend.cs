@@ -161,9 +161,18 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
 
     // ── Rackline Cloud (3.19) ──────────────────────────────────
 
-    /// <summary>Signs a company up; the server e-mails a code. Null when accepted, otherwise the server's message.</summary>
-    public Task<string?> SignupAsync(string company, string name, string email, string password, string language) =>
-        PostAsync("/api/cloud/signup", new { company, name, email, password, language });
+    /// <summary>
+    /// Signs a company up. Null when accepted, otherwise the server's message. The server e-mails a code — or, in a cloud
+    /// without SMTP, confirms the company at once: then this client is signed in (<see cref="Token"/> set) as after a code.
+    /// </summary>
+    public async Task<string?> SignupAsync(string company, string name, string email, string password, string language)
+    {
+        using var r = await _http.PostAsJsonAsync("/api/cloud/signup", new { company, name, email, password, language }).ConfigureAwait(false);
+        var (body, error) = await ReadAsync(r).ConfigureAwait(false);
+        if (error != null) return error;
+        if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("token", out var token) && token.GetString() is { Length: > 0 } t) SignedIn(t, email);
+        return null;
+    }
 
     /// <summary>A new code for a sign-up still waiting for one.</summary>
     public Task<string?> ResendCodeAsync(string email) => PostAsync("/api/cloud/resend", new { email });
