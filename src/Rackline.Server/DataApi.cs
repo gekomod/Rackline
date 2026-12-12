@@ -95,6 +95,17 @@ public static partial class DataApi
             Results.Ok(e.Hub.History.Events(from, to, host, kind, client, search, Math.Clamp(limit ?? 1000, 1, 20000))));
         api.MapGet("/history/sightings", (string? mac, string? ip, string? name, int? limit, Engine e) =>
             Results.Ok(e.Hub.History.FindSightings(mac, ip, name, Math.Clamp(limit ?? 300, 1, 5000))));
+        api.MapGet("/history/usage", (string host, DateTime from, DateTime to, Engine e) => Results.Ok(e.Hub.History.Usage(host, from, to)));
+        api.MapGet("/history/speedtests", (int minutes, Engine e) => Results.Ok(e.Hub.History.SpeedTests(TimeSpan.FromMinutes(Math.Clamp(minutes, 1, 60 * 24 * 400)))));
+        // "Testuj teraz" in the app: the server measures its own link (in the cloud there is no company link to measure).
+        api.MapPost("/speedtest", async (Engine e, ServerHost server) =>
+        {
+            if (server.Cloud) return Error(409, L.T("W chmurze test prędkości wykonuje kolektor w sieci firmy."));
+            var r = await e.Hub.Poller.Speed.RunAsync();
+            return r == null ? Error(409, L.T("Test prędkości już trwa.")) : Results.Ok(r);
+        }).RequirePermission(Access.Operate);
+        api.MapGet("/history/quality", (string target, int minutes, int? maxPoints, Engine e) =>
+            Results.Ok(e.Hub.History.Quality(target, TimeSpan.FromMinutes(Math.Clamp(minutes, 1, 60 * 24 * 90)), Math.Clamp(maxPoints ?? 240, 2, 2000))));
 
         api.MapGet("/configs/{host}", (string host, Engine e) =>
         {

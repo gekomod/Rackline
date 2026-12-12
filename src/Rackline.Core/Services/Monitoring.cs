@@ -170,6 +170,11 @@ public sealed class PollingService : IDisposable
     private readonly SemaphoreSlim _wake = new(0);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, int> _failures = new();
+    /// <summary>Internet link quality (measured every round here, or sent by the company's collector).</summary>
+    public LinkQuality Quality => _quality;
+    private readonly LinkQuality _quality;
+    /// <summary>Internet speed test (scheduled here, or "Testuj teraz").</summary>
+    public SpeedTest Speed { get; }
     private DateTime _lastFlush = DateTime.Now;
     private bool _started;
 
@@ -179,6 +184,8 @@ public sealed class PollingService : IDisposable
         _metrics = metrics;
         _backups = backups;
         _ui = ui;
+        _quality = new LinkQuality(store, metrics, ui);
+        Speed = new SpeedTest(store, metrics, ui);
     }
 
     /// <summary>Raised on the UI thread after each polling round.</summary>
@@ -209,6 +216,8 @@ public sealed class PollingService : IDisposable
                 if (settings.PollingEnabled) await PollAsync(null);
                 await _backups.RunScheduledAsync();
                 if (ServiceHub.Current?.Scheduler is { } scheduler) await scheduler.TickAsync();
+                await _quality.RunAsync(_cts.Token);
+                _ = Task.Run(() => Speed.TickAsync(_cts.Token));   // a test takes ~20 s: not in the way of polling
                 // Automatic discovery runs in the background (a scan can take a minute).
                 if (ServiceHub.Current?.Discovery is { IsDue: true, IsRunning: false } discovery)
                     _ = Task.Run(() => discovery.RunAsync(_cts.Token));
@@ -237,9 +246,7 @@ public sealed class PollingService : IDisposable
             await Parallel.ForEachAsync(targets, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = _cts.Token },
                 async (t, _) => await PollOneAsync(t.Device, t.Cred, timeout));
 
-            LastRun = DateTime.Now;
-            if ((DateTime.Now - _lastFlush).TotalMinutes >= 5) { _metrics.Flush(); _lastFlush = DateTime.Now; }
-            await _ui.InvokeAsync(() => { _store.Save(); Completed?.Invoke(); });
+            await FinishRoundAsync();
         }
         finally
         {
@@ -248,7 +255,12 @@ public sealed class PollingService : IDisposable
         }
     }
 
-    private async Task PollOneAsync(Device d, CredentialProfile? cred, int timeout)
+    /// <summary>
+    /// Reads one device over the network (SNMP, REST, SSH, Xiaomi, checks, hypervisors, Redfish, ping) without touching the
+    /// database: what the device taught (certificate, REST endpoint, SSH host key) goes to <paramref name="learn"/>. The
+    /// polling loop and the cloud collector (3.20) both use it; <see cref="RecordAsync"/> stores and applies the reading.
+    /// </summary>
+    public static async Task<Reading> ReadAsync(Device d, CredentialProfile? cred, int timeout, DeviceLearn learn, CancellationToken ct)
     {
         DeviceProbe.Result? result = null;
         string? error = null;
@@ -260,8 +272,8 @@ public sealed class PollingService : IDisposable
             {
                 // Background poll: trust the certificate on first use, never accept a changed one silently.
                 result = await MikroTikRest.CollectAsync(d, cred, d.Live, Math.Max(timeout, 5000),
-                    (stored, _) => stored == null, tp => _ui.Invoke(() => { d.CertThumbprint = tp; }),
-                    onEndpoint: (port, https) => _ui.Invoke(() => { d.RestPort = port; d.RestHttps = https; }));
+                    (stored, _) => stored == null, learn.Cert,
+                    onEndpoint: learn.Endpoint);
             }
             catch (RestException ex) { error = ex.Message; }
             catch (Exception ex) { error = "REST API: " + ex.Message; }
@@ -278,21 +290,21 @@ public sealed class PollingService : IDisposable
             else
                 try
                 {
-                    result = await Task.Run(() => SshProbe.Collect(d, cred, d.Live, (stored, _) => stored == null, fp => _ui.Invoke(() => d.HostKey = fp)));
+                    result = await Task.Run(() => SshProbe.Collect(d, cred, d.Live, (stored, _) => stored == null, learn.HostKey));
                 }
                 catch (Exception ex) { error = "SSH: " + SshConnector.Describe(ex); }
         }
         else if (d.Access == "check")
         {
-            try { result = await ServiceProbe.RunAsync(d, _cts.Token); }
+            try { result = await ServiceProbe.RunAsync(d, ct); }
             catch (ServiceCheckException ex) { error = ex.Message; }
-            catch (Exception ex) when (ex is not OperationCanceledException || !_cts.IsCancellationRequested) { error = ex.Message; }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) { error = ex.Message; }
         }
         else if (d.Access == "hv")
         {
             try
             {
-                result = await HypervisorProbe.CollectAsync(d, cred, tp => _ui.Invoke(() => { d.CertThumbprint = tp; }), timeout);
+                result = await HypervisorProbe.CollectAsync(d, cred, learn.Cert, timeout);
                 // Hypervisor hosts with SNMP too: keep the network interfaces from SNMP when it answers
                 if (d.SnmpEnabled && (cred?.CommunityEnc != null || cred?.SnmpVersion == "v3"))
                     try { var snmp = await Task.Run(() => DeviceProbe.Collect(d, cred, d.Live, timeout)); result.Live.Interfaces = snmp.Live.Interfaces; result.Live.Neighbors = snmp.Live.Neighbors; }
@@ -318,7 +330,7 @@ public sealed class PollingService : IDisposable
         if (d.Access is "snmp" or "ping" && RedfishProbe.CanUse(d, cred))
         {
             var target = result?.Live ?? new DeviceLive { Time = DateTime.Now, SysName = d.Live?.SysName ?? "", UptimeSeconds = 0 };
-            await RedfishProbe.EnrichAsync(d, cred!, target, d.Live, tp => _ui.Invoke(() => { d.CertThumbprint = tp; }));
+            await RedfishProbe.EnrichAsync(d, cred!, target, d.Live, learn.Cert);
             if (result == null && target.RedfishTime != null && target.RedfishError == null)
             {
                 result = new DeviceProbe.Result(target, d.SysDescr ?? (target.HardwareModel is { } hm ? L.T($"Kontroler serwera · {hm}") : L.T("Kontroler serwera (Redfish)")));
@@ -335,6 +347,30 @@ public sealed class PollingService : IDisposable
             catch (Exception ex) when (ex is PingException or ArgumentException) { }
         }
 
+        return new Reading(result, error, pingOk);
+    }
+
+    /// <summary>End of a round (here, or of readings sent by the company's collector): saves and tells the apps.</summary>
+    public async Task FinishRoundAsync()
+    {
+        LastRun = DateTime.Now;
+        if ((DateTime.Now - _lastFlush).TotalMinutes >= 5) { _metrics.Flush(); _lastFlush = DateTime.Now; }
+        await _ui.InvokeAsync(() => { _store.Save(); Completed?.Invoke(); });
+    }
+
+    private async Task PollOneAsync(Device d, CredentialProfile? cred, int timeout)
+    {
+        var learn = new DeviceLearn(
+            tp => _ui.Invoke(() => { d.CertThumbprint = tp; }),
+            (port, https) => _ui.Invoke(() => { d.RestPort = port; d.RestHttps = https; }),
+            fp => _ui.Invoke(() => d.HostKey = fp));
+        await RecordAsync(d, await ReadAsync(d, cred, timeout, learn, _cts.Token));
+    }
+
+    /// <summary>Stores a reading (history, data usage, sightings) and applies it to the device (status, alerts, events).</summary>
+    public async Task RecordAsync(Device d, Reading reading)
+    {
+        var (result, error, pingOk) = (reading.Result, reading.Error, reading.PingOk);
         if (result != null)
         {
             var l = result.Live;
@@ -344,6 +380,27 @@ public sealed class PollingService : IDisposable
             var before = d.Live?.Clients.Where(c => c.DownBps + c.UpBps > 0).Select(c => c.Mac).ToHashSet() ?? new HashSet<string>();
             foreach (var c in l.Clients.Where(c => c.DownBps + c.UpBps > 0 || before.Contains(c.Mac)))
                 _metrics.Add(HistoryStore.ClientKey(d.Host, c.Mac), new MetricSample(t, null, null, null, null, c.DownBps, c.UpBps));
+            // 3.20: data usage per day and devices new to the network (before this reading is recorded as a sighting).
+            if (l.Clients.Count > 0)
+                try
+                {
+                    var previous = d.Live?.Clients is { Count: > 0 } pc ? pc : null;
+                    var seconds = previous != null ? (l.Time - d.Live!.Time).TotalSeconds : 0;
+                    var over = new List<(NetClient, long)>();
+                    var limitGb = await _ui.InvokeAsync(() => _store.Db.Settings.UsageAlertGb);
+                    var monthStart = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+                    var used = ClientWatch.UsageDeltas(previous, l.Clients, seconds);
+                    foreach (var (c, down, up) in used) _metrics.AddUsage(d.Host, c.Mac, c.Name, DateTime.Today, down, up);
+                    if (limitGb > 0 && used.Count > 0)
+                    {
+                        var month = _metrics.Usage(d.Host, monthStart, DateTime.Today).ToDictionary(u => u.Mac, u => u.Total);
+                        foreach (var (c, _, _) in used)
+                            if (month.TryGetValue(c.Mac.ToLowerInvariant(), out var total) && total >= limitGb * 1e9) over.Add((c, total));
+                    }
+                    var fresh = ClientWatch.NewClients(previous, l.Clients, _metrics.KnownMac);
+                    if (fresh.Count > 0 || over.Count > 0) await _ui.InvokeAsync(() => ClientWatch.Alert(_store.Db, d, fresh, over));
+                }
+                catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException) { }
             try
             {
                 string Port(int ifIndex) => l.Interfaces.FirstOrDefault(i => i.Index == ifIndex)?.Name ?? (ifIndex > 0 ? "ifIndex " + ifIndex : "");

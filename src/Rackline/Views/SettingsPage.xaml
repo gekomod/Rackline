@@ -642,6 +642,52 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Collectors (3.20): polling in the company's network for the cloud / a server in another site -->
+                <Border Style="{StaticResource Card}" Padding="20" Margin="0,18,0,0" Visibility="{Binding ShowCollectors, Converter={StaticResource BoolVis}}">
+                    <StackPanel>
+                        <Grid>
+                            <TextBlock Text="Kolektory" Style="{StaticResource CardTitle}" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Style="{StaticResource BtnBase}" Content="Odśwież" Command="{Binding RefreshCollectorsCommand}" Margin="0,0,8,0"/>
+                                <Button Style="{StaticResource BtnPrimary}" Content="Dodaj kolektor…" Command="{Binding AddCollectorCommand}"/>
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Text="{Binding CollectorsIntro}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                        <ItemsControl ItemsSource="{Binding Collectors}" Margin="0,10,0,0" Visibility="{Binding HasCollectors, Converter={StaticResource BoolVis}}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Tile}" Margin="0,0,0,6" Padding="12,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                                    <c:StatusPill Kind="{Binding State}" Text="{Binding StateText}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                                <TextBlock Style="{StaticResource Hint}" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap">
+                                                    <Run Text="{Binding Seen, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Detail, Mode=OneWay}"/>
+                                                </TextBlock>
+                                            </StackPanel>
+                                            <Button Grid.Column="1" Style="{StaticResource BtnBase}" Content="Usuń" VerticalAlignment="Center"
+                                                    Command="{Binding DataContext.RemoveCollectorCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Border Style="{StaticResource Tile}" Margin="0,10,0,0" Padding="12" Visibility="{Binding HasCollectorCommand, Converter={StaticResource BoolVis}}">
+                            <StackPanel>
+                                <Grid>
+                                    <TextBlock Text="Uruchom kolektor w sieci firmy — klucz widać tylko teraz" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <Button Style="{StaticResource BtnBase}" Content="Kopiuj" Command="{Binding CopyCollectorCommand}" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <TextBox Text="{Binding CollectorCommand, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontFamily="{StaticResource FontMono}" FontSize="11"
+                                         Margin="0,8,0,0" BorderThickness="0" Background="Transparent"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
                 <!-- Rackline Cloud (3.19): the local data into the cloud, the company account -->
                 <Border Style="{StaticResource Card}" Padding="20" Margin="0,18,0,0" Visibility="{Binding CanMoveLocalToCloud, Converter={StaticResource BoolVis}}">
                     <StackPanel>

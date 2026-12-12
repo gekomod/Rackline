@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#4f46e5">
+<title>Rackline</title>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--text:#111827;--muted:#6b7280;--line:#e5e7eb;--accent:#4f46e5;--ok:#12b76a;--warn:#f79009;--down:#f04438;--chip:#f3f4f6;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0d12;--card:#151821;--text:#e5e7eb;--muted:#9ca3af;--line:#262a36;--chip:#1f2330}}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px calc(10px);display:flex;align-items:center;gap:12px}
+.logo{width:28px;height:28px;border-radius:8px;background:var(--accent);display:grid;place-items:center;color:#fff;font-weight:700}
+header b{font-size:16px}header .sp{flex:1}header small{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:38vw}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+nav{display:flex;gap:6px;padding:10px 16px;overflow-x:auto;background:var(--bg);position:sticky;top:49px;z-index:4}
+nav button{border-radius:999px;white-space:nowrap}nav button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+main{padding:4px 16px 32px;max-width:1100px;margin:0 auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:8px 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.kpi .n{font-size:28px;font-weight:700;font-family:var(--mono)}.kpi .l{color:var(--muted);font-size:13px}
+h2{font-size:15px;margin:18px 0 8px}
+.row{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.row:first-child{border-top:0}
+.dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--muted)}.Ok{background:var(--ok)}.Warn{background:var(--warn)}.Down{background:var(--down)}.Info{background:var(--accent)}
+.grow{flex:1;min-width:0}.t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.s{color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis}
+.num{font-family:var(--mono);font-size:13px;text-align:right;white-space:nowrap}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chip{background:var(--chip);border-radius:6px;padding:2px 8px;font-size:12.5px;font-family:var(--mono)}
+.dev{cursor:pointer}.more{display:none;padding:0 0 10px 19px}.open .more{display:block}
+input{font:inherit;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text)}
+.login{max-width:360px;margin:12vh auto;padding:24px}.login h1{font-size:20px;margin:0 0 4px}.login label{display:block;font-size:13px;color:var(--muted);margin:14px 0 4px}
+.err{color:var(--down);font-size:13.5px;margin-top:10px;min-height:1em}
+.empty{color:var(--muted);text-align:center;padding:24px}
+.big{font-size:22px;font-weight:700;font-family:var(--mono)}
+.stale{color:var(--warn);font-size:12.5px}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div id="login" class="card login hide">
+  <div style="display:flex;gap:10px;align-items:center"><div class="logo">R</div><h1>Rackline</h1></div>
+  <div class="s" data-t="intro"></div>
+  <form id="lf">
+    <label for="em" data-t="email"></label><input id="em" type="email" autocomplete="username" required>
+    <label for="pw" data-t="password"></label><input id="pw" type="password" autocomplete="current-password" required>
+    <div class="err" id="lerr"></div>
+    <button class="primary" style="width:100%;margin-top:14px;padding:10px" data-t="signin"></button>
+  </form>
+</div>
+<div id="app" class="hide">
+  <header><div class="logo">R</div><b>Rackline</b><span class="sp"></span><small id="who"></small><button id="out" data-t="signout"></button></header>
+  <nav id="tabs"></nav>
+  <main id="view"></main>
+</div>
+<script>
+"use strict";
+const pl = (navigator.language || "pl").toLowerCase().startsWith("pl");
+const T = pl ? {
+  intro:"Panel w przeglądarce — zaloguj się kontem z aplikacji Rackline.", email:"E-mail", password:"Hasło", signin:"Zaloguj", signout:"Wyloguj",
+  overview:"Przegląd", devices:"Urządzenia", alerts:"Alerty", internet:"Internet", all:"Wszystkie", ok:"Działa", warn:"Uwagi", down:"Nie działa",
+  open:"Aktywne alerty", none:"Brak aktywnych alertów 🎉", nodev:"Brak urządzeń", search:"Szukaj urządzenia, IP, klienta…", clients:"klientów",
+  uptime:"czas pracy", lastRead:"odczyt", top:"Najwięcej przesyła", quality:"Jakość łącza", speed:"Ostatni test prędkości", noq:"Brak pomiarów jakości łącza.",
+  nos:"Brak testu prędkości — włącz go w aplikacji: Internet → Test prędkości.", loss:"strata", jitter:"jitter", from:"z", updated:"odświeżono",
+  offline:"Brak połączenia z serwerem — ponawiam…", expired:"Sesja wygasła — zaloguj się ponownie.", scopeNote:"Łącze internetowe widzą użytkownicy z dostępem do wszystkich klientów."
+} : {
+  intro:"Web panel — sign in with your Rackline app account.", email:"E-mail", password:"Password", signin:"Sign in", signout:"Sign out",
+  overview:"Overview", devices:"Devices", alerts:"Alerts", internet:"Internet", all:"All", ok:"Up", warn:"Warnings", down:"Down",
+  open:"Active alerts", none:"No active alerts 🎉", nodev:"No devices", search:"Search device, IP, client…", clients:"clients",
+  uptime:"uptime", lastRead:"read", top:"Top talkers", quality:"Link quality", speed:"Last speed test", noq:"No link quality measurements.",
+  nos:"No speed test — turn it on in the app: Internet → Speed test.", loss:"loss", jitter:"jitter", from:"from", updated:"updated",
+  offline:"No connection to the server — retrying…", expired:"Session expired — sign in again.", scopeNote:"The Internet link is shown to users who see all clients."
+};
+document.documentElement.lang = pl ? "pl" : "en";
+document.querySelectorAll("[data-t]").forEach(e => e.textContent = T[e.dataset.t]);
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const bps = v => v == null ? "—" : v >= 1e9 ? (v/1e9).toFixed(2) + " Gb/s" : v >= 1e6 ? (v/1e6).toFixed(1) + " Mb/s" : v >= 1e3 ? (v/1e3).toFixed(0) + " kb/s" : v.toFixed(0) + " b/s";
+const pct = v => v == null ? "—" : v.toFixed(0) + "%";
+const time = s => s ? new Date(s).toLocaleString(pl ? "pl-PL" : "en-GB", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" }) : "";
+let token = sessionStorage.getItem("rl-token"), data = null, tab = location.hash.slice(1) || "overview", query = "", openHosts = new Set(), timer = null, failed = 0;
+
+function showLogin(msg) {
+  token = null; sessionStorage.removeItem("rl-token"); clearTimeout(timer);
+  $("app").classList.add("hide"); $("login").classList.remove("hide"); $("lerr").textContent = msg || "";
+}
+$("lf").addEventListener("submit", async ev => {
+  ev.preventDefault(); $("lerr").textContent = "";
+  try {
+    const r = await fetch("/api/login", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ email:$("em").value.trim(), password:$("pw").value }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { $("lerr").textContent = j.error || ("HTTP " + r.status); return; }
+    token = j.token; sessionStorage.setItem("rl-token", token); $("pw").value = ""; start();
+  } catch (e) { $("lerr").textContent = T.offline; }
+});
+$("out").onclick = async () => { try { await fetch("/api/logout", { method:"POST", headers:{ Authorization:"Bearer " + token } }); } catch {} showLogin(); };
+
+async function load() {
+  clearTimeout(timer);
+  try {
+    const r = await fetch("/api/web/summary", { headers:{ Authorization:"Bearer " + token }, cache:"no-store" });
+    if (r.status === 401) { showLogin(T.expired); return; }
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    data = await r.json(); failed = 0; render();
+  } catch (e) { failed++; if (data) render(); }
+  timer = setTimeout(load, document.hidden ? 60000 : 10000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && token) load(); });
+
+function start() { $("login").classList.add("hide"); $("app").classList.remove("hide"); load(); }
+
+function tabs() {
+  const n = data.alerts.length;
+  $("tabs").innerHTML = [["overview", T.overview], ["devices", T.devices + " " + data.devices], ["alerts", T.alerts + (n ? " " + n : "")], ["internet", T.internet]]
+    .map(([k, l]) => `<button class="${k === tab ? "on" : ""}" data-k="${k}">${esc(l)}</button>`).join("");
+  $("tabs").querySelectorAll("button").forEach(b => b.onclick = () => { tab = b.dataset.k; location.hash = tab; render(); window.scrollTo(0, 0); });
+}
+
+function alertRows(list) {
+  if (!list.length) return `<div class="empty">${T.none}</div>`;
+  return list.map(a => `<div class="row"><span class="dot ${esc(a.severity)}"></span><div class="grow"><div class="t">${esc(a.message)}</div>
+    <div class="s">${esc(a.host)}${a.client ? " · " + esc(a.client) : ""} · ${esc(a.time)} · ${esc(a.state)}</div></div></div>`).join("");
+}
+
+function deviceRows(list) {
+  if (!list.length) return `<div class="empty">${T.nodev}</div>`;
+  return list.map(d => {
+    const nums = [d.cpu != null ? "CPU " + pct(d.cpu) : "", d.mem != null ? "RAM " + pct(d.mem) : "", d.temp != null ? d.temp.toFixed(0) + "°C" : ""].filter(Boolean).join(" · ");
+    const wan = d.wanIn != null ? `↓ ${bps(d.wanIn)}<br>↑ ${bps(d.wanOut)}` : "";
+    const top = d.top.length ? `<div class="s" style="margin-top:6px">${T.top}</div><div class="chips">${d.top.map(c => `<span class="chip">${esc(c.name)} ↓${bps(c.down)} ↑${bps(c.up)}</span>`).join("")}</div>` : "";
+    return `<div class="dev ${openHosts.has(d.host) ? "open" : ""}" data-h="${esc(d.host)}"><div class="row"><span class="dot ${esc(d.status)}"></span>
+      <div class="grow"><div class="t">${esc(d.host)}</div><div class="s">${esc([d.client, d.ip !== d.host ? d.ip : "", d.model].filter(Boolean).join(" · "))}</div></div>
+      <div class="num">${wan || esc(nums)}</div></div>
+      <div class="more"><div class="chips">${[nums, d.uptime ? T.uptime + " " + d.uptime : "", d.clients ? d.clients + " " + T.clients : "", d.location, d.seen ? T.lastRead + " " + time(d.seen) : ""]
+        .filter(Boolean).map(x => `<span class="chip">${esc(x)}</span>`).join("")}</div>${top}</div></div>`;
+  }).join("");
+}
+
+function internet() {
+  const q = data.quality.length ? data.quality.map(x => `<div class="row"><span class="dot ${x.loss >= 100 ? "Down" : x.loss >= 5 ? "Warn" : "Ok"}"></span>
+      <div class="grow"><div class="t" style="font-family:var(--mono)">${esc(x.target)}</div><div class="s">${time(x.time)}</div></div>
+      <div class="num">${x.rtt != null ? x.rtt.toFixed(0) + " ms" : "—"}<br>${T.jitter} ${x.jitter != null ? x.jitter.toFixed(1) : "—"} · ${T.loss} ${x.loss.toFixed(0)}%</div></div>`).join("")
+    : `<div class="empty">${T.noq}</div>`;
+  const s = data.speed;
+  const sp = s ? (s.error ? `<div class="s" style="color:var(--down)">${esc(s.error)}</div>` :
+      `<div class="grid" style="margin:0"><div><div class="s">↓</div><div class="big">${bps(s.down)}</div></div><div><div class="s">↑</div><div class="big">${bps(s.up)}</div></div>
+       <div><div class="s">ping</div><div class="big">${s.ping != null ? s.ping.toFixed(0) + " ms" : "—"}</div></div></div>`) + `<div class="s" style="margin-top:6px">${time(s.time)} · ${T.from} ${esc(s.source)}</div>`
+    : `<div class="empty">${T.nos}</div>`;
+  const scoped = !data.quality.length && !data.speed ? `<div class="s" style="margin-top:8px">${T.scopeNote}</div>` : "";
+  return `<h2>${T.speed}</h2><div class="card">${sp}</div><h2>${T.quality}</h2><div class="card">${q}</div>${scoped}`;
+}
+
+function render() {
+  if (!data) return;
+  $("who").textContent = data.user;
+  tabs();
+  const stale = failed ? `<div class="stale">${T.offline}</div>` : "";
+  let html = "";
+  if (tab === "overview") {
+    const bad = data.deviceList.filter(d => d.status !== "Ok");
+    html = `<div class="grid">
+      <div class="card kpi"><div class="n">${data.devices}</div><div class="l">${T.devices}</div></div>
+      <div class="card kpi"><div class="n" style="color:var(--ok)">${data.ok}</div><div class="l">${T.ok}</div></div>
+      <div class="card kpi"><div class="n" style="color:var(--warn)">${data.warn}</div><div class="l">${T.warn}</div></div>
+      <div class="card kpi"><div class="n" style="color:var(--down)">${data.down}</div><div class="l">${T.down}</div></div></div>
+      ${bad.length ? `<h2>${T.warn} / ${T.down}</h2><div class="card">${deviceRows(bad)}</div>` : ""}
+      <h2>${T.open}</h2><div class="card">${alertRows(data.alerts.slice(0, 10))}</div>`;
+  } else if (tab === "devices") {
+    const q = query.toLowerCase();
+    const list = data.deviceList.filter(d => !q || [d.host, d.ip, d.client, d.model, d.location].some(x => (x || "").toLowerCase().includes(q)));
+    html = `<input id="q" placeholder="${T.search}" value="${esc(query)}" style="margin:8px 0 10px"><div class="card">${deviceRows(list)}</div>`;
+  } else if (tab === "alerts") html = `<div class="card" style="margin-top:8px">${alertRows(data.alerts)}</div>`;
+  else html = internet();
+  const focused = document.activeElement && document.activeElement.id === "q";
+  $("view").innerHTML = stale + html + `<div class="s" style="text-align:center;margin-top:16px">${T.updated} ${time(data.time)} · Rackline ${esc(data.version)}</div>`;
+  const qi = $("q");
+  if (qi) { qi.oninput = () => { query = qi.value; render(); }; if (focused) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); } }
+  document.querySelectorAll(".dev").forEach(el => el.onclick = () => { const h = el.dataset.h; openHosts.has(h) ? openHosts.delete(h) : openHosts.add(h); el.classList.toggle("open"); });
+}
+
+if (token) start(); else showLogin();
+</script>
+</body>
+</html>

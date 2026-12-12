@@ -73,6 +73,7 @@ public static class Auth
     public static void UseTenants(WebApplication app) => app.Use(async (http, next) =>
     {
         var host = http.RequestServices.GetRequiredService<ServerHost>();
+        if (await CollectorApi.TryHandleAsync(http, host, next)) return;
         if (BearerToken(http) is { } token && host.Sessions.Touch(token) is { } session && await host.EngineForAsync(session.TenantId) is { } engine)
         {
             http.Items[EngineKey] = engine;

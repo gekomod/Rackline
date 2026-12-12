@@ -15,6 +15,18 @@ public sealed record MetricSample(long T, double? Cpu, double? Mem, double? Temp
 }
 
 /// <summary>One entry of the event timeline (alerts, backups, syslog, traps, actions, SSH sessions, inventory).</summary>
+/// <summary>Data a router client used in a period (bytes).</summary>
+public sealed record UsageRow(string Mac, string Name, long Down, long Up)
+{
+    public long Total => Down + Up;
+}
+
+/// <summary>One link-quality measurement (or an average of several): response time and its jitter (ms), packet loss (%).</summary>
+public sealed record QualitySample(long T, double? Rtt, double? Jitter, double Loss)
+{
+    public DateTime Time => DateTimeOffset.FromUnixTimeSeconds(T).LocalDateTime;
+}
+
 public sealed record EventEntry(long Id, DateTime Time, string Host, string Client, string Kind, StatusKind Severity, string Message, string? Detail);
 
 /// <summary>Availability of a device in a period: polls answered / all polls, and the downtime estimate.</summary>
@@ -36,6 +48,9 @@ public interface IHistorySource
     Availability AvailabilityOf(string host, DateTime from, DateTime to);
     List<EventEntry> Events(DateTime from, DateTime to, string? host, string? kind, string? client, string? search, int limit);
     List<HistoryStore.Sighting> FindSightings(string? mac, string? ip, string? name, int limit);
+    List<UsageRow> Usage(string host, DateTime from, DateTime to);
+    List<QualitySample> Quality(string target, TimeSpan window, int maxPoints);
+    List<SpeedResult> SpeedTests(TimeSpan window);
 }
 
 public sealed class HistoryStore : IDisposable
@@ -71,6 +86,10 @@ public sealed class HistoryStore : IDisposable
             CREATE TABLE IF NOT EXISTS sightings (mac TEXT NOT NULL, ip TEXT NOT NULL DEFAULT '', seen_by TEXT NOT NULL, port TEXT NOT NULL DEFAULT '',
                                                   source TEXT NOT NULL, name TEXT, first INTEGER NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (mac, ip, seen_by, port));
             CREATE INDEX IF NOT EXISTS ix_sight_ip ON sightings(ip);
+            CREATE TABLE IF NOT EXISTS usage (host TEXT NOT NULL, mac TEXT NOT NULL, day TEXT NOT NULL, down INTEGER NOT NULL DEFAULT 0, up INTEGER NOT NULL DEFAULT 0,
+                                              name TEXT, PRIMARY KEY (host, mac, day));
+            CREATE TABLE IF NOT EXISTS speedtest (t INTEGER PRIMARY KEY, down REAL, up REAL, ping REAL, source TEXT NOT NULL DEFAULT '', error TEXT);
+            CREATE TABLE IF NOT EXISTS quality (target TEXT NOT NULL, t INTEGER NOT NULL, rtt REAL, jitter REAL, loss REAL NOT NULL, PRIMARY KEY (target, t));
             """);
         // 3.8: server power draw (W) from iLO / iDRAC
         foreach (var table in new[] { "samples", "agg" })
@@ -150,10 +169,14 @@ public sealed class HistoryStore : IDisposable
                     DELETE FROM samples WHERE t < $cut;
                     DELETE FROM agg WHERE t < $aggcut;
                     DELETE FROM events WHERE t < $evcut;
+                    DELETE FROM quality WHERE t < $qcut;
+                    DELETE FROM usage WHERE day < $ucut;
                     """;
                 cmd.Parameters.AddWithValue("$cut", cutoff);
                 cmd.Parameters.AddWithValue("$aggcut", DateTimeOffset.Now.Add(-AggKeep).ToUnixTimeSeconds());
                 cmd.Parameters.AddWithValue("$evcut", DateTimeOffset.Now.Add(-EventKeep).ToUnixTimeSeconds());
+                cmd.Parameters.AddWithValue("$qcut", DateTimeOffset.Now.AddDays(-90).ToUnixTimeSeconds());
+                cmd.Parameters.AddWithValue("$ucut", DateTime.Today.AddDays(-400).ToString("yyyy-MM-dd"));
                 cmd.ExecuteNonQuery();
             }
             tx.Commit();
@@ -248,7 +271,7 @@ public sealed class HistoryStore : IDisposable
     public void Delete(string host)
     {
         if (Remote != null) return;
-        Exec("DELETE FROM samples WHERE host = $h OR substr(host, 1, length($p)) = $p; DELETE FROM agg WHERE host = $h OR substr(host, 1, length($p)) = $p;", ("$h", host), ("$p", host + ClientSep));
+        Exec("DELETE FROM samples WHERE host = $h OR substr(host, 1, length($p)) = $p; DELETE FROM agg WHERE host = $h OR substr(host, 1, length($p)) = $p; DELETE FROM usage WHERE host = $h;", ("$h", host), ("$p", host + ClientSep));
     }
 
     /// <summary>Kept for compatibility: SQLite writes immediately; this compacts old samples.</summary>
@@ -368,11 +391,108 @@ public sealed class HistoryStore : IDisposable
         return list;
     }
 
+    // ── Data usage of router clients (3.20) ────────────────────
+
+    /// <summary>Adds bytes a client used to its day.</summary>
+    public void AddUsage(string host, string mac, string? name, DateTime day, long down, long up)
+    {
+        if (Remote != null || (down <= 0 && up <= 0)) return;
+        Exec("""
+            INSERT INTO usage(host, mac, day, down, up, name) VALUES ($h, $m, $d, $dn, $up, $n)
+            ON CONFLICT(host, mac, day) DO UPDATE SET down = down + excluded.down, up = up + excluded.up, name = COALESCE(excluded.name, usage.name);
+            """, ("$h", host), ("$m", mac.ToLowerInvariant()), ("$d", day.ToString("yyyy-MM-dd")), ("$dn", Math.Max(0, down)), ("$up", Math.Max(0, up)), ("$n", string.IsNullOrEmpty(name) ? null : name));
+    }
+
+    /// <summary>Usage per client of one router between two days (inclusive), busiest first.</summary>
+    public List<UsageRow> Usage(string host, DateTime from, DateTime to)
+    {
+        if (Remote != null) return Remote.Usage(host, from, to);
+        var list = new List<UsageRow>();
+        lock (_gate)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = """
+                SELECT mac, MAX(name), SUM(down), SUM(up) FROM usage WHERE host = $h AND day >= $f AND day <= $t
+                GROUP BY mac ORDER BY SUM(down) + SUM(up) DESC;
+                """;
+            cmd.Parameters.AddWithValue("$h", host);
+            cmd.Parameters.AddWithValue("$f", from.ToString("yyyy-MM-dd"));
+            cmd.Parameters.AddWithValue("$t", to.ToString("yyyy-MM-dd"));
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) list.Add(new UsageRow(r.GetString(0), r.IsDBNull(1) ? "" : r.GetString(1), r.GetInt64(2), r.GetInt64(3)));
+        }
+        return list;
+    }
+
+    /// <summary>True when the MAC was ever seen by a monitored device (ARP, MAC table, router clients…).</summary>
+    public bool KnownMac(string mac)
+    {
+        lock (_gate)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "SELECT 1 FROM sightings WHERE mac = $m LIMIT 1;";
+            cmd.Parameters.AddWithValue("$m", mac.ToLowerInvariant());
+            return cmd.ExecuteScalar() != null;
+        }
+    }
+
+    // ── Link quality (3.20) ────────────────────────────────────
+
+    public void AddSpeed(SpeedResult r)
+    {
+        if (Remote != null) return;
+        Exec("INSERT OR REPLACE INTO speedtest(t, down, up, ping, source, error) VALUES ($t, $d, $u, $p, $s, $e);",
+            ("$t", r.T), ("$d", r.DownBps), ("$u", r.UpBps), ("$p", r.PingMs), ("$s", r.Source), ("$e", r.Error));
+    }
+
+    /// <summary>Speed tests in the window, oldest first.</summary>
+    public List<SpeedResult> SpeedTests(TimeSpan window)
+    {
+        if (Remote != null) return Remote.SpeedTests(window);
+        var list = new List<SpeedResult>();
+        lock (_gate)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "SELECT t, down, up, ping, source, error FROM speedtest WHERE t >= $f ORDER BY t;";
+            cmd.Parameters.AddWithValue("$f", DateTimeOffset.Now.Add(-window).ToUnixTimeSeconds());
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) list.Add(new SpeedResult(r.GetInt64(0), D(r, 1), D(r, 2), D(r, 3), r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5)));
+        }
+        return list;
+    }
+
+    public void AddQuality(string target, QualitySample s)
+    {
+        if (Remote != null) return;
+        Exec("INSERT OR REPLACE INTO quality(target, t, rtt, jitter, loss) VALUES ($g, $t, $r, $j, $l);",
+            ("$g", target), ("$t", s.T), ("$r", s.Rtt), ("$j", s.Jitter), ("$l", s.Loss));
+    }
+
+    /// <summary>Measurements of one target in the window, averaged into at most <paramref name="maxPoints"/> buckets (loss: average, rtt: average).</summary>
+    public List<QualitySample> Quality(string target, TimeSpan window, int maxPoints)
+    {
+        if (Remote != null) return Remote.Quality(target, window, maxPoints);
+        var from = DateTimeOffset.Now.Add(-window).ToUnixTimeSeconds();
+        var step = Math.Max(1, (long)window.TotalSeconds / Math.Max(1, maxPoints));
+        var list = new List<QualitySample>();
+        lock (_gate)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = $"SELECT (t / {step}) * {step}, AVG(rtt), AVG(jitter), AVG(loss) FROM quality WHERE target = $g AND t >= $f GROUP BY t / {step} ORDER BY 1;";
+            cmd.Parameters.AddWithValue("$g", target);
+            cmd.Parameters.AddWithValue("$f", from);
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) list.Add(new QualitySample(r.GetInt64(0), D(r, 1), D(r, 2), r.IsDBNull(3) ? 0 : r.GetDouble(3)));
+        }
+        return list;
+    }
+
     public void RenameHost(string oldHost, string newHost)
     {
         if (Remote != null) return;
         Exec("UPDATE samples SET host = $n || substr(host, length($o) + 1) WHERE substr(host, 1, length($p)) = $p; UPDATE agg SET host = $n || substr(host, length($o) + 1) WHERE substr(host, 1, length($p)) = $p;",
             ("$n", newHost), ("$o", oldHost), ("$p", oldHost + ClientSep));
+        Exec("UPDATE OR IGNORE usage SET host = $n WHERE host = $o;", ("$n", newHost), ("$o", oldHost));
         Exec("UPDATE samples SET host = $n WHERE host = $o; UPDATE agg SET host = $n WHERE host = $o; UPDATE events SET host = $n WHERE host = $o; UPDATE OR IGNORE sightings SET seen_by = $n WHERE seen_by = $o;", ("$n", newHost), ("$o", oldHost));
     }
 

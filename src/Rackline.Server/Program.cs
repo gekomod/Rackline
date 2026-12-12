@@ -54,6 +54,8 @@ SyncApi.Map(app);
 DataApi.Map(app);
 Migration.Map(app);
 ExportApi.Map(app);
+CollectorApi.Map(app);
+WebPanel.Map(app);
 if (app.Services.GetRequiredService<ServerHost>().Cloud)
 {
     Rackline.Server.Cloud.SignupApi.Map(app);

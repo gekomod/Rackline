@@ -18,6 +18,7 @@
             <DataTemplate DataType="{x:Type vm:DevicesViewModel}"><v:DevicesPage/></DataTemplate>
             <DataTemplate DataType="{x:Type vm:DeviceDetailViewModel}"><v:DeviceDetailPage/></DataTemplate>
             <DataTemplate DataType="{x:Type vm:TopologyViewModel}"><v:TopologyPage/></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:InternetViewModel}"><v:InternetPage/></DataTemplate>
             <DataTemplate DataType="{x:Type vm:ConsoleViewModel}"><v:ConsolePage/></DataTemplate>
             <DataTemplate DataType="{x:Type vm:AlertsViewModel}"><v:AlertsPage/></DataTemplate>
             <DataTemplate DataType="{x:Type vm:EventsViewModel}"><v:EventsPage/></DataTemplate>

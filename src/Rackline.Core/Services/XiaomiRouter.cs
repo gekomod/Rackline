@@ -374,6 +374,7 @@ public static class XiaomiRouter
         {
             var list = await ApiAsync(host, password, "misystem/devicelist", timeoutMs, ct);
             live.Clients.AddRange(ParseClients(list));
+            AddTotals(live.Clients, status);
             foreach (var c in live.Clients)
                 foreach (var addr in c.Ip.Split(", ", StringSplitOptions.RemoveEmptyEntries))
                     live.Arp.Add(new ArpEntry { Ip = addr, Mac = c.Mac, IfIndex = 0 });
@@ -426,7 +427,25 @@ public static class XiaomiRouter
         var status = await ApiAsync(host, password, "misystem/status", timeoutMs, ct);
         var wan = status.TryGetProperty("wan", out var w) ? w : default;
         var list = await ApiAsync(host, password, "misystem/devicelist", timeoutMs, ct);
-        return new LiveTraffic(DateTime.Now, (D(wan, "downspeed") ?? 0) * 8, (D(wan, "upspeed") ?? 0) * 8, ParseClients(list));
+        var clients = ParseClients(list);
+        AddTotals(clients, status);
+        return new LiveTraffic(DateTime.Now, (D(wan, "downspeed") ?? 0) * 8, (D(wan, "upspeed") ?? 0) * 8, clients);
+    }
+
+    /// <summary>
+    /// Bytes each client moved since it joined: misystem/status → dev[] {mac, download, upload} (the devicelist has only speeds;
+    /// checked on a BE6500). Data usage per day comes from their growth.
+    /// </summary>
+    public static void AddTotals(List<NetClient> clients, JsonElement status)
+    {
+        if (status.ValueKind != JsonValueKind.Object || !status.TryGetProperty("dev", out var devs) || devs.ValueKind != JsonValueKind.Array) return;
+        var byMac = clients.GroupBy(c => c.Mac).ToDictionary(g => g.Key, g => g.First());
+        foreach (var d in devs.EnumerateArray())
+            if (byMac.TryGetValue(S(d, "mac").ToLowerInvariant(), out var c))
+            {
+                c.DownBytes = (long)(D(d, "download") ?? 0);
+                c.UpBytes = (long)(D(d, "upload") ?? 0);
+            }
     }
 
     /// <summary>Number of LAN ports (besides WAN) per model; 3 when unknown.</summary>

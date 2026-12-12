@@ -597,6 +597,12 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
         Get($"/api/history/events?from={Q(from)}&to={Q(to)}{Opt("host", host)}{Opt("kind", kind)}{Opt("client", client)}{Opt("search", search)}&limit={limit}", new List<EventEntry>());
     public List<HistoryStore.Sighting> FindSightings(string? mac, string? ip, string? name, int limit) =>
         Get($"/api/history/sightings?limit={limit}{Opt("mac", mac)}{Opt("ip", ip)}{Opt("name", name)}", new List<HistoryStore.Sighting>());
+    public List<UsageRow> Usage(string host, DateTime from, DateTime to) =>
+        Get($"/api/history/usage?host={Q(host)}&from={Q(from)}&to={Q(to)}", new List<UsageRow>());
+    public List<SpeedResult> SpeedTests(TimeSpan window) =>
+        Get($"/api/history/speedtests?minutes={(int)Math.Ceiling(window.TotalMinutes)}", new List<SpeedResult>());
+    public List<QualitySample> Quality(string target, TimeSpan window, int maxPoints) =>
+        Get($"/api/history/quality?target={Q(target)}&minutes={(int)Math.Ceiling(window.TotalMinutes)}&maxPoints={maxPoints}", new List<QualitySample>());
 
     /// <summary>Configuration backups of a device on the server (name, size, time).</summary>
     public List<RemoteConfigFile> ConfigFiles(string host) => Get($"/api/configs/{Uri.EscapeDataString(host)}", new List<RemoteConfigFile>());
@@ -610,6 +616,15 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
         if (r.IsSuccessStatusCode) return null;
         try { return (await r.Content.ReadFromJsonAsync<JsonElement>(Web).ConfigureAwait(false)).GetProperty("error").GetString(); }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { return $"HTTP {(int)r.StatusCode}"; }
+    }
+
+    /// <summary>POST with a JSON answer; a refusal throws with the server's message.</summary>
+    public async Task<JsonElement> PostForJsonAsync(string url, object body)
+    {
+        using var r = await Http.PostAsJsonAsync(url, body).ConfigureAwait(false);
+        var json = await r.Content.ReadFromJsonAsync<JsonElement>(Web).ConfigureAwait(false);
+        if (r.IsSuccessStatusCode) return json;
+        throw new HttpRequestException(json.ValueKind == JsonValueKind.Object && json.TryGetProperty("error", out var e) ? e.GetString() : $"HTTP {(int)r.StatusCode}");
     }
 
     public async Task<string?> DeleteAsync(string url)

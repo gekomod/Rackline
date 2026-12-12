@@ -79,6 +79,8 @@ public sealed partial class SettingsViewModel
                                   nameof(IsCloud), nameof(IsServerConnection), nameof(RemoteTitle), nameof(ConnectionTitle), nameof(CanMoveLocalToCloud) })
             OnPropertyChanged(p);
         if (IsServerConnection && Shell.IsAdmin) _ = LoadSecurityAsync();
+        OnPropertyChanged(nameof(ShowCollectors)); OnPropertyChanged(nameof(CollectorsIntro));
+        if (ShowCollectors) _ = LoadCollectorsAsync();
     }
 
     private async Task LoadSecurityAsync()

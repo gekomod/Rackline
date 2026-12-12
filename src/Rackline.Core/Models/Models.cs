@@ -354,6 +354,26 @@ public sealed class AppSettings
     public int RetentionDays { get; set; } = 90;
     [ServerOwned] public DateTime? LastScheduledBackup { get; set; }
     public bool PollingEnabled { get; set; } = true;
+    // ── Internet and router clients (3.20) ──
+    /// <summary>Alert when a device never seen before joins a router's network.</summary>
+    public bool AlertNewDevices { get; set; } = true;
+    /// <summary>Alert when a router client used more than this in the current month (GB, 0 = off).</summary>
+    public double UsageAlertGb { get; set; }
+    /// <summary>Link quality: ping these addresses every round (comma separated; empty = off).</summary>
+    public string LinkQualityTargets { get; set; } = "1.1.1.1, 8.8.8.8";
+    /// <summary>Alert above this packet loss (%), measured over 3 rounds in a row.</summary>
+    public double LinkLossAlertPercent { get; set; } = 5;
+    /// <summary>Alert above this average response time (ms), 3 rounds in a row.</summary>
+    public double LinkLatencyAlertMs { get; set; } = 100;
+    /// <summary>Speed test once a day (Cloudflare), from the computer running Rackline / Rackline Server.</summary>
+    public bool SpeedTestEnabled { get; set; }
+    public int SpeedTestHour { get; set; } = 3;
+    /// <summary>When the last test started (on the machine that runs it: never sent from the app to the server).</summary>
+    [ServerOwned] public DateTime? SpeedTestLast { get; set; }
+    /// <summary>Speeds in the contract (Mb/s, 0 = unknown) and the share below which a test opens an alert.</summary>
+    public double ContractDownMbps { get; set; }
+    public double ContractUpMbps { get; set; }
+    public double SpeedAlertPercent { get; set; } = 50;
     public int PollIntervalSeconds { get; set; } = 60;
     public int SnmpTimeoutMs { get; set; } = 2500;
     public bool RecordSessions { get; set; } = true;
@@ -612,6 +632,9 @@ public sealed class NetClient
     public long OnlineSeconds { get; set; }
     public double DownBps { get; set; }
     public double UpBps { get; set; }
+    /// <summary>Bytes the router counted for the client (since it connected; Xiaomi) — data usage per day comes from their growth.</summary>
+    public long DownBytes { get; set; }
+    public long UpBytes { get; set; }
 }
 
 public sealed class HwLogEntry

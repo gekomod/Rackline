@@ -19,6 +19,12 @@ public partial class TextDialog : UserControl
     public TextDialog() => InitializeComponent();
 }
 
+/// <summary>Internet link quality and its alerts (3.20).</summary>
+public partial class InternetPage : UserControl
+{
+    public InternetPage() => InitializeComponent();
+}
+
 /// <summary>"Klienci" tab of a router: traffic per client, live (3.19.3).</summary>
 public partial class ClientTrafficView : UserControl
 {

@@ -16,7 +16,7 @@ namespace Rackline.Server;
 /// </summary>
 public static class Cli
 {
-    private static readonly string[] Commands = { "version", "--version", "id", "health", "init-admin", "recover", "owner-add", "tenants", "help", "--help" };
+    private static readonly string[] Commands = { "version", "--version", "id", "health", "init-admin", "recover", "owner-add", "tenants", "collector", "help", "--help" };
 
     public static bool IsCommand(string arg) => Commands.Contains(arg, StringComparer.OrdinalIgnoreCase);
 
@@ -48,6 +48,8 @@ public static class Cli
                     return OwnerAdd(args, input, output, config);
                 case "tenants":
                     return Tenants(args, output, config);
+                case "collector":
+                    return Collector(args, output, config);
                 case "recover":
                 {
                     if (args.Length < 2) { output.WriteLine("Usage: rackline-server recover <recovery key>"); return 2; }
@@ -73,6 +75,28 @@ public static class Cli
             output.WriteLine(ex.Message);
             return 4;
         }
+    }
+
+    /// <summary>rackline-server collector --url … --key … [--fingerprint …] (or RACKLINE_COLLECTOR_URL / _KEY / _FINGERPRINT).</summary>
+    private static int Collector(string[] args, TextWriter output, IConfiguration config)
+    {
+        string? Arg(string name) { var i = Array.IndexOf(args, "--" + name); return i > 0 && i + 1 < args.Length ? args[i + 1] : null; }
+        var url = Arg("url") ?? config["RACKLINE_COLLECTOR_URL"];
+        var key = Arg("key") ?? config["RACKLINE_COLLECTOR_KEY"];
+        var pin = Arg("fingerprint") ?? config["RACKLINE_COLLECTOR_FINGERPRINT"];
+        if (string.IsNullOrWhiteSpace(url) || CollectorKeys.Parse(key) == null)
+        {
+            output.WriteLine("Usage: rackline-server collector --url https://cloud.rackline.pl --key rlc_… [--fingerprint <SHA-256 of a Rackline Server certificate>]");
+            output.WriteLine("The key: Rackline → Settings → Collectors → Add collector.");
+            return 2;
+        }
+        L.SetLanguage("en");
+        // The devices' passwords live only in this process's memory, under a key made at start.
+        Secrets.Protector = new AesGcmProtector(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        using var cts = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => cts.Cancel();
+        return new CollectorClient(url, key!, pin, output).RunAsync(cts.Token).GetAwaiter().GetResult();
     }
 
     private static int Health(TextWriter output, IConfiguration config)

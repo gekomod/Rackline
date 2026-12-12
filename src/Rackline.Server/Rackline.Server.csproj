@@ -20,6 +20,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Web\panel.html" LogicalName="Rackline.Server.Web.panel.html" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Rackline.Core\Rackline.Core.csproj" />
   </ItemGroup>
 

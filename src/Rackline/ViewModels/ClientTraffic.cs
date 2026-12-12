@@ -32,6 +32,9 @@ public sealed class ClientTrafficRow
     public bool HasLimit => LimitText.Length > 0;
 }
 
+/// <summary>Data one client used in the chosen period (3.20).</summary>
+public sealed record UsageBar(string Name, string Mac, string TotalText, string Detail, double Share);
+
 /// <summary>
 /// "Klienci" tab of a router: the clients sorted by current traffic, their share of the WAN, and — for a Xiaomi router —
 /// a live view refreshed every 3 s while the tab is open (WAN and every client), plus the history of the chosen client.
@@ -55,6 +58,8 @@ public sealed class ClientTrafficViewModel : ObservableObject
     private XiaomiRouter.QosState? _qos;
     private int _ticks;
     private bool _limitBusy;
+    private string _usagePeriod = "month";
+    private DateTime _usageLoaded = DateTime.MinValue;
 
     public ClientTrafficViewModel(ShellViewModel shell, Device device)
     {
@@ -72,6 +77,48 @@ public sealed class ClientTrafficViewModel : ObservableObject
         LimitCommand = new RelayCommand(AskLimit, () => CanLimit && _selected != null && !_limitBusy);
         RemoveLimitCommand = new RelayCommand(() => { if (_selected != null) _ = ApplyLimitAsync(_selected, new XiaomiRouter.ClientLimit(0, 0), null, null); },
             () => CanLimit && SelectedLimit != null && !_limitBusy);
+    }
+
+    public RelayCommand UsageCommand => _usageCmd ??= new RelayCommand(p => { if (p is string k) { _usagePeriod = k; LoadUsage(); OnPropertyChanged(string.Empty); } });
+    private RelayCommand? _usageCmd;
+
+    // ── Data usage per client (3.20) ───────────────────────────
+    public IReadOnlyList<UsageBar> UsageRows { get; private set; } = Array.Empty<UsageBar>();
+    public string UsageTitle { get; private set; } = "";
+    public string UsageNote { get; private set; } = "";
+    public bool HasUsage => UsageRows.Count > 0;
+    public bool UsageToday => _usagePeriod == "today";
+    public bool UsageWeek => _usagePeriod == "week";
+    public bool UsageMonth => _usagePeriod == "month";
+    public bool UsagePrev => _usagePeriod == "prev";
+
+    private void LoadUsage()
+    {
+        _usageLoaded = DateTime.Now;
+        var today = DateTime.Today;
+        var month = new DateTime(today.Year, today.Month, 1);
+        var (from, to, label) = _usagePeriod switch
+        {
+            "today" => (today, today, L.T("dziś")),
+            "week" => (today.AddDays(-6), today, L.T("ostatnie 7 dni")),
+            "prev" => (month.AddMonths(-1), month.AddDays(-1), month.AddMonths(-1).ToString("MM.yyyy")),
+            _ => (month, today, month.ToString("MM.yyyy")),
+        };
+        List<UsageRow> rows;
+        try { rows = Services.ServiceHub.Current.Metrics.Usage(_device.Host, from, to); }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException) { rows = new(); }
+        var names = _clients.ToDictionary(c => c.Mac, c => c.Name);
+        var max = rows.Count > 0 ? rows.Max(r => r.Total) : 0;
+        var sum = rows.Sum(r => r.Total);
+        UsageRows = rows.Take(15).Select(r => new UsageBar(
+            names.TryGetValue(r.Mac, out var n) && n.Length > 0 ? n : r.Name.Length > 0 ? r.Name : r.Mac.ToUpperInvariant(), r.Mac,
+            Format.Bytes(r.Total), $"↓ {Format.Bytes(r.Down)} · ↑ {Format.Bytes(r.Up)}" + (sum > 0 ? $" · {r.Total * 100.0 / sum:0}%" : ""),
+            max > 0 ? r.Total * 100.0 / max : 0)).ToList();
+        UsageTitle = L.T($"Zużycie danych · {label} · razem {Format.Bytes(sum)}");
+        var s = _shell.Store.Db.Settings;
+        UsageNote = rows.Count == 0 ? L.T("Zużycie liczy się od instalacji 3.20, przy każdym odczycie routera (z liczników bajtów urządzeń, a gdy router ich nie podaje — z prędkości).")
+            : s.UsageAlertGb > 0 ? L.T($"Alert powyżej {s.UsageAlertGb:0.#} GB na urządzenie w miesiącu (zmiana na stronie Internet).")
+            : L.T("Alert o przekroczeniu miesięcznego limitu GB możesz włączyć na stronie Internet.");
     }
 
     public RelayCommand LimitCommand { get; }
@@ -182,7 +229,7 @@ public sealed class ClientTrafficViewModel : ObservableObject
             if (_active == value) return;
             _active = value;
             UpdateTimer();
-            if (value) { Rebuild(); if (Live && CanLive) _ = ReadAsync(); _ = LoadQosAsync(); }
+            if (value) { LoadUsage(); Rebuild(); if (Live && CanLive) _ = ReadAsync(); _ = LoadQosAsync(); }
         }
     }
 
@@ -203,6 +250,7 @@ public sealed class ClientTrafficViewModel : ObservableObject
     /// <summary>Data from the regular poll (when the live view is off or not possible).</summary>
     public void Update(DeviceLive? live)
     {
+        if (_active && DateTime.Now - _usageLoaded > TimeSpan.FromSeconds(50)) { LoadUsage(); OnPropertyChanged(string.Empty); }
         if (_hasLive && _timer.IsEnabled) return;   // the live view is fresher
         _clients = live?.Clients.ToList() ?? new();
         _wanDownNow = live?.WanInBps;

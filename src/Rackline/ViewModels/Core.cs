@@ -664,6 +664,7 @@ public sealed class ShellViewModel : ObservableObject
             new() { Key = "overview", Label = L.T("Przegląd"), Icon = Res.Geo("IcDashboard") },
             new() { Key = "devices", Label = L.T("Urządzenia"), Icon = Res.Geo("IcServer") },
             new() { Key = "topology", Label = L.T("Topologia"), Icon = Res.Geo("IcNetwork") },
+            new() { Key = "internet", Label = L.T("Internet"), Icon = Res.Geo("IcGlobe") },
             new() { Key = "alerts", Label = L.T("Alerty"), Icon = Res.Geo("IcBell"), BadgeIsAlert = true },
             new() { Key = "events", Label = L.T("Zdarzenia"), Icon = Res.Geo("IcClock") },
         };
@@ -1011,6 +1012,7 @@ public sealed class ShellViewModel : ObservableObject
             "devices" => new DevicesViewModel(this, arg as string),
             "device" => new DeviceDetailViewModel(this, (Device)arg!),
             "topology" => new TopologyViewModel(this),
+            "internet" => new InternetViewModel(this),
             "console" when !CanConsole => DenyPage(L.T("korzystanie z konsoli SSH")),
             "templates" when !CanChange => DenyPage(L.T("szablony MikroTik")),
             "templates" or "reports" when Services.Licensing.CheckFeature(Store.Db, key) is { } locked => LicensePage(locked),
@@ -1044,9 +1046,9 @@ public sealed class ShellViewModel : ObservableObject
     public void RefreshCounts()
     {
         var db = Store.Db;
-        Monitoring[1].Badge = db.Devices.Count.ToString();
+        Monitoring.First(n => n.Key == "devices").Badge = db.Devices.Count.ToString();
         var active = db.Alerts.Count(a => !a.IsResolved);
-        Monitoring[3].Badge = active > 0 ? active.ToString() : null;
+        Monitoring.First(n => n.Key == "alerts").Badge = active > 0 ? active.ToString() : null;
         Tools[0].Badge = _console?.Sessions.Count > 0 ? _console.Sessions.Count.ToString() : null;
         OnPropertyChanged(nameof(ClientOptions));
         OnPropertyChanged(nameof(Scope));
