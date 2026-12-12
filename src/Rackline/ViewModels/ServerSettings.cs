@@ -42,12 +42,13 @@ public sealed partial class SettingsViewModel
     public bool HasRecoveryKey => RecoveryKey != null;
     public string? SecurityInfo { get => _securityInfo; private set => Set(ref _securityInfo, value); }
 
-    private RelayCommand? _ackRecovery, _leaveServer, _migrate, _refreshSecurity, _moveToCloud, _export, _deleteCloud;
+    private RelayCommand? _ackRecovery, _leaveServer, _migrate, _refreshSecurity, _moveToCloud, _export, _deleteCloud, _serverToCloud;
     public RelayCommand MoveLocalToCloudCommand => _moveToCloud ??= new RelayCommand(() =>
     {
         if ((Application.Current as App)?.Local is { } local) OfferMoveToCloud(Shell, local, this);
     }, () => CanMoveLocalToCloud && !MigrationBusy && !_movingToCloud);
     public RelayCommand ExportToServerCommand => _export ??= new RelayCommand(StartExport, () => Shell.IsAdmin && Shell.IsRemote && !MigrationBusy);
+    public RelayCommand ExportToCloudCommand => _serverToCloud ??= new RelayCommand(StartExportToCloud, () => Shell.IsAdmin && IsServerConnection && !MigrationBusy);
     public RelayCommand DeleteCloudAccountCommand => _deleteCloud ??= new RelayCommand(DeleteCloudAccount, () => Shell.IsAdmin && IsCloud && !_deleting);
     public RelayCommand AckRecoveryCommand => _ackRecovery ??= new RelayCommand(async () =>
     {
@@ -119,8 +120,10 @@ public sealed partial class SettingsViewModel
             return null;
         }));
 
-    private async Task CheckAndMigrateAsync(Uri uri, string code, string email, string password, Func<Task<string>> body)
+    private async Task CheckAndMigrateAsync(Uri uri, string code, string email, string password, Func<Task<string>> body, bool cloud = false)
     {
+        // The publisher's cloud has a public certificate: the system checks it, there is nothing to confirm.
+        if (cloud && !ClientSettings.CanPinCloud(uri)) { await MigrateAsync(uri, null, code, email, password, body, cloud); return; }
         string fp;
         try { fp = await RemoteBackend.FetchFingerprintAsync(uri); }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException)
@@ -129,18 +132,19 @@ public sealed partial class SettingsViewModel
             Shell.ShowToast(MigrationStatus, true);
             return;
         }
-        var known = string.Equals(App.Client.ServerUrl, uri.ToString(), StringComparison.OrdinalIgnoreCase) && App.Client.PinnedFingerprint == fp;
-        if (known) { await MigrateAsync(uri, fp, code, email, password, body); return; }
+        var known = cloud ? App.Client.CloudPinFor(uri) == fp
+            : string.Equals(App.Client.ServerUrl, uri.ToString(), StringComparison.OrdinalIgnoreCase) && App.Client.PinnedFingerprint == fp;
+        if (known) { await MigrateAsync(uri, fp, code, email, password, body, cloud); return; }
         Shell.Confirm(L.T("Certyfikat serwera Rackline"),
             L.T($"Odcisk certyfikatu SHA-256:\n{ClientSettings.Pretty(fp)}\n\nPorównaj go z wynikiem polecenia „rackline-server id” na serwerze. Kontynuuj tylko, jeśli są identyczne."),
-            L.T("Ufam — przenieś bazę"), false, () => _ = MigrateAsync(uri, fp, code, email, password, body));
+            L.T("Ufam — przenieś bazę"), false, () => _ = MigrateAsync(uri, fp, code, email, password, body, cloud));
     }
 
-    private async Task MigrateAsync(Uri uri, string fp, string code, string email, string password, Func<Task<string>> bodyOf)
+    private async Task MigrateAsync(Uri uri, string? fp, string code, string email, string password, Func<Task<string>> bodyOf, bool cloud = false)
     {
         MigrationBusy = true;
-        MigrationStatus = L.T("Przenoszenie bazy na serwer Rackline…");
-        var backend = new RemoteBackend(uri, new DispatcherUiContext(Application.Current.Dispatcher)) { PinnedFingerprint = fp };
+        MigrationStatus = cloud ? L.T("Przenoszenie danych do chmury…") : L.T("Przenoszenie bazy na serwer Rackline…");
+        var backend = new RemoteBackend(uri, new DispatcherUiContext(Application.Current.Dispatcher)) { PinnedFingerprint = fp, TrustSystemChain = cloud };
         try
         {
             if (code.Length == 0 && await backend.LoginAsync(email, password) is { } loginError) { MigrationStatus = loginError; Shell.ShowToast(loginError, true); return; }
@@ -148,6 +152,21 @@ public sealed partial class SettingsViewModel
             if (error != null) { MigrationStatus = error; Shell.ShowToast(error, true); return; }
             var summary = Summary(report!.Value);
             MigrationStatus = summary;
+            if (cloud)
+            {
+                App.Client.CloudUrl = uri == ClientSettings.DefaultCloud ? null : uri.ToString();
+                App.Client.CloudEmail = email;
+                if (fp != null) App.Client.PinCloud(uri, fp);
+                App.TrySaveClient();
+                Shell.Confirm(L.T("Dane są w chmurze Rackline"), summary + L.T("\n\nPrzełączyć aplikację na chmurę? Zalogujesz się kontem z chmury; dane na serwerze zostają bez zmian."),
+                    L.T("Przełącz na chmurę"), false, () =>
+                    {
+                        App.Client.Mode = ClientSettings.CloudMode;
+                        App.TrySaveClient();
+                        App.Model.Logout();
+                    });
+                return;
+            }
             App.Client.ServerUrl = uri.ToString();
             App.Client.PinnedFingerprint = fp;
             App.Client.ServerEmail = code.Length > 0 ? Shell.User.Email : email;
@@ -249,6 +268,29 @@ public sealed partial class SettingsViewModel
             catch (UriFormatException) { return L.T("Nieprawidłowy adres serwera Rackline."); }
             if (Shell.Remote is not { } remote) return L.T("Brak połączenia z serwerem Rackline.");
             _ = CheckAndMigrateAsync(uri, v["code"].Trim(), v["email"].Trim(), v["pass"], remote.ExportAsync);
+            return null;
+        }));
+
+    /// <summary>"Przenieś do chmury Rackline…": this server's company into a fresh company in the cloud (signed up beforehand).</summary>
+    private void StartExportToCloud() => Shell.ShowDialog(new FormDialogViewModel(Shell, L.T("Przenieś dane do chmury Rackline"),
+        L.T("Najpierw załóż konto firmy w chmurze: w oknie logowania wybierz „Chmura Rackline” i „Załóż konto”. Potem podaj je tutaj. Urządzenia, klienci, użytkownicy, sejf poświadczeń, szablony, ustawienia i kopie konfiguracji trafią do tej firmy w chmurze. Dane na serwerze zostają bez zmian."),
+        L.T("Dalej"),
+        new[]
+        {
+            new FormField { Key = "cloud", Label = L.T("Adres chmury"), Placeholder = ClientSettings.DefaultCloud.Host, Value = App.Client.CloudUrl ?? ClientSettings.DefaultCloud.Host },
+            new FormField { Key = "email", Label = L.T("E-mail konta w chmurze"), Value = App.Client.CloudEmail ?? "" },
+            new FormField { Key = "pass", Label = L.T("Hasło konta w chmurze"), IsSecret = true },
+        },
+        v =>
+        {
+            if (v["email"].Trim().Length == 0 || v["pass"].Length == 0) return L.T("Podaj e-mail i hasło konta firmy w chmurze.");
+            Uri uri;
+            try { uri = v["cloud"].Trim().Length == 0 ? ClientSettings.DefaultCloud : RemoteBackend.ParseCloud(v["cloud"]); }
+            catch (UriFormatException) { return L.T("Nieprawidłowy adres chmury Rackline."); }
+            if (Shell.Remote is not { } remote) return L.T("Brak połączenia z serwerem Rackline.");
+            if (string.Equals(uri.Authority, remote.Server.Authority, StringComparison.OrdinalIgnoreCase))
+                return L.T("To adres serwera, z którym aplikacja jest teraz połączona — podaj adres chmury.");
+            _ = CheckAndMigrateAsync(uri, "", v["email"].Trim(), v["pass"], remote.ExportAsync, cloud: true);
             return null;
         }));
 

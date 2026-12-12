@@ -631,8 +631,10 @@
                         <WrapPanel Margin="0,14,0,0">
                             <Button Style="{StaticResource BtnBase}" Content="Wróć do bazy lokalnej" Command="{Binding LeaveServerCommand}" Margin="0,0,8,6"/>
                             <Button Style="{StaticResource BtnBase}" Content="Przenieś na inny serwer…" Command="{Binding ExportToServerCommand}" Margin="0,0,8,6"/>
+                            <Button Style="{StaticResource BtnBase}" Content="Przenieś do chmury Rackline…" Command="{Binding ExportToCloudCommand}" Margin="0,0,8,6"
+                                    Visibility="{Binding IsServerConnection, Converter={StaticResource BoolVis}}"/>
                         </WrapPanel>
-                        <TextBlock Text="„Przenieś na inny serwer” kopiuje dane tej firmy na własny Rackline Server (administratorzy). Dane tutaj zostają bez zmian."
+                        <TextBlock Text="„Przenieś na inny serwer” i „Przenieś do chmury Rackline” kopiują dane tej firmy (administratorzy). Dane tutaj zostają bez zmian."
                                    Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                         <Border Style="{StaticResource Tile}" Margin="0,14,0,0" Visibility="{Binding MigrationStatus, Converter={StaticResource NullVis}}">
                             <TextBlock Text="{Binding MigrationStatus}" TextWrapping="Wrap"/>

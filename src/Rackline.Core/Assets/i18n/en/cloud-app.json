@@ -73,5 +73,16 @@
  "Założone: {0}": "Created: {0}",
  "Logowanie: aplikacja Rackline → „Chmura Rackline” → e-mail i hasło.": "Sign in: Rackline app → “Rackline Cloud” → e-mail and password.",
  "Hasło: to, które podano przy zakładaniu konta (nie jest zapisane w tym pliku).": "Password: the one entered when creating the account (not stored in this file).",
- "Ten adres e-mail ma już konto w chmurze — zaloguj się.": "This e-mail address already has a cloud account — sign in."
+ "Ten adres e-mail ma już konto w chmurze — zaloguj się.": "This e-mail address already has a cloud account — sign in.",
+ "Przenieś do chmury Rackline…": "Move to Rackline Cloud…",
+ "„Przenieś na inny serwer” i „Przenieś do chmury Rackline” kopiują dane tej firmy (administratorzy). Dane tutaj zostają bez zmian.": "“Move to another server” and “Move to Rackline Cloud” copy this company's data (administrators). The data here stays unchanged.",
+ "Przenieś dane do chmury Rackline": "Move data to Rackline Cloud",
+ "Najpierw załóż konto firmy w chmurze: w oknie logowania wybierz „Chmura Rackline” i „Załóż konto”. Potem podaj je tutaj. Urządzenia, klienci, użytkownicy, sejf poświadczeń, szablony, ustawienia i kopie konfiguracji trafią do tej firmy w chmurze. Dane na serwerze zostają bez zmian.": "First create the company's cloud account: in the sign-in window choose “Rackline Cloud” and “Create account”. Then enter it here. Devices, clients, users, the credential vault, templates, settings and configuration backups go to that company in the cloud. The data on the server stays unchanged.",
+ "E-mail konta w chmurze": "Cloud account e-mail",
+ "Hasło konta w chmurze": "Cloud account password",
+ "Podaj e-mail i hasło konta firmy w chmurze.": "Enter the e-mail and password of the company's cloud account.",
+ "To adres serwera, z którym aplikacja jest teraz połączona — podaj adres chmury.": "That is the address of the server the app is connected to now — enter the cloud's address.",
+ "Dane są w chmurze Rackline": "The data is in Rackline Cloud",
+ "\n\nPrzełączyć aplikację na chmurę? Zalogujesz się kontem z chmury; dane na serwerze zostają bez zmian.": "\n\nSwitch the app to the cloud? You will sign in with the cloud account; the data on the server stays unchanged.",
+ "Przełącz na chmurę": "Switch to the cloud"
 }
