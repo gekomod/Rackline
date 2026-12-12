@@ -338,7 +338,12 @@ public sealed class PollingService : IDisposable
         if (result != null)
         {
             var l = result.Live;
-            _metrics.Add(d.Host, new MetricSample(new DateTimeOffset(l.Time).ToUnixTimeSeconds(), l.Cpu, l.Memory, l.Temperature, l.PoeUsedW, l.WanInBps, l.WanOutBps, true, l.PowerW, l.ResponseMs));
+            var t = new DateTimeOffset(l.Time).ToUnixTimeSeconds();
+            _metrics.Add(d.Host, new MetricSample(t, l.Cpu, l.Memory, l.Temperature, l.PoeUsedW, l.WanInBps, l.WanOutBps, true, l.PowerW, l.ResponseMs));
+            // Traffic of each router client (Xiaomi): kept while it moves data, plus one zero after it stops.
+            var before = d.Live?.Clients.Where(c => c.DownBps + c.UpBps > 0).Select(c => c.Mac).ToHashSet() ?? new HashSet<string>();
+            foreach (var c in l.Clients.Where(c => c.DownBps + c.UpBps > 0 || before.Contains(c.Mac)))
+                _metrics.Add(HistoryStore.ClientKey(d.Host, c.Mac), new MetricSample(t, null, null, null, null, c.DownBps, c.UpBps));
             try
             {
                 string Port(int ifIndex) => l.Interfaces.FirstOrDefault(i => i.Index == ifIndex)?.Name ?? (ifIndex > 0 ? "ifIndex " + ifIndex : "");

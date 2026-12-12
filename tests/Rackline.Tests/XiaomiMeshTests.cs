@@ -71,3 +71,53 @@ public class XiaomiMeshTests
         Assert.Equal("Wi-Fi mesh (-60 dBm)", link.A.Name == "xiaomi" ? link.PortA : link.PortB);
     }
 }
+
+/// <summary>3.19.3: traffic per client of a Xiaomi router (live view and history).</summary>
+public class XiaomiClientTrafficTests
+{
+    [Fact]
+    public void Devicelist_gives_each_client_its_current_traffic_in_bits()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"list":[
+              {"mac":"AA:BB:CC:00:00:01","name":"TV salon","type":"3","ip":[{"ip":"192.168.31.20"}],"statistics":{"downspeed":"1000000","upspeed":"25000","online":"3600"}},
+              {"mac":"AA:BB:CC:00:00:02","oname":"laptop","type":"1","ip":[{"ip":"192.168.31.21"},{"ip":"192.168.31.121"}],"statistics":{"downspeed":"0","upspeed":"0"}},
+              {"mac":"bad","ip":[]}
+            ],"code":0}
+            """);
+        var clients = XiaomiRouter.ParseClients(doc.RootElement);
+        Assert.Equal(2, clients.Count);
+        Assert.Equal("aa:bb:cc:00:00:01", clients[0].Mac);
+        Assert.Equal(8_000_000, clients[0].DownBps);
+        Assert.Equal(200_000, clients[0].UpBps);
+        Assert.Equal("Wi-Fi 5 GHz", clients[0].Link);
+        Assert.Equal("laptop", clients[1].Name);
+        Assert.Equal("192.168.31.21, 192.168.31.121", clients[1].Ip);
+        Assert.Equal("LAN", clients[1].Link);
+    }
+
+    [Fact]
+    public void Client_history_follows_its_router_when_renamed_and_goes_away_with_it()
+    {
+        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rackline-test-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(dir);
+        try
+        {
+            using var h = new HistoryStore(dir);
+            var t = DateTimeOffset.Now.ToUnixTimeSeconds();
+            h.Add("xiaomi", new MetricSample(t, 10, null, null, null, 5e6, 1e6));
+            h.Add(HistoryStore.ClientKey("xiaomi", "AA:BB:CC:00:00:01"), new MetricSample(t, null, null, null, null, 4e6, 2e5));
+            h.Add(HistoryStore.ClientKey("xiaomi-2", "aa:bb:cc:00:00:09"), new MetricSample(t, null, null, null, null, 1e6, 0));
+
+            h.RenameHost("xiaomi", "router");
+            var moved = h.Query(HistoryStore.ClientKey("router", "aa:bb:cc:00:00:01"), TimeSpan.FromHours(1), 10);
+            Assert.Equal(4e6, Assert.Single(moved).WanIn);
+            Assert.Single(h.Query(HistoryStore.ClientKey("xiaomi-2", "aa:bb:cc:00:00:09"), TimeSpan.FromHours(1), 10));   // another router untouched
+
+            h.Delete("router");
+            Assert.Empty(h.Query(HistoryStore.ClientKey("router", "aa:bb:cc:00:00:01"), TimeSpan.FromHours(1), 10));
+            Assert.Single(h.Query(HistoryStore.ClientKey("xiaomi-2", "aa:bb:cc:00:00:09"), TimeSpan.FromHours(1), 10));
+        }
+        finally { try { System.IO.Directory.Delete(dir, true); } catch (System.IO.IOException) { } catch (UnauthorizedAccessException) { } }
+    }
+}

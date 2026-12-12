@@ -107,6 +107,10 @@ public sealed class HistoryStore : IDisposable
 
     // ── Metrics ────────────────────────────────────────────────
 
+    /// <summary>History key of one client of a router (its traffic: <see cref="MetricSample.WanIn"/> = download, WanOut = upload).</summary>
+    public static string ClientKey(string host, string mac) => host + ClientSep + mac.ToLowerInvariant();
+    private const string ClientSep = "#client:";
+
     public void Add(string host, MetricSample s)
     {
         if (Remote != null) return;
@@ -244,7 +248,7 @@ public sealed class HistoryStore : IDisposable
     public void Delete(string host)
     {
         if (Remote != null) return;
-        Exec("DELETE FROM samples WHERE host = $h; DELETE FROM agg WHERE host = $h;", ("$h", host));
+        Exec("DELETE FROM samples WHERE host = $h OR substr(host, 1, length($p)) = $p; DELETE FROM agg WHERE host = $h OR substr(host, 1, length($p)) = $p;", ("$h", host), ("$p", host + ClientSep));
     }
 
     /// <summary>Kept for compatibility: SQLite writes immediately; this compacts old samples.</summary>
@@ -367,6 +371,8 @@ public sealed class HistoryStore : IDisposable
     public void RenameHost(string oldHost, string newHost)
     {
         if (Remote != null) return;
+        Exec("UPDATE samples SET host = $n || substr(host, length($o) + 1) WHERE substr(host, 1, length($p)) = $p; UPDATE agg SET host = $n || substr(host, length($o) + 1) WHERE substr(host, 1, length($p)) = $p;",
+            ("$n", newHost), ("$o", oldHost), ("$p", oldHost + ClientSep));
         Exec("UPDATE samples SET host = $n WHERE host = $o; UPDATE agg SET host = $n WHERE host = $o; UPDATE events SET host = $n WHERE host = $o; UPDATE OR IGNORE sightings SET seen_by = $n WHERE seen_by = $o;", ("$n", newHost), ("$o", oldHost));
     }
 

@@ -279,26 +279,10 @@ public static class XiaomiRouter
         try
         {
             var list = await ApiAsync(host, password, "misystem/devicelist", timeoutMs, ct);
-            if (list.TryGetProperty("list", out var clients) && clients.ValueKind == JsonValueKind.Array)
-                foreach (var c in clients.EnumerateArray())
-                {
-                    var mac = S(c, "mac").ToLowerInvariant();
-                    if (mac.Length != 17 || !c.TryGetProperty("ip", out var ips) || ips.ValueKind != JsonValueKind.Array) continue;
-                    var stats = c.TryGetProperty("statistics", out var st) ? st : default;
-                    live.Clients.Add(new NetClient
-                    {
-                        Name = S(c, "name") is { Length: > 0 } n ? n : S(c, "oname"),
-                        Ip = string.Join(", ", ips.EnumerateArray().Select(i => S(i, "ip")).Where(i => i.Length > 0)),
-                        Mac = mac,
-                        // type: 1 = cable (LAN), 2 = Wi-Fi 2.4 GHz, 3 = Wi-Fi 5 GHz (checked on a BE6500)
-                        Link = S(c, "type") switch { "0" or "1" => "LAN", "2" => "Wi-Fi 2,4 GHz", "3" => "Wi-Fi 5 GHz", "4" => "Wi-Fi 6 GHz", var t => "typ " + t },
-                        OnlineSeconds = (long)(D(stats, "online") ?? 0),
-                        DownBps = (D(stats, "downspeed") ?? 0) * 8,
-                        UpBps = (D(stats, "upspeed") ?? 0) * 8,
-                    });
-                    foreach (var ip in ips.EnumerateArray())
-                        if (S(ip, "ip") is { Length: > 0 } addr) live.Arp.Add(new ArpEntry { Ip = addr, Mac = mac, IfIndex = 0 });
-                }
+            live.Clients.AddRange(ParseClients(list));
+            foreach (var c in live.Clients)
+                foreach (var addr in c.Ip.Split(", ", StringSplitOptions.RemoveEmptyEntries))
+                    live.Arp.Add(new ArpEntry { Ip = addr, Mac = c.Mac, IfIndex = 0 });
         }
         catch (RestException ex) when (!ex.AuthFailed) { }
         // Mesh nodes → neighbours: the topology draws them under this router, discovery offers them as access points.
@@ -309,6 +293,46 @@ public static class XiaomiRouter
 
         if (S(hw, "mac") is { Length: 17 } ownMac) live.OwnMacs.Add(ownMac.ToLowerInvariant());
         return new DeviceProbe.Result(live, $"Xiaomi {model} · firmware {firmware}".Trim());
+    }
+
+    /// <summary>Clients of a misystem/devicelist answer with their current traffic (bits/s).</summary>
+    public static List<NetClient> ParseClients(JsonElement list)
+    {
+        var result = new List<NetClient>();
+        if (list.ValueKind != JsonValueKind.Object || !list.TryGetProperty("list", out var clients) || clients.ValueKind != JsonValueKind.Array) return result;
+        foreach (var c in clients.EnumerateArray())
+        {
+            var mac = S(c, "mac").ToLowerInvariant();
+            if (mac.Length != 17 || !c.TryGetProperty("ip", out var ips) || ips.ValueKind != JsonValueKind.Array) continue;
+            var stats = c.TryGetProperty("statistics", out var st) ? st : default;
+            result.Add(new NetClient
+            {
+                Name = S(c, "name") is { Length: > 0 } n ? n : S(c, "oname"),
+                Ip = string.Join(", ", ips.EnumerateArray().Select(i => S(i, "ip")).Where(i => i.Length > 0)),
+                Mac = mac,
+                // type: 1 = cable (LAN), 2 = Wi-Fi 2.4 GHz, 3 = Wi-Fi 5 GHz (checked on a BE6500)
+                Link = S(c, "type") switch { "0" or "1" => "LAN", "2" => "Wi-Fi 2,4 GHz", "3" => "Wi-Fi 5 GHz", "4" => "Wi-Fi 6 GHz", var t => "typ " + t },
+                OnlineSeconds = (long)(D(stats, "online") ?? 0),
+                DownBps = (D(stats, "downspeed") ?? 0) * 8,
+                UpBps = (D(stats, "upspeed") ?? 0) * 8,
+            });
+        }
+        return result;
+    }
+
+    /// <summary>One live reading: the WAN's current speed and every client's (bits/s).</summary>
+    public sealed record LiveTraffic(DateTime Time, double WanDownBps, double WanUpBps, List<NetClient> Clients);
+
+    /// <summary>
+    /// The traffic now — for the live view (every few seconds while it is open). Uses the cached session token,
+    /// so it signs in only when the token expired; a wrong password is not retried (the router locks the account).
+    /// </summary>
+    public static async Task<LiveTraffic> LiveTrafficAsync(string host, string password, int timeoutMs = 5000, CancellationToken ct = default)
+    {
+        var status = await ApiAsync(host, password, "misystem/status", timeoutMs, ct);
+        var wan = status.TryGetProperty("wan", out var w) ? w : default;
+        var list = await ApiAsync(host, password, "misystem/devicelist", timeoutMs, ct);
+        return new LiveTraffic(DateTime.Now, (D(wan, "downspeed") ?? 0) * 8, (D(wan, "upspeed") ?? 0) * 8, ParseClients(list));
     }
 
     /// <summary>Number of LAN ports (besides WAN) per model; 3 when unknown.</summary>

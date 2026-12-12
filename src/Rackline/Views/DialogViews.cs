@@ -19,6 +19,12 @@ public partial class TextDialog : UserControl
     public TextDialog() => InitializeComponent();
 }
 
+/// <summary>"Klienci" tab of a router: traffic per client, live (3.19.3).</summary>
+public partial class ClientTrafficView : UserControl
+{
+    public ClientTrafficView() => InitializeComponent();
+}
+
 /// <summary>MikroTik firewall / NAT, DHCP and WireGuard tabs of the device page (3.13).</summary>
 public partial class MikroTikNetworkView : UserControl
 {

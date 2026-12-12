@@ -780,6 +780,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
     {
         Device = device;
         Device.PropertyChanged += OnDeviceChanged;
+        Traffic = new ClientTrafficViewModel(shell, device);
 
         RefreshCommand = new RelayCommand(async () =>
         {
@@ -829,6 +830,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
     public Geometry TypeIcon => Res.Geo(DeviceDetailViewModel.IconKey(Device.Type));
     public IReadOnlyList<string> Tabs { get; private set; } = new[] { "Przegląd", "Interfejsy", "Sąsiedzi", "Zdarzenia" };
     public string Tab { get => _tab; set { if (Set(ref _tab, value)) { OnPropertyChanged(nameof(IsOverview)); OnPropertyChanged(nameof(IsInterfaces)); OnPropertyChanged(nameof(IsEvents)); OnPropertyChanged(nameof(IsNeighbors)); OnPropertyChanged(nameof(IsHardware)); OnPropertyChanged(nameof(IsClients)); OnPropertyChanged(nameof(IsUpdates)); OnPropertyChanged(nameof(IsNet)); OnPropertyChanged(nameof(IsFirmware)); OnPropertyChanged(nameof(IsMtTools)); OnPropertyChanged(nameof(IsMtSystem));
+                Traffic.Active = value == "Klienci";
                 if (IsFirmware) Firmware?.Show();
                 if (value == "Aktualizacje" && _upd == null && _lin == null && !UpdBusy) _ = CheckUpdatesAsync(true);
                 if (IsNet) Net?.Show(value);
@@ -1414,7 +1416,9 @@ public sealed class DeviceDetailViewModel : PageViewModel
     public RelayCommand BackCommand { get; }
 
     public override void OnPolled() => Rebuild();
-    public override void OnLeave() => Device.PropertyChanged -= OnDeviceChanged;
+    public override void OnLeave() { Device.PropertyChanged -= OnDeviceChanged; Traffic.Stop(); }
+    /// <summary>"Klienci" tab: traffic per client, live for Xiaomi routers (3.19.3).</summary>
+    public ClientTrafficViewModel Traffic { get; }
 
     private void OnDeviceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
@@ -1662,6 +1666,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
             }).ToList();
         ClientsTitle = $"{clients.Count} {Fmt.Pl(clients.Count, "klient", "klientów", "klientów")} · LAN {clients.Count(c => c.Link == "LAN")} · Wi-Fi {clients.Count(c => c.Link.StartsWith("Wi-Fi"))}";
         if (_tab == "Klienci" && clients.Count == 0) _tab = "Przegląd";
+        Traffic.Update(live);
         var cred = Hub.CredentialFor(Device);
         RedfishNote = !Redfish.Supported(Device) ? null
             : !RedfishProbe.CanUse(Device, cred) ? L.T("Podaj login i hasło iLO / iDRAC w edycji urządzenia (wystarczy konto tylko do odczytu) — Rackline odczyta wtedy przez Redfish pobór mocy, napięcia zasilaczy, karty sieciowe i dziennik IML / IEL.")
