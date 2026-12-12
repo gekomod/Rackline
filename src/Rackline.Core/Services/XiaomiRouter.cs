@@ -45,6 +45,54 @@ public static class XiaomiRouter
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { return null; }
     }
 
+    /// <summary>A node of a Xiaomi Mesh network as the main router reports it.</summary>
+    public sealed record MeshNode(string Ip, string Hardware, string Name, string? Signal, string LinkType, string ParentIp)
+    {
+        public string Model => ModelName(Hardware);
+        /// <summary>How the node reaches its parent: cable, or Wi-Fi with the signal the router reports.</summary>
+        public string Backhaul =>
+            LinkType.Equals("wired", StringComparison.OrdinalIgnoreCase) || LinkType.Equals("lan", StringComparison.OrdinalIgnoreCase) || LinkType.Equals("eth", StringComparison.OrdinalIgnoreCase) ? "LAN (mesh)"
+            : Signal is { Length: > 0 } s && s != "0" ? $"Wi-Fi mesh ({s} dBm)"
+            : "mesh";
+    }
+
+    /// <summary>
+    /// Mesh nodes from misystem/topo_graph — public on MiWiFi routers (no login), the same data as the "Mesh" view of the
+    /// web UI. The nodes themselves often answer only to ping (web UI off), so this is the way to recognise them.
+    /// </summary>
+    public static async Task<List<MeshNode>> MeshNodesAsync(string host, int timeoutMs = 4000, CancellationToken ct = default)
+    {
+        try
+        {
+            using var http = Client(timeoutMs);
+            var text = await http.GetStringAsync($"http://{host}/cgi-bin/luci/api/misystem/topo_graph", ct);
+            using var doc = JsonDocument.Parse(text);
+            return ParseMesh(doc.RootElement);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or JsonException) { return new(); }
+    }
+
+    /// <summary>The nodes under the main router in a topo_graph answer (any depth; the router itself is not listed).</summary>
+    public static List<MeshNode> ParseMesh(JsonElement root)
+    {
+        var nodes = new List<MeshNode>();
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("graph", out var graph) || graph.ValueKind != JsonValueKind.Object) return nodes;
+        void Walk(JsonElement parent)
+        {
+            if (!parent.TryGetProperty("leafs", out var leafs) || leafs.ValueKind != JsonValueKind.Array) return;
+            foreach (var leaf in leafs.EnumerateArray())
+            {
+                if (leaf.ValueKind != JsonValueKind.Object) continue;
+                if (S(leaf, "ip") is { Length: > 0 } ip)
+                    nodes.Add(new MeshNode(ip, S(leaf, "hardware").ToUpperInvariant(), S(leaf, "name") is { Length: > 0 } n ? n : ip,
+                        S(leaf, "signal") is { Length: > 0 } sig ? sig : null, S(leaf, "link_type"), S(parent, "ip")));
+                Walk(leaf);
+            }
+        }
+        Walk(graph);
+        return nodes;
+    }
+
     /// <summary>Password hash exactly as the MiWiFi web UI computes it.</summary>
     public static string HashPassword(string password, string nonce, LoginPage page)
     {
@@ -253,6 +301,9 @@ public static class XiaomiRouter
                 }
         }
         catch (RestException ex) when (!ex.AuthFailed) { }
+        // Mesh nodes → neighbours: the topology draws them under this router, discovery offers them as access points.
+        foreach (var node in await MeshNodesAsync(host, timeoutMs, ct))
+            live.Neighbors.Add(new Neighbor { Protocol = "Mesh", LocalPort = node.ParentIp == host || node.ParentIp.Length == 0 ? node.Backhaul : "", Name = node.Name, Ip = node.Ip, Platform = "Xiaomi " + node.Model });
         if (status.TryGetProperty("count", out var count))
             live.Hardware.Add(new HwComponent { Kind = "clients", Name = "Klienci", Value = $"{S(count, "online")} online", Detail = $"{S(count, "all")} znanych" });
 

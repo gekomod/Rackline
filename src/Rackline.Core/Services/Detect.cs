@@ -36,12 +36,15 @@ public sealed class Capabilities
     public string? XiaomiFirmware { get; set; }
     public bool XiaomiLogin { get; set; }
     public bool XiaomiAuthFailed { get; set; }
+    /// <summary>Xiaomi Mesh node: model and the main router that reports it.</summary>
+    public string? XiaomiMeshModel { get; set; }
+    public string? XiaomiMeshOf { get; set; }
     public bool SshAuthFailed { get; set; }
     public string? SshOs { get; set; }
 
     /// <summary>Manufacturer guessed from the SSH banner, SNMP sysDescr or MAC prefix.</summary>
     public string? Vendor =>
-        XiaomiModel != null ? "Xiaomi"
+        XiaomiModel != null || XiaomiMeshModel != null ? "Xiaomi"
         : Rest || SshBanner?.Contains("ROSSSH") == true || SysDescr?.Contains("RouterOS") == true ? "MikroTik"
         : SshBanner?.Contains("AtiSSH") == true || SysDescr?.Contains("Allied", StringComparison.OrdinalIgnoreCase) == true ? "Allied Telesis"
         : SshBanner?.Contains("Cisco", StringComparison.OrdinalIgnoreCase) == true || SysDescr?.Contains("Cisco") == true ? "Cisco"
@@ -55,6 +58,7 @@ public sealed class Capabilities
     {
         if (Rest) return DeviceProfiles.Get(DeviceProfiles.MikroTikRest);
         if (XiaomiModel != null) return DeviceProfiles.Get(DeviceProfiles.Xiaomi);
+        if (XiaomiMeshModel != null) return DeviceProfiles.Get(DeviceProfiles.ApPing);
         if (IsMikroTik) return DeviceProfiles.Get(Snmp ? DeviceProfiles.MikroTikSnmp : DeviceProfiles.MikroTikRest);
         if (Snmp)
         {
@@ -86,7 +90,9 @@ public sealed class Capabilities
         new("Winbox (MikroTik)", Winbox, Winbox ? L.T("port 8291 otwarty") : "—"),
         new("SNMP", Snmp, Snmp ? (SysName is { Length: > 0 } ? SysName + " · " : "") + Trim(SysDescr) : SnmpError ?? L.T("brak odpowiedzi (community / ACL)")),
     }.Prepend(XiaomiModel != null ? new CapabilityLine(L.T("Panel Xiaomi (MiWiFi)"), XiaomiLogin,
-            $"Xiaomi {XiaomiModel}{(XiaomiFirmware is { Length: > 0 } fw ? " · firmware " + fw : "")}" + (XiaomiLogin ? L.T(" · zalogowano") : XiaomiAuthFailed ? L.T(" · hasło administratora błędne") : L.T(" · podaj hasło administratora"))) : null!)
+            $"Xiaomi {XiaomiModel}{(XiaomiFirmware is { Length: > 0 } fw ? " · firmware " + fw : "")}" + (XiaomiLogin ? L.T(" · zalogowano") : XiaomiAuthFailed ? L.T(" · hasło administratora błędne") : L.T(" · podaj hasło administratora")))
+        : XiaomiMeshModel != null ? new CapabilityLine(L.T("Węzeł mesh Xiaomi"), true,
+            L.T($"Xiaomi {XiaomiMeshModel} w sieci mesh routera {XiaomiMeshOf} — monitorowany pingiem, w topologii pod routerem głównym")) : null!)
         .Where(l => l != null).ToList();
 
     private static string Trim(string? s) => s is null ? "" : s.Split('\n', '\r')[0].Trim() is var l && l.Length > 70 ? l[..70] + "…" : s.Split('\n', '\r')[0].Trim();
@@ -212,7 +218,18 @@ public static class Detect
 
         var xiaomi = Task.Run(async () =>
         {
-            if (await XiaomiRouter.ProbeAsync(host, 3000, ct) is not { } page) return;
+            if (await XiaomiRouter.ProbeAsync(host, 3000, ct) is not { } page)
+            {
+                // A mesh node with its web UI off: the main router (a gateway of this computer) lists it.
+                foreach (var gw in Discovery.Gateways())
+                    if ((await XiaomiRouter.MeshNodesAsync(gw, 3000, ct)).FirstOrDefault(n => n.Ip == host) is { } node)
+                    {
+                        c.XiaomiMeshModel = node.Model;
+                        c.XiaomiMeshOf = gw;
+                        break;
+                    }
+                return;
+            }
             c.XiaomiModel = XiaomiRouter.ModelName(page.Hardware);
             c.XiaomiFirmware = page.RomVersion;
             if (password.Length == 0) return;

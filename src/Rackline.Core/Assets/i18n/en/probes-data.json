@@ -352,5 +352,9 @@
  "karta mostka": "bridge card",
  "Błąd": "Error",
  "pakiet": "package",
- "pakietów": "packages"
+ "pakietów": "packages",
+ "Xiaomi {0} · węzeł mesh": "Xiaomi {0} · mesh node",
+ "{0} · węzeł mesh": "{0} · mesh node",
+ "Węzeł mesh Xiaomi": "Xiaomi mesh node",
+ "Xiaomi {0} w sieci mesh routera {1} — monitorowany pingiem, w topologii pod routerem głównym": "Xiaomi {0} in the mesh network of router {1} — monitored by ping, shown under the main router in the topology"
 }

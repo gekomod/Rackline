@@ -22,12 +22,15 @@ public sealed class ScanResult
     public bool SnmpOk { get; set; }
     public long? RttMs { get; set; }
     public List<string> Sources { get; } = new();
-    public string Name => SysName is { Length: > 0 } s ? s.Split('.')[0] : DnsName is { Length: > 0 } d ? d.Split('.')[0] : Ip;
+    public string Name => SysName is { Length: > 0 } s ? s.Split('.')[0] : DnsName is { Length: > 0 } d ? d.Split('.')[0] : MeshName ?? Ip;
     public bool IsGateway { get; set; }
     public bool Winbox { get; set; }
     public string? SshBanner { get; set; }
     /// <summary>Xiaomi / Redmi router model (from the MiWiFi login page), e.g. "BE6500".</summary>
     public string? XiaomiModel { get; set; }
+    /// <summary>Xiaomi Mesh node: the IP of the main router that reports it (its model is in <see cref="XiaomiModel"/>).</summary>
+    public string? MeshOf { get; set; }
+    public string? MeshName { get; set; }
     public bool IsMikroTik => Winbox || SshBanner?.Contains("ROSSSH") == true || SysDescr.Contains("RouterOS") || Discovery.VendorFromMac(Mac) == "MikroTik";
 
     /// <summary>Type and model: from SNMP when it answered, otherwise a guess from gateway role / MAC vendor / name.</summary>
@@ -35,6 +38,7 @@ public sealed class ScanResult
     {
         get
         {
+            if (MeshOf != null) return (DeviceType.AccessPoint, L.T($"Xiaomi {XiaomiModel} · węzeł mesh"));
             if (XiaomiModel != null) return (DeviceType.Router, "Xiaomi " + XiaomiModel);
             if (SnmpOk) return Discovery.Classify(SysDescr + " " + SysName + " " + DnsName);
             var vendor = IsMikroTik ? "MikroTik" : Discovery.VendorFromMac(Mac);
@@ -202,6 +206,17 @@ public sealed class Discovery
         {
             if (await XiaomiRouter.ProbeAsync(r.Ip, 3000, ct) is { } page) r.XiaomiModel = XiaomiRouter.ModelName(page.Hardware);
         }));
+        // Xiaomi Mesh: the main router lists its nodes (they mostly answer only to ping).
+        foreach (var gw in results.Values.Where(r => r.XiaomiModel != null && r.MeshOf == null).ToList())
+            foreach (var node in await XiaomiRouter.MeshNodesAsync(gw.Ip, 3000, ct))
+            {
+                if (!inRange.Contains(node.Ip) || own.Contains(node.Ip)) continue;
+                var r = results.GetOrAdd(node.Ip, x => new ScanResult { Ip = x });
+                r.XiaomiModel = node.Model;
+                r.MeshOf = gw.Ip;
+                r.MeshName = node.Name;
+                lock (r.Sources) r.Sources.Add("Mesh Xiaomi");
+            }
         onProgress?.Invoke(hosts.Count + 1, hosts.Count + 1);
         return results.Values.OrderBy(r => ToUInt(IPAddress.Parse(r.Ip))).ToList();
     }
@@ -385,7 +400,8 @@ public sealed class Discovery
                 if (inventoryIps.Contains(nb.Ip!) || inventoryNames.Contains(nb.Name.Split('.')[0].ToLowerInvariant())) continue;
                 var e = Upsert(nb.Ip!, nb.Mac);
                 if (e.Name.Length == 0 || e.Name == e.Ip) e.Name = nb.Name.Split('.')[0];
-                if (!e.SnmpOk) { var (type, model) = Classify(nb.Platform + " " + nb.Name); e.Type = type; e.Model = nb.Platform.Length > 0 ? nb.Platform : model; e.TypeUnknown = false; }
+                if (!e.SnmpOk && nb.Protocol == "Mesh") { e.Type = DeviceType.AccessPoint; e.Model = L.T($"{nb.Platform} · węzeł mesh"); e.TypeUnknown = false; }
+                else if (!e.SnmpOk) { var (type, model) = Classify(nb.Platform + " " + nb.Name); e.Type = type; e.Model = nb.Platform.Length > 0 ? nb.Platform : model; e.TypeUnknown = false; }
                 if (!e.Source.Contains(nb.Protocol)) e.Source = string.Join(", ", new[] { e.Source, nb.Protocol }.Where(s => s.Length > 0));
                 e.SeenBy = $"{d.Host} {nb.LocalPort}".Trim();
                 e.Client ??= d.Client;

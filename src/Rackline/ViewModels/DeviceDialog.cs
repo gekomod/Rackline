@@ -265,6 +265,7 @@ public sealed class DeviceDialogViewModel : ObservableObject
             _caps.Ip = host;
             if (_caps.XiaomiModel != null && Model.Trim().Length == 0) Model = "Xiaomi " + _caps.XiaomiModel;
             if (_caps.XiaomiModel != null && Username.Trim().Length == 0) Username = "admin";
+            if (_caps.XiaomiMeshModel != null && Model.Trim().Length == 0) Model = L.T($"Xiaomi {_caps.XiaomiMeshModel} · węzeł mesh");
             if (_caps.Rest || _caps.RestAuthFailed) { RestPort = _caps.RestPort.ToString(); RestScheme = _caps.RestHttps ? "HTTPS" : "HTTP"; }
             if (Name.Trim().Length == 0) Name = _caps.Identity ?? _caps.SysName?.Split('.')[0] ?? "";
             if (Model.Trim().Length == 0 && _caps.Board is { Length: > 0 } b) Model = "MikroTik " + b;
