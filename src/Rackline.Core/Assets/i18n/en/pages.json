@@ -52,6 +52,8 @@
  "ap-lobby-03: łącze do sw-p0 flapuje 4× / h": "ap-lobby-03: link to sw-p0 flaps 4× / h",
  "Przywrócono automatyczny układ mapy": "Automatic map layout restored",
  "wg tablicy MAC": "per MAC table",
+ "wg ARP bramy": "per the gateway's ARP",
+ "przez bramę sieci": "via the network gateway",
  "Urządzenie nie odpowiada — połączenia na mapie mogą być nieaktualne": "Device not responding — links on the map may be outdated",
  "Nieznane urządzenie: {0}": "Unknown device: {0}",
  "{0}{1}widoczne na {2} ({3}) — brak w inwentarzu": "{0}{1}seen on {2} ({3}) — not in inventory",

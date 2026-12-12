@@ -139,7 +139,7 @@ public sealed class TopologyViewModel : PageViewModel
         var keep = Selected?.Node.Id;
         var real = RealDevices();
         IsDemo = real.Count == 0 && Client == DemoClient && Db.Topology.Count > 0;
-        _map = IsDemo ? DemoMap() : TopologyBuilder.Build(real);
+        _map = IsDemo ? DemoMap() : TopologyBuilder.Build(real, Discovery.Gateways());
 
         Nodes = _map.Nodes.Select(n => new NodeVm(n)).ToList();
         ApplySavedLayout();
@@ -327,6 +327,8 @@ public sealed class TopologyViewModel : PageViewModel
         if (IsDemo) return l.Kind == LinkKind.Fast ? "10G" : l.Kind == LinkKind.Wan ? "1 Gb/s · Orange FTTH" : "";
         if (l.Kind == LinkKind.Wan || l.Protocol == "WAN") return string.Join(" · ", new[] { "WAN " + l.PortB, speed }.Where(s => s.Trim().Length > 0));
         if (l.Protocol == "FDB") speed = string.Join(" · ", new[] { speed, L.T("wg tablicy MAC") }.Where(s => s.Length > 0));
+        // Hung under the network's gateway (no LLDP / CDP / MAC table entry for it).
+        if (l.Protocol is "IP" or "ARP" && l.PortA.Length == 0 && l.PortB.Length == 0) return l.Protocol == "ARP" ? L.T("wg ARP bramy") : L.T("przez bramę sieci");
         var (up, down) = aIsParent ? (l.PortA, l.PortB) : (l.PortB, l.PortA);
         var ports = up.Length > 0 && down.Length > 0 ? $"{up} ↔ {down}" : up.Length > 0 ? up : down;
         return string.Join(" · ", new[] { ports, speed }.Where(s => s.Length > 0));
