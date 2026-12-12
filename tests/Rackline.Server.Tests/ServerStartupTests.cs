@@ -75,7 +75,7 @@ public class ServerStartupTests
             Assert.Equal(AppInfo.Version, json.GetProperty("version").GetString());
             Assert.Matches("^[0-9a-f]{32}$", json.GetProperty("installId").GetString());
             Assert.Matches("^[0-9A-F]{64}$", json.GetProperty("fingerprint").GetString());
-            Assert.Equal(s.Engine.Fingerprint, json.GetProperty("fingerprint").GetString());
+            Assert.Equal(s.Host.Fingerprint, json.GetProperty("fingerprint").GetString());
         }
         finally { s.Dispose(); s.DeleteFiles(); }
     }
@@ -87,7 +87,7 @@ public class ServerStartupTests
         try
         {
             s.CreateClient();
-            Assert.Matches("^([A-Z2-7]{4}-){7}[A-Z2-7]{4}$", s.Engine.PendingRecoveryKey);
+            Assert.Matches("^([A-Z2-7]{4}-){7}[A-Z2-7]{4}$", s.Host.PendingRecoveryKey);
             var devices = s.Engine.Thread.InvokeAsync(() => s.Engine.Store.Db.Devices.Count).Result;
             Assert.Equal(0, devices);
             Assert.Empty(s.Engine.Thread.InvokeAsync(() => s.Engine.Store.Db.Users.ToList()).Result);   // no sample admin with the default password
@@ -96,7 +96,7 @@ public class ServerStartupTests
 
             using var again = new TestServer(s.Root);
             again.CreateClient();
-            Assert.Null(again.Engine.PendingRecoveryKey);
+            Assert.Null(again.Host.PendingRecoveryKey);
         }
         finally { s.DeleteFiles(); }
     }

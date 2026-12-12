@@ -104,10 +104,59 @@ public sealed class ServerSync
 public sealed record PutRecords(List<RowChange>? Changes);
 
 /// <summary>Notices to the connected apps: changed(version), live(states), toast(title, text, error).</summary>
-public sealed class RacklineHub : Hub { }
+public sealed class RacklineHub : Hub
+{
+    private readonly ServerHost _host;
+    public RacklineHub(ServerHost host) => _host = host;
+
+    /// <summary>Every connection joins its company's group: notices never reach another company.</summary>
+    public override async Task OnConnectedAsync()
+    {
+        var http = Context.GetHttpContext();
+        if (http != null && Auth.BearerToken(http) is { } token && _host.Sessions.Touch(token) is { } session)
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, "t:" + session.TenantId);
+            _host.Connections.Add(session.TenantId, Context);
+        }
+        else Context.Abort();
+        await base.OnConnectedAsync();
+    }
+
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        _host.Connections.Remove(Context.ConnectionId);
+        return base.OnDisconnectedAsync(exception);
+    }
+}
+
+/// <summary>The apps' open hub connections by company: a blocked or deleted company is disconnected at once.</summary>
+public sealed class HubConnections
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Tenant, HubCallerContext Context)> _all = new();
+
+    public void Add(string tenantId, HubCallerContext context) => _all[context.ConnectionId] = (tenantId, context);
+    public void Remove(string connectionId) => _all.TryRemove(connectionId, out _);
+
+    /// <summary>Closes every connection of the company.</summary>
+    public void Abort(string tenantId)
+    {
+        foreach (var (id, c) in _all)
+            if (c.Tenant == tenantId && _all.TryRemove(id, out _)) c.Context.Abort();
+    }
+}
 
 public static class SyncApi
 {
+    /// <summary>The e-mail of a users row: its key and the e-mail in its data.</summary>
+    private static IEnumerable<string> EmailsOf(RowChange c)
+    {
+        if (c.Key.Trim().Length > 0) yield return c.Key;
+        string? inData = null;
+        try { if (JsonDocument.Parse(c.Json!).RootElement is { ValueKind: JsonValueKind.Object } o && o.TryGetProperty("Email", out var m) && m.ValueKind == JsonValueKind.String) inData = m.GetString(); }
+        catch (JsonException) { }
+        if (inData is { Length: > 0 } && !string.Equals(inData.Trim(), c.Key.Trim(), StringComparison.OrdinalIgnoreCase)) yield return inData;
+    }
+
     public static void Map(WebApplication app)
     {
         // The hub needs a live session like the API (token in the query string for WebSockets).
@@ -115,10 +164,8 @@ public static class SyncApi
         {
             if (http.Request.Path.StartsWithSegments("/hub"))
             {
-                var e = http.RequestServices.GetRequiredService<Engine>();
-                var token = http.Request.Query["access_token"].ToString() is { Length: > 0 } q ? q
-                    : http.Request.Headers.Authorization.ToString() is { } h && h.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? h[7..].Trim() : "";
-                if (token.Length == 0 || e.Sessions.Touch(token) == null) { http.Response.StatusCode = 401; return; }
+                var host = http.RequestServices.GetRequiredService<ServerHost>();
+                if (Auth.BearerToken(http) is not { } token || host.Sessions.Touch(token) == null) { http.Response.StatusCode = 401; return; }
             }
             await next(http);
         });
@@ -130,7 +177,7 @@ public static class SyncApi
             e.Store.Db.Devices.Where(d => !d.IsDemo).Select(d => new { host = d.Host, live = RecordSync.Live(d) }).ToList())));
         api.MapGet("/records", async (long since, Engine e) =>
             await e.Thread.InvokeAsync(() => e.Sync.Since(since)) is { } r ? Results.Ok(r) : Results.StatusCode(StatusCodes.Status410Gone));
-        api.MapPut("/records", async (PutRecords body, HttpContext http, Engine e) =>
+        api.MapPut("/records", async (PutRecords body, HttpContext http, Engine e, ServerHost host) =>
         {
             var changes = body.Changes ?? new();
             if (changes.FirstOrDefault(c => !ServerSync.WritePermission.ContainsKey(c.Table)) is { } bad)
@@ -138,6 +185,11 @@ public static class SyncApi
             var user = http.CurrentUser();
             var denied = await e.Thread.InvokeAsync(() => changes.Select(c => c.Table).Distinct().Any(t => !Access.Has(e.Store.Db, user, ServerSync.WritePermission[t])));
             if (denied) return Results.Json(new { error = Infrastructure.L.T("Brak uprawnień do tej operacji.") }, statusCode: 403);
+            // Cloud: an account's e-mail belongs to one company — claimed before the row is written.
+            if (host.Registry is { } registry)
+                foreach (var email in changes.Where(c => c.Table == "users" && c.Json != null).SelectMany(EmailsOf))
+                    if (!registry.ClaimEmail(e.Id, email))
+                        return Results.Json(new { error = Infrastructure.L.T($"Adres e-mail {email} jest już używany w innej firmie.") }, statusCode: 409);
             try
             {
                 var conflicts = await e.Thread.InvokeAsync(() => e.Sync.Apply(changes));

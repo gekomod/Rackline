@@ -8,6 +8,31 @@
         <Style x:Key="Cols" TargetType="Grid">
             <Setter Property="Margin" Value="0"/>
         </Style>
+        <!-- Clickable column header: Content = label, Tag = sort arrow ("↑" / "↓" / "") -->
+        <Style x:Key="SortHead" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="ToolTip" Value="Sortuj"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="Transparent">
+                            <StackPanel Orientation="Horizontal">
+                                <ContentPresenter VerticalAlignment="Center"/>
+                                <TextBlock Text="{TemplateBinding Tag}" FontFamily="Segoe UI" Margin="4,0,0,0" Foreground="{DynamicResource Primary}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource Text2}"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
     <Grid Margin="32,28">
         <Grid.RowDefinitions>
@@ -196,20 +221,21 @@
                     </ItemsControl>
                 </Grid>
 
-                <!-- Header -->
+                <!-- Header (click to sort) -->
                 <Border DockPanel.Dock="Top" Style="{StaticResource TableHeader}" Padding="20,10">
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="2.1*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="1.7*"/><ColumnDefinition Width="1.4*"/>
-                            <ColumnDefinition Width="1.5*"/><ColumnDefinition Width="0.8*"/><ColumnDefinition Width="1*"/>
+                            <ColumnDefinition Width="2*"/><ColumnDefinition Width="116"/><ColumnDefinition Width="1.7*"/><ColumnDefinition Width="1.3*"/>
+                            <ColumnDefinition Width="1.7*"/><ColumnDefinition Width="64"/><ColumnDefinition Width="104"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Urządzenie" Style="{StaticResource TableHead}"/>
-                        <TextBlock Grid.Column="1" Text="Stan" Style="{StaticResource TableHead}"/>
-                        <TextBlock Grid.Column="2" Text="Model" Style="{StaticResource TableHead}"/>
-                        <TextBlock Grid.Column="3" Text="System" Style="{StaticResource TableHead}"/>
-                        <TextBlock Grid.Column="4" Text="Klient" Style="{StaticResource TableHead}"/>
-                        <TextBlock Grid.Column="5" Text="Uptime" Style="{StaticResource TableHead}"/>
-                        <TextBlock Grid.Column="6" Text="Ostatni backup" Style="{StaticResource TableHead}"/>
+                        <Button Style="{StaticResource SortHead}" Content="Urządzenie" Tag="{Binding Arrow[name]}" Command="{Binding SortCommand}" CommandParameter="name"/>
+                        <Button Grid.Column="1" Style="{StaticResource SortHead}" Content="Stan" Tag="{Binding Arrow[status]}" Command="{Binding SortCommand}" CommandParameter="status"/>
+                        <Button Grid.Column="2" Style="{StaticResource SortHead}" Content="Model / system" Tag="{Binding Arrow[model]}" Command="{Binding SortCommand}" CommandParameter="model"/>
+                        <Button Grid.Column="3" Style="{StaticResource SortHead}" Content="Klient" Tag="{Binding Arrow[client]}" Command="{Binding SortCommand}" CommandParameter="client"/>
+                        <Button Grid.Column="4" Style="{StaticResource SortHead}" Content="Obciążenie" Tag="{Binding Arrow[load]}" Command="{Binding SortCommand}" CommandParameter="load"
+                                ToolTip="CPU i pamięć (UPS: bateria i obciążenie) z ostatniego odczytu. Kolor: pomarańczowy blisko progu alertu, czerwony powyżej."/>
+                        <Button Grid.Column="5" Style="{StaticResource SortHead}" Content="Uptime" Tag="{Binding Arrow[uptime]}" Command="{Binding SortCommand}" CommandParameter="uptime"/>
+                        <TextBlock Grid.Column="6" Text="Ostatni backup" Style="{StaticResource TableHead}" TextTrimming="CharacterEllipsis"/>
                     </Grid>
                 </Border>
 
@@ -218,39 +244,67 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <ItemsControl ItemsSource="{Binding Rows}">
                             <ItemsControl.ItemTemplate>
-                                <DataTemplate DataType="{x:Type m:Device}">
-                                    <Button Style="{StaticResource BtnRow}" AutomationProperties.Name="{Binding Host}" Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
+                                <DataTemplate>
+                                    <Button Style="{StaticResource BtnRow}" AutomationProperties.Name="{Binding D.Host}" Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding D}">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="2.1*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="1.7*"/><ColumnDefinition Width="1.4*"/>
-                                                <ColumnDefinition Width="1.5*"/><ColumnDefinition Width="0.8*"/><ColumnDefinition Width="1*"/>
+                                                <ColumnDefinition Width="2*"/><ColumnDefinition Width="116"/><ColumnDefinition Width="1.7*"/><ColumnDefinition Width="1.3*"/>
+                                                <ColumnDefinition Width="1.7*"/><ColumnDefinition Width="64"/><ColumnDefinition Width="104"/>
                                             </Grid.ColumnDefinitions>
-                                            <StackPanel Orientation="Horizontal">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                                 <Border Width="36" Height="36" CornerRadius="10" Background="{DynamicResource Divider}">
                                                     <c:Icon x:Name="TypeIcon" Data="{StaticResource IcServer}" Size="17" Foreground="{DynamicResource Text3}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                 </Border>
-                                                <StackPanel Margin="12,0,8,0" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding Host}" FontWeight="SemiBold"/>
-                                                    <TextBlock Text="{Binding Ip}" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource Muted}"/>
+                                                <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding D.Host}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                        <Border CornerRadius="999" Padding="6,0" Margin="6,0,0,0" Background="{DynamicResource WarnBg}" VerticalAlignment="Center"
+                                                                Visibility="{Binding InMaintenance, Converter={StaticResource BoolVis}}" ToolTip="{Binding MaintenanceTip}">
+                                                            <TextBlock Text="serwis" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource WarnText}"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding D.Ip}" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource Muted}"/>
                                                 </StackPanel>
+                                            </Grid>
+                                            <c:StatusPill Grid.Column="1" Kind="{Binding D.Status}" Text="{Binding D.StatusLabel, Converter={StaticResource Tr}}" ToolTip="{Binding StatusTip}" HorizontalAlignment="Left"/>
+                                            <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                <TextBlock Text="{Binding D.Model}" Foreground="{DynamicResource Text2}" TextTrimming="CharacterEllipsis" ToolTip="{Binding D.Model}"/>
+                                                <TextBlock x:Name="Sys" Text="{Binding D.System}" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding D.System}"/>
                                             </StackPanel>
-                                            <c:StatusPill Grid.Column="1" Kind="{Binding Status}" Text="{Binding StatusLabel, Converter={StaticResource Tr}}"/>
-                                            <TextBlock Grid.Column="2" Text="{Binding Model}" Foreground="{DynamicResource Text2}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
-                                            <TextBlock Grid.Column="3" Text="{Binding System}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
-                                            <TextBlock Grid.Column="4" Text="{Binding Client}" Foreground="{DynamicResource Text2}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
-                                            <TextBlock Grid.Column="5" Text="{Binding Uptime}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
-                                            <TextBlock x:Name="Bk" Grid.Column="6" Text="{Binding LastBackup, Converter={StaticResource Tr}}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding D.Client}" Foreground="{DynamicResource Text2}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+                                            <!-- CPU / RAM meters (UPS: battery / load) -->
+                                            <Grid Grid.Column="4" Margin="0,0,18,0" VerticalAlignment="Center" Background="Transparent" ToolTip="{Binding LoadTip}">
+                                                <ItemsControl x:Name="BarsIc" ItemsSource="{Binding Bars}" Visibility="{Binding HasBars, Converter={StaticResource BoolVis}}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Grid Margin="0,2">
+                                                                <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/><ColumnDefinition Width="38"/></Grid.ColumnDefinitions>
+                                                                <TextBlock Text="{Binding Label}" FontSize="11" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                                                <c:Meter Grid.Column="1" Value="{Binding Value}" Fill="{Binding Fill}" Height="6" VerticalAlignment="Center"/>
+                                                                <TextBlock Grid.Column="2" Text="{Binding Text}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Text2}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                                            </Grid>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <TextBlock Text="{Binding NoBarsText}" Foreground="{DynamicResource Muted}" Visibility="{Binding HasBars, Converter={StaticResource BoolVis}, ConverterParameter=invert}"/>
+                                            </Grid>
+                                            <TextBlock Grid.Column="5" Text="{Binding D.Uptime}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="Bk" Grid.Column="6" Text="{Binding D.LastBackup, Converter={StaticResource Tr}}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                         </Grid>
                                     </Button>
                                     <DataTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding Type}" Value="Switch"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcNetwork}"/></DataTrigger>
-                                        <DataTrigger Binding="{Binding Type}" Value="Router"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcRouter}"/></DataTrigger>
-                                        <DataTrigger Binding="{Binding Type}" Value="AccessPoint"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcWifi}"/></DataTrigger>
-                                        <DataTrigger Binding="{Binding Type}" Value="Ups"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcBattery}"/></DataTrigger>
-                                        <DataTrigger Binding="{Binding Type}" Value="Storage"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcDatabase}"/></DataTrigger>
-                                        <DataTrigger Binding="{Binding Type}" Value="Hypervisor"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcLayers}"/></DataTrigger>
-                                        <DataTrigger Binding="{Binding Type}" Value="Service"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcGlobe}"/></DataTrigger>
-                                        <DataTrigger Binding="{Binding LastBackupFailed}" Value="True"><Setter TargetName="Bk" Property="Foreground" Value="{DynamicResource RedText}"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding D.Type}" Value="Switch"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcNetwork}"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding D.Type}" Value="Router"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcRouter}"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding D.Type}" Value="AccessPoint"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcWifi}"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding D.Type}" Value="Ups"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcBattery}"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding D.Type}" Value="Storage"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcDatabase}"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding D.Type}" Value="Hypervisor"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcLayers}"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding D.Type}" Value="Service"><Setter TargetName="TypeIcon" Property="Data" Value="{StaticResource IcGlobe}"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding D.LastBackupFailed}" Value="True"><Setter TargetName="Bk" Property="Foreground" Value="{DynamicResource RedText}"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding D.System}" Value=""><Setter TargetName="Sys" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                        <!-- Offline / failed poll: last known values, dimmed -->
+                                        <DataTrigger Binding="{Binding IsStale}" Value="True"><Setter TargetName="BarsIc" Property="Opacity" Value="0.4"/></DataTrigger>
                                     </DataTemplate.Triggers>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>

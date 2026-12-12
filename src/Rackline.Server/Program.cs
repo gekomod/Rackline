@@ -19,36 +19,49 @@ if (OperatingSystem.IsWindows())
 }
 // Request lines carry the SignalR session token in the address (/hub?access_token=…): ASP.NET Core logs warnings and errors only.
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
-builder.Services.AddSingleton(sp => new Engine(builder.Configuration, sp.GetRequiredService<ILogger<Engine>>(),
-    sp.GetRequiredService<ILoggerFactory>().CreateLogger(Engine.SecretsLogCategory)));
-builder.Services.AddHostedService<EngineService>();
+builder.Services.AddSingleton(sp => new ServerHost(builder.Configuration, sp.GetRequiredService<ILogger<Engine>>(),   // 3.18 log category, kept for log filters
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger(Engine.SecretsLogCategory), sp.GetRequiredService<ILoggerFactory>()));
+builder.Services.AddHostedService<HostService>();
+// Rackline cloud (Rackline:Cloud:Enabled): sign-up codes by the cloud's SMTP, or only to the console log (Rackline:Cloud:Mailer=log);
+// Mailer=none — no SMTP and no codes: a sign-up is confirmed at once (CloudSignups).
+builder.Services.AddSingleton<Rackline.Server.Cloud.ICloudMailer>(sp => builder.Configuration["Rackline:Cloud:Mailer"] == "log"
+    ? new Rackline.Server.Cloud.LogCloudMailer(sp.GetRequiredService<ILoggerFactory>().CreateLogger(Engine.SecretsLogCategory))
+    : new Rackline.Server.Cloud.SmtpCloudMailer(builder.Configuration));
+builder.Services.AddSingleton<Rackline.Server.Cloud.CloudSignups>();
 builder.Services.AddSignalR();
 
 var port = builder.Configuration.GetValue("Rackline:Port", ServerPaths.DefaultPort);
 builder.WebHost.ConfigureKestrel((ctx, k) =>
 {
-    var engine = k.ApplicationServices.GetRequiredService<Engine>();
+    var engine = k.ApplicationServices.GetRequiredService<ServerHost>();
     k.ListenAnyIP(port, o => o.UseHttps(new HttpsConnectionAdapterOptions { ServerCertificate = engine.Certificate }));
 });
 
 var app = builder.Build();
 
 // The engine opens the keys before anything listens: a server whose keys do not open its data stops here.
-try { app.Services.GetRequiredService<Engine>(); }
+try { app.Services.GetRequiredService<ServerHost>(); }
 catch (KeyStoreException ex)
 {
     app.Logger.LogCritical("Rackline Server did not start: {Reason}", ex.Message);
     return ServerStart.Refuse(ex, Console.Error);
 }
 
-app.Services.GetRequiredService<Engine>().AttachClients(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<RacklineHub>>());
+app.Services.GetRequiredService<ServerHost>().AttachClients(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<RacklineHub>>());
+Auth.UseTenants(app);
 Auth.Map(app);
 SyncApi.Map(app);
 DataApi.Map(app);
 Migration.Map(app);
-app.MapGet("/api/health", (Engine e) => Results.Ok(new { version = AppInfo.Version, installId = e.InstallId, fingerprint = e.Fingerprint }));
+ExportApi.Map(app);
+if (app.Services.GetRequiredService<ServerHost>().Cloud)
+{
+    Rackline.Server.Cloud.SignupApi.Map(app);
+    Rackline.Server.Cloud.OwnerApi.Map(app);
+}
+app.MapGet("/api/health", (ServerHost h) => Results.Ok(new { version = AppInfo.Version, installId = h.InstallId, fingerprint = h.Fingerprint }));
 
-app.Lifetime.ApplicationStopped.Register(() => app.Services.GetRequiredService<Engine>().Dispose());
+app.Lifetime.ApplicationStopped.Register(() => app.Services.GetRequiredService<ServerHost>().Dispose());
 app.Run();
 return 0;
 

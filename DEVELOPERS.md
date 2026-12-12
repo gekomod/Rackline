@@ -420,6 +420,77 @@ Instalator serwera to ten sam projekt co instalator aplikacji (`installer/setup`
 zamiast `Engine.cs`, teksty z `Strings.Server` nakładane na wspólne. Paczki Linux składa `packaging/linux/make-deb.py`
 (czysty Python, bez dpkg). Pliki w `packaging/` mają zawsze końce linii LF (`.gitattributes`).
 
+## Chmura Rackline (3.19)
+
+Ten sam `rackline-server` może obsługiwać wiele firm naraz (serwer główny / chmura). Bez `Rackline:Cloud:Enabled=true`
+działa dokładnie jak 3.18: jedna firma, te same pliki i klucze, te same odpowiedzi API.
+
+**Konfiguracja** (`appsettings.json` albo zmienne `Rackline__Cloud__…`)
+
+| Ustawienie | Znaczenie |
+| --- | --- |
+| `Rackline:Cloud:Enabled` | `true` włącza chmurę |
+| `Rackline:Cloud:Smtp:Host`, `Port`, `User`, `Password`, `From`, `Ssl` | SMTP chmury do kodów rejestracji (domyślnie port 587 + STARTTLS, `Ssl=true` → 465) |
+| `Rackline:Cloud:Mailer=log` | tylko do testów: kod rejestracji trafia do logu konsoli (kategoria `Rackline.Server.Secrets`), nic nie jest wysyłane |
+| `Rackline:Cloud:Mailer=none` | chmura bez SMTP: rejestracja bez kodu — `/api/cloud/signup` od razu zakłada i potwierdza firmę i zwraca 200 `{token, expires, user}` (zajęty e-mail → 409); aplikacja pokazuje wtedy okno „Zapamiętaj te dane” (Kopiuj / Zapisz .txt, bez hasła) |
+| `Rackline:Cloud:TrustProxy` | `true` za odwrotnym proxy: adres klienta (limity rejestracji) z pierwszego wpisu `X-Forwarded-For` |
+
+**Układ danych**
+
+- Klucz odzyskiwania nowej chmury trafia też do `recovery-key.txt` w folderze kluczy (tylko właściciel) — skopiuj go w bezpieczne miejsce i usuń plik.
+- `cloud.db` (SQLCipher, klucz HKDF z klucza głównego, „rackline-cloud”): firmy, indeks e-mail → firma (e-mail jest unikalny
+  w całej chmurze), oczekujące rejestracje (tylko skróty hasła i kodu), liczniki dla właściciela, konta właściciela.
+- `tenants/<id>/` — układ katalogu danych 3.18 (rackline.db, history.db, configs, backups) zaszyfrowany kluczem firmy;
+  `<id>` to 26 losowych znaków base32, nigdy nazwa ani e-mail.
+- Klucz firmy: losowy, w `keys/tenants/<id>.key`, owinięty AES-GCM kluczem HKDF(klucz główny, „rackline-tenant:<id>”),
+  z identyfikatorem firmy jako danymi powiązanymi. Kopia zapasowa chmury = folder danych + folder kluczy, osobno, jak w 3.18;
+  `recover` odtwarza klucz główny, więc klucze firm otwierają się bez zmian.
+- Silnik firmy (`TenantEngines`) ładuje się przy pierwszym żądaniu i jest zwalniany po 30 min bez żądań. W chmurze silnik
+  **nie odpytuje urządzeń i nie słucha na 514/162** (robi to kolektor w sieci firmy); powiadomienia, raporty i alerty działają.
+- Każda firma działa w swoim `TenantScope` (Rackline.Core): klucz sekretów, klucz plików, licencja, język, `ServiceHub.Current`;
+  alert jednej firmy nigdy nie trafia do historii ani powiadomień innej. Sesja niesie firmę — API rozwiązuje silnik
+  z sesji, nigdy z parametru; SignalR ma grupę na firmę (`t:<id>`).
+
+**Rejestracja i konto firmy**
+
+| Metoda i ścieżka | Do czego |
+| --- | --- |
+| `POST /api/cloud/signup {company, name, email, password, language}` | zawsze 202 przy poprawnych polach (także na zajęty e-mail — wtedy mail „masz już konto”); 400 puste pola / hasło < 10; 429 ponad 3 rejestracje z adresu na godzinę lub 10 na dobę |
+| `POST /api/cloud/verify {email, code}` | 6 cyfr, 30 min, 5 prób (potem 410) → 200 `{token, expires, user}`: konto Administrator, wersja próbna Pro |
+| `POST /api/cloud/resend {email}` | nowy kod najwcześniej po 60 s (inaczej 429) |
+| `DELETE /api/cloud/account {password}` | administrator firmy: logowanie od razu zablokowane, dane kasowane po 30 dniach |
+| `GET /api/export` | uprawnienie Ustawienia: baza (sekrety jako `new1:`) + kopie konfiguracji w kształcie `POST /api/migrate` — do przeniesienia na własny serwer |
+
+`POST /api/migrate` w chmurze przyjmuje bazę aplikacji tylko od administratora **nowej** firmy (jego konto, bez urządzeń);
+e-maile kont zajęte w innej firmie → 409 z listą `emails`, nic nie zmienione. `PUT /api/records` z kontem o e-mailu innej
+firmy → 409. Niepotwierdzone firmy są usuwane po 7 dniach (`CloudJanitor`, co godzinę).
+
+**Właściciel chmury**
+
+- Konto: `rackline-server owner-add <e-mail>` (hasło ze standardowego wejścia, min. 12 znaków; w Dockerze `docker exec -i`).
+- `POST /api/owner/login` (osobne sesje: token właściciela nie otwiera API firm i odwrotnie), `GET /api/owner/tenants`
+  (nazwa, administrator, daty, liczba urządzeń i użytkowników, plan, rozmiar danych — **bez** danych firm),
+  `POST /api/owner/tenants/{id}/block|unblock|restore`, `DELETE /api/owner/tenants/{id}` (kasowanie po 30 dniach).
+  Blokada i usunięcie kończą sesje firmy, wysyłają aplikacjom `blocked` i zamykają ich połączenia SignalR.
+- Wiersz poleceń: `rackline-server tenants list | block | unblock | delete | restore <id>` (działa też przy uruchomionej
+  usłudze — nowe żądania i logowania sprawdzają rejestr; otwarte połączenia zamyka tylko API właściciela).
+
+**Aplikacja**
+
+- Logowanie: „Ten komputer” / „Własny serwer” / „Chmura Rackline”. Tryb zapisany w `client.json` jako `cloud`
+  (`CloudUrl` — inny adres niż domyślny `https://cloud.rackline.pl/`, port 443; `CloudFingerprint` — odcisk potwierdzony,
+  gdy certyfikat chmury nie ma zaufanego łańcucha).
+- Certyfikat: serwer jak w 3.18 tylko przez przypięty odcisk; chmura przez łańcuch systemowy (`RemoteBackend.TrustSystemChain`)
+  albo potwierdzony odcisk.
+- „Załóż konto firmy” → `/api/cloud/signup` → panel kodu (`/api/cloud/verify` z hasłem z formularza, „Wyślij kod ponownie”).
+  Logowanie na niepotwierdzoną firmę (`reason: "unverified"`) otwiera panel kodu. Po założeniu firmy, gdy lokalna baza ma
+  własne urządzenia, aplikacja proponuje „Przenieść dane z tego komputera do chmury?” (`/api/migrate` sesją administratora).
+- Ustawienia → Serwer Rackline w chmurze: „Przenieś dane do chmury”, „Przenieś na inny serwer…” (`/api/export` → zwykła
+  migracja na serwer kodem konfiguracji albo kontem administratora), „Usuń konto firmy w chmurze…” (hasło → `DELETE
+  /api/cloud/account`, aplikacja wraca do bazy lokalnej).
+
+Testy: `CloudTests`, `SignupTests`, `CloudMigrationTests`, `OwnerTests`, `CloudClientTests` w `tests\Rackline.Server.Tests`.
+
 ## Firmware serwerów Dell / HPE (3.14)
 
 Zakładka **Firmware** serwera z loginem kontrolera Redfish (iDRAC, iLO, Lenovo XCC, Supermicro). Lista komponentów z

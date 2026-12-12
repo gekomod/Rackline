@@ -14,6 +14,8 @@ public sealed record ServerPaths(string DataDir, string KeyDir)
     public const int DefaultPort = 8743;
 
     public string DatabaseFile => Path.Combine(DataDir, "rackline.db");
+    /// <summary>The cloud's index of companies and e-mails (3.19, Rackline:Cloud:Enabled).</summary>
+    public string CloudFile => Path.Combine(DataDir, "cloud.db");
     public string RecoveryFile => Path.Combine(DataDir, "dek.recovery");
     public string TrialFile => Path.Combine(DataDir, "license-trial");
     public string CertificateFile => Path.Combine(DataDir, "server.pfx");

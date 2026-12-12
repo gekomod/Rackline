@@ -180,7 +180,8 @@ public sealed class Scheduler
         _reportAttempts[r.Id] = DateTime.Now;
         var (from, to, _) = LatestPeriod(r, DateTime.Now);
         string? error = null;
-        var dir = Path.Combine(Path.GetTempPath(), "Rackline-raporty");
+        // A folder of its own per report: two companies on one cloud server never share (or mail) each other's PDF.
+        var dir = Path.Combine(Path.GetTempPath(), "Rackline-raporty", Guid.NewGuid().ToString("N"));
         try
         {
             var data = await _ui.InvokeAsync(() => ReportGenerator.Collect(_store.Db, _history, r.Client.Length > 0 ? r.Client : null, from, to));
@@ -194,9 +195,9 @@ public sealed class Scheduler
                        L.T($"Dostępność (SLA): {sla}\nUrządzenia: {data.Devices.Count}\nIncydenty: {data.Incidents.Count}\n\n— Rackline {Infrastructure.AppInfo.Version}");
             var subject = L.T($"Raport Rackline — {(r.Client.Length > 0 ? r.Client : L.T("wszyscy klienci"))} — {period}");
             await ServiceHub.Current.Notifier.SendMailAsync(r.Recipients, subject, body, file);
-            try { File.Delete(file); } catch (IOException) { }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { error = ex.Message; }
+        finally { try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
         await _ui.InvokeAsync(() =>
         {
             if (error == null) { r.LastSent = DateTime.Now; r.LastError = null; }

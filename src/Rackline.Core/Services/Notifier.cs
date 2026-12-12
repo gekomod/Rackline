@@ -52,8 +52,9 @@ public sealed class Notifier
     private static int Rank(StatusKind k) => k switch { StatusKind.Down => 3, StatusKind.Warn => 2, StatusKind.Info => 1, _ => 0 };
     private static int Rank(string min) => min switch { "Down" => 3, "Info" => 1, _ => 2 };
 
-    private void OnAlert(Alert alert, Device device, string detail, bool resolved)
+    private void OnAlert(AppDatabase db, Alert alert, Device device, string detail, bool resolved)
     {
+        if (!ReferenceEquals(db, _store.Db)) return;   // another company's alert (cloud)
         var severity = alert.Severity;
         if (resolved)
         {

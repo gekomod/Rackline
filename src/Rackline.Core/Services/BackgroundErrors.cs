@@ -5,7 +5,8 @@ namespace Rackline.Services;
 public static class BackgroundErrors
 {
     /// <summary>Set by the server engine; null in the app.</summary>
-    public static Action<Exception, string>? Sink { get; set; }
+    public static Action<Exception, string>? Sink { get => TenantScope.Current is { } scope ? scope.ErrorSink : _sink; set => _sink = value; }
+    private static Action<Exception, string>? _sink;
 
     public static void Report(Exception ex, string where)
     {

@@ -15,7 +15,7 @@
             <Button DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" Content="Zamknij" Command="{Binding CloseCommand}" IsCancel="True" IsDefault="True" Margin="10,0,0,0"/>
             <StackPanel Orientation="Horizontal">
                 <Button Style="{StaticResource BtnBase}" Content="Kopiuj" Command="{Binding CopyCommand}"/>
-                <Button Style="{StaticResource BtnBase}" Content="Zapisz .conf…" Command="{Binding SaveCommand}" Margin="10,0,0,0"/>
+                <Button Style="{StaticResource BtnBase}" Content="{Binding SaveLabel}" Command="{Binding SaveCommand}" Margin="10,0,0,0"/>
             </StackPanel>
         </DockPanel>
     </StackPanel>

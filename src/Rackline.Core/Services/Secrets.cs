@@ -14,13 +14,17 @@ public static class Secrets
 {
     private static readonly DpapiUserProtector Dpapi = new();
 
-    public static ISecretProtector Protector { get; set; } = Dpapi;
+    private static ISecretProtector _protector = Dpapi;
+
+    /// <summary>The company scope's protector (3.19 cloud), otherwise the process one.</summary>
+    public static ISecretProtector Protector { get => TenantScope.Current?.Protector ?? _protector; set => _protector = value; }
 
     public static string? Protect(string? plain) => Protector.Protect(plain);
 
     public static string Unprotect(string? cipher) =>
         string.IsNullOrEmpty(cipher) ? ""
         : cipher.StartsWith(AesGcmProtector.Prefix, StringComparison.Ordinal) || Rackline.Data.RecordSync.IsNewSecret(cipher) ? Protector.Unprotect(cipher)
+        : TenantScope.Current?.Protector != null ? ""   // a company in the cloud has no DPAPI secrets
         : Dpapi.Unprotect(cipher);
 }
 

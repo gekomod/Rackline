@@ -23,6 +23,13 @@ public partial class LoginView : UserControl
         (DataContext as LoginViewModel)?.LoginCommand.Execute(Password);
     }
 
+    private async void Signup_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not LoginViewModel vm) return;
+        await vm.SignupAsync(SignupPassword.Password, SignupRepeat.Password);
+        if (vm.CodePanelVisible) { SignupPassword.Clear(); SignupRepeat.Clear(); CodeBox.Focus(); }
+    }
+
     private void TogglePassword_Click(object sender, RoutedEventArgs e)
     {
         var show = PasswordPlain.Visibility != Visibility.Visible;

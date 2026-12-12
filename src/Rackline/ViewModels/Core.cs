@@ -60,7 +60,17 @@ public sealed class MainViewModel : ObservableObject
         Screen = new LoadingViewModel(this, user);
     }
 
-    public void ShowShell() => Screen = new ShellViewModel(this, CurrentUser!);
+    /// <summary>Runs once when the next shell opens (a new cloud company: the offer to move the local data).</summary>
+    public Action<ShellViewModel>? AfterShell { get; set; }
+
+    public void ShowShell()
+    {
+        var shell = new ShellViewModel(this, CurrentUser!);
+        Screen = shell;
+        var after = AfterShell;
+        AfterShell = null;
+        after?.Invoke(shell);
+    }
 
     /// <summary>Re-creates the views of the current screen (after a theme change: colours made by converters).</summary>
     public void RefreshScreen()
@@ -91,115 +101,359 @@ public sealed class LoginViewModel : ObservableObject
     private string? _error;
     private string? _info;
 
+    public const int LocalIndex = 0, ServerIndex = 1, CloudIndex = 2;
+
     public LoginViewModel(MainViewModel main)
     {
         _main = main;
         _email = main.Store.Db.Settings.RememberedEmail ?? SeedData.DefaultAdminEmail;
         var client = App.Client;
-        _serverMode = client.IsServer;
+        _mode = client.IsCloud ? CloudIndex : client.IsServer ? ServerIndex : LocalIndex;
         _serverAddress = client.ServerUrl ?? "";
-        if (_serverMode && client.ServerEmail is { Length: > 0 } se) _email = se;
+        _cloudAddress = client.CloudUrl ?? "";
+        if (client.IsCloud && client.CloudEmail is { Length: > 0 } ce) _email = ce;
+        else if (client.IsServer && client.ServerEmail is { Length: > 0 } se) _email = se;
         LoginCommand = new RelayCommand(p => { if (!Busy) Login(p as PasswordBox); });
-        ForgotCommand = new RelayCommand(() => { Error = null; Info = ServerMode
+        ForgotCommand = new RelayCommand(() => { Error = null; Info = CloudMode
+            ? L.T("Hasło konta w chmurze resetuje administrator Twojej firmy w Ustawienia → Użytkownicy i role.")
+            : ServerMode
             ? L.T("Hasło konta na serwerze Rackline resetuje administrator serwera w Ustawienia → Użytkownicy i role.")
             : L.T("Hasło konta lokalnego resetuje administrator w Ustawienia → Użytkownicy i role."); });
         TrustCommand = new RelayCommand(Trust);
         CancelTrustCommand = new RelayCommand(() => { PendingFingerprint = null; _pendingPassword = null; });
+        ChangeCloudCommand = new RelayCommand(() => ShowCloudAddress = !ShowCloudAddress);
+        ShowSignupCommand = new RelayCommand(() => { Error = null; Info = null; Panel = SignupPanel; });
+        BackCommand = new RelayCommand(() => { Error = null; Info = null; Panel = LoginPanel; Code = ""; _signupPassword = null; });
+        ResendCommand = new RelayCommand(async () => await ResendAsync(), () => !Busy);
+        VerifyCommand = new RelayCommand(async () => await VerifyAsync(), () => !Busy);
     }
 
-    // ── Rackline Server (3.18) ──
-    private bool _serverMode, _busy, _fingerprintChanged;
-    private string _serverAddress;
+    // ── Where the database is: this computer, Rackline Server (3.18) or Rackline Cloud (3.19) ──
+    private int _mode;
+    private bool _busy, _fingerprintChanged, _showCloudAddress;
+    private string _serverAddress, _cloudAddress;
     private string? _pendingFingerprint, _pendingPassword;
     private Uri? _pendingUri;
+    private bool _pendingCloud;
 
-    public bool ServerMode
+    public int ModeIndex
     {
-        get => _serverMode;
-        set { if (Set(ref _serverMode, value)) { Error = null; Info = null; PendingFingerprint = null; OnPropertyChanged(nameof(LocalMode)); OnPropertyChanged(nameof(ModeIndex)); OnPropertyChanged(nameof(Server)); } }
+        get => _mode;
+        set
+        {
+            if (!Set(ref _mode, Math.Clamp(value, LocalIndex, CloudIndex))) return;
+            Error = null; Info = null; PendingFingerprint = null; Panel = LoginPanel; _signupPassword = null;
+            foreach (var p in new[] { nameof(ServerMode), nameof(LocalMode), nameof(CloudMode), nameof(Server), nameof(ShowSignupLink), nameof(LoginPanelVisible) })
+                OnPropertyChanged(p);
+        }
     }
-    public bool LocalMode { get => !ServerMode; set => ServerMode = !value; }
-    public int ModeIndex { get => ServerMode ? 1 : 0; set => ServerMode = value == 1; }
+    public bool ServerMode { get => _mode == ServerIndex; set { if (value) ModeIndex = ServerIndex; } }
+    public bool CloudMode => _mode == CloudIndex;
+    public bool LocalMode { get => _mode == LocalIndex; set { if (value) ModeIndex = LocalIndex; } }
     public string ServerAddress { get => _serverAddress; set { if (Set(ref _serverAddress, value)) OnPropertyChanged(nameof(Server)); } }
-    public bool Busy { get => _busy; private set => Set(ref _busy, value); }
+    /// <summary>Empty = the publisher's cloud (cloud.rackline.pl).</summary>
+    public string CloudAddress { get => _cloudAddress; set { if (Set(ref _cloudAddress, value)) OnPropertyChanged(nameof(Server)); } }
+    public bool ShowCloudAddress { get => _showCloudAddress; set => Set(ref _showCloudAddress, value); }
+    public string DefaultCloudText => Infrastructure.ClientSettings.DefaultCloud.Host;
+    public bool Busy { get => _busy; private set { if (Set(ref _busy, value)) System.Windows.Input.CommandManager.InvalidateRequerySuggested(); } }
     /// <summary>The certificate of a server seen for the first time (or changed): the user compares it with <c>rackline-server id</c>.</summary>
     public string? PendingFingerprint { get => _pendingFingerprint; private set { if (Set(ref _pendingFingerprint, value)) OnPropertyChanged(nameof(PendingFingerprintText)); } }
     public string PendingFingerprintText => Infrastructure.ClientSettings.Pretty(PendingFingerprint);
     public bool FingerprintChanged { get => _fingerprintChanged; private set => Set(ref _fingerprintChanged, value); }
     public string TrustTitle => FingerprintChanged ? L.T("Certyfikat serwera się zmienił") : L.T("Pierwsze połączenie z tym serwerem");
+    public string TrustHint => _pendingCloud
+        ? L.T("Porównaj odcisk certyfikatu z odciskiem podanym przez operatora tej chmury. Zaufaj tylko, jeśli są identyczne.")
+        : L.T("Porównaj odcisk certyfikatu z wynikiem polecenia „rackline-server id” na serwerze. Zaufaj tylko, jeśli są identyczne.");
     public RelayCommand TrustCommand { get; }
     public RelayCommand CancelTrustCommand { get; }
+    public RelayCommand ChangeCloudCommand { get; }
+
+    // ── Sign-up panels (cloud) ──
+    public const int LoginPanel = 0, SignupPanel = 1, CodePanel = 2;
+    private int _panel;
+    private string _company = "", _name = "", _code = "";
+    private string? _signupPassword;
+    private bool _codeSent;
+    public int Panel
+    {
+        get => _panel;
+        private set
+        {
+            if (!Set(ref _panel, value)) return;
+            foreach (var p in new[] { nameof(LoginPanelVisible), nameof(SignupPanelVisible), nameof(CodePanelVisible), nameof(SharedMessagesVisible), nameof(Title), nameof(Subtitle), nameof(ShowSignupLink) })
+                OnPropertyChanged(p);
+        }
+    }
+    public bool LoginPanelVisible => Panel == LoginPanel;
+    public bool SignupPanelVisible => Panel == SignupPanel;
+    public bool CodePanelVisible => Panel == CodePanel;
+    /// <summary>The sign-up form shows its message next to its button (it scrolls at 740 px).</summary>
+    public bool SharedMessagesVisible => Panel != SignupPanel;
+    public bool ShowSignupLink => CloudMode && Panel == LoginPanel;
+    public string Title => Panel switch { SignupPanel => L.T("Załóż konto firmy"), CodePanel => L.T("Potwierdź adres e-mail"), _ => L.T("Zaloguj się") };
+    public string Subtitle => Panel switch
+    {
+        SignupPanel => L.T("Chmura Rackline: bez instalowania serwera. 30 dni planu Pro na start."),
+        CodePanel => _codeSent
+            ? L.T($"Wysłaliśmy 6-cyfrowy kod na {Email.Trim()}. Kod jest ważny 30 minut.")
+            : L.T($"Wpisz kod z wiadomości wysłanej na {Email.Trim()}. Jeśli wygasł, wyślij nowy."),
+        _ => L.T("Witaj ponownie. Zaloguj się do konsoli MSP."),
+    };
+    public string Company { get => _company; set => Set(ref _company, value); }
+    public string FullName { get => _name; set => Set(ref _name, value); }
+    public string Code { get => _code; set => Set(ref _code, value); }
+    public RelayCommand ShowSignupCommand { get; }
+    public RelayCommand BackCommand { get; }
+    public RelayCommand ResendCommand { get; }
+    public RelayCommand VerifyCommand { get; }
 
     private void Trust()
     {
         if (PendingFingerprint == null || _pendingUri == null) return;
         var client = App.Client;
-        client.ServerUrl = _pendingUri.ToString();
-        client.PinnedFingerprint = PendingFingerprint;
+        if (_pendingCloud) client.PinCloud(_pendingUri, PendingFingerprint);
+        else
+        {
+            client.ServerUrl = _pendingUri.ToString();
+            client.PinnedFingerprint = PendingFingerprint;
+        }
         App.TrySaveClient();
         var password = _pendingPassword ?? "";
         PendingFingerprint = null;
         _pendingPassword = null;
-        _ = LoginServerAsync(password);
+        _ = LoginRemoteAsync(password);
     }
 
-    private async Task AskTrustAsync(Uri uri, string password, bool changed)
+    private async Task AskTrustAsync(Uri uri, string password, bool changed, bool cloud)
     {
         var fp = await RemoteBackend.FetchFingerprintAsync(uri);
         _pendingUri = uri;
         _pendingPassword = password;
+        _pendingCloud = cloud;
         FingerprintChanged = changed;
         OnPropertyChanged(nameof(TrustTitle));
+        OnPropertyChanged(nameof(TrustHint));
         PendingFingerprint = fp;
     }
 
-    private async Task LoginServerAsync(string password)
+    /// <summary>The address and certificate check for the chosen mode; null with an error shown when the address is wrong.</summary>
+    private (Uri Uri, string? Pinned, bool Cloud)? Target()
     {
-        Uri uri;
-        try { uri = RemoteBackend.ParseServer(ServerAddress); }
-        catch (UriFormatException) { Error = L.T("Nieprawidłowy adres serwera Rackline."); return; }
         var client = App.Client;
-        var pinned = string.Equals(client.ServerUrl, uri.ToString(), StringComparison.OrdinalIgnoreCase) ? client.PinnedFingerprint : null;
+        try
+        {
+            if (CloudMode)
+            {
+                var uri = CloudAddress.Trim().Length == 0 ? Infrastructure.ClientSettings.DefaultCloud : RemoteBackend.ParseCloud(CloudAddress);
+                return (uri, client.CloudPinFor(uri), true);
+            }
+            var server = RemoteBackend.ParseServer(ServerAddress);
+            return (server, string.Equals(client.ServerUrl, server.ToString(), StringComparison.OrdinalIgnoreCase) ? client.PinnedFingerprint : null, false);
+        }
+        catch (UriFormatException) { Error = CloudMode ? L.T("Nieprawidłowy adres chmury Rackline.") : L.T("Nieprawidłowy adres serwera Rackline."); return null; }
+    }
+
+    private RemoteBackend NewBackend(Uri uri, string? pinned, bool cloud) =>
+        new(uri, new Infrastructure.DispatcherUiContext(System.Windows.Application.Current.Dispatcher))
+        {
+            PinnedFingerprint = pinned,
+            TrustSystemChain = cloud,
+            ClientOnlySettings = App.Client.ClientOnly ?? RecordSync.ClientOnly(_main.Store.Db.Settings),
+        };
+
+    private async Task LoginRemoteAsync(string password)
+    {
+        if (Target() is not { } target) return;
+        var (uri, pinned, cloud) = target;
         Busy = true;
         Error = null;
         Info = null;
         RemoteBackend? backend = null;
         try
         {
-            if (pinned == null) { await AskTrustAsync(uri, password, changed: false); return; }
-            backend = new RemoteBackend(uri, new Infrastructure.DispatcherUiContext(System.Windows.Application.Current.Dispatcher))
-            {
-                PinnedFingerprint = pinned,
-                ClientOnlySettings = client.ClientOnly ?? RecordSync.ClientOnly(_main.Store.Db.Settings),
-            };
+            // A server is always confirmed by its fingerprint first; the cloud by the system, unless the user pinned it.
+            if (pinned == null && !cloud) { await AskTrustAsync(uri, password, changed: false, cloud: false); return; }
+            backend = NewBackend(uri, pinned, cloud);
             if (await backend.LoginAsync(Email.Trim(), password) is { } error)
             {
-                Error = error;
-                await backend.DisposeAsync();
+                if (cloud && backend.LoginNeedsCode)
+                {
+                    _signupPassword = password;
+                    _codeSent = false;
+                    Code = "";
+                    Panel = CodePanel;
+                    OnPropertyChanged(nameof(Subtitle));
+                    Info = L.T("Konto czeka na potwierdzenie — wpisz kod z wiadomości e-mail.");
+                }
+                else Error = error;
                 return;
             }
-            await backend.ConnectAsync();
-            await backend.RefreshLicenseAsync();
-            var user = backend.Db.Users.FirstOrDefault(u => string.Equals(u.Email, Email.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (user == null) { Error = L.T("Nieprawidłowy e-mail lub hasło."); await backend.DisposeAsync(); return; }
-            client.Mode = Infrastructure.ClientSettings.ServerMode;
-            client.ServerUrl = uri.ToString();
-            client.ServerEmail = user.Email;
-            client.ClientOnly = backend.ClientOnlySettings;
-            App.TrySaveClient();
-            (System.Windows.Application.Current as App)?.UseRemote(backend);
-            backend = null;
-            _main.StartSession(user);
+            if (await FinishAsync(backend, uri, cloud)) backend = null;
         }
-        catch (System.Net.Http.HttpRequestException ex) when (ex.InnerException is System.Security.Authentication.AuthenticationException && pinned != null)
+        catch (System.Net.Http.HttpRequestException ex) when (ex.InnerException is System.Security.Authentication.AuthenticationException)
         {
-            // The server shows another certificate than the one confirmed before.
-            try { await AskTrustAsync(uri, password, changed: true); }
-            catch (Exception ex2) when (ex2 is System.Net.Http.HttpRequestException or TaskCanceledException) { Error = L.T($"Nie udało się połączyć z serwerem Rackline: {ex2.Message}"); }
+            // The server shows another certificate than the one confirmed before, or the cloud's chain is not trusted here.
+            // The publisher's cloud has a public certificate: a refused one there is an intercepted connection, not a question.
+            if (cloud && !Infrastructure.ClientSettings.CanPinCloud(uri))
+            {
+                Error = L.T("Certyfikat chmury Rackline nie jest zaufany — połączenie przerwane, hasło nie zostało wysłane. Sprawdź sieć (np. publiczne Wi-Fi, serwer pośredniczący) i spróbuj ponownie.");
+                return;
+            }
+            try { await AskTrustAsync(uri, password, changed: pinned != null, cloud); }
+            catch (Exception ex2) when (ex2 is System.Net.Http.HttpRequestException or TaskCanceledException) { Error = ConnectError(cloud, ex2); }
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
         {
-            Error = L.T($"Nie udało się połączyć z serwerem Rackline: {ex.Message}");
+            Error = ConnectError(cloud, ex);
+        }
+        finally
+        {
+            Busy = false;
+            if (backend != null) { try { await backend.DisposeAsync(); } catch (Exception) { /* closing */ } }
+        }
+    }
+
+    private static string ConnectError(bool cloud, Exception ex) => cloud
+        ? L.T($"Nie udało się połączyć z chmurą Rackline: {ex.Message}")
+        : L.T($"Nie udało się połączyć z serwerem Rackline: {ex.Message}");
+
+    /// <summary>Signed in (password or code): loads the data and opens the app. False with an error shown when that fails.</summary>
+    private async Task<bool> FinishAsync(RemoteBackend backend, Uri uri, bool cloud, bool newCompany = false)
+    {
+        await backend.ConnectAsync();
+        await backend.RefreshLicenseAsync();
+        var user = backend.Db.Users.FirstOrDefault(u => string.Equals(u.Email, Email.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (user == null) { Error = L.T("Nieprawidłowy e-mail lub hasło."); return false; }
+        var client = App.Client;
+        if (cloud)
+        {
+            client.Mode = Infrastructure.ClientSettings.CloudMode;
+            client.CloudUrl = uri == Infrastructure.ClientSettings.DefaultCloud ? null : uri.ToString();
+            client.CloudEmail = user.Email;
+        }
+        else
+        {
+            client.Mode = Infrastructure.ClientSettings.ServerMode;
+            client.ServerUrl = uri.ToString();
+            client.ServerEmail = user.Email;
+        }
+        client.ClientOnly = backend.ClientOnlySettings;
+        App.TrySaveClient();
+        var local = _main.Store;
+        (System.Windows.Application.Current as App)?.UseRemote(backend);
+        if (newCompany)
+        {
+            var summary = AccountSummary(Company.Trim(), FullName.Trim(), user.Email, uri, DateTime.Now);
+            var file = AccountFileName(Company.Trim());
+            var offerMove = SettingsViewModel.HasLocalDevices(local.Db);
+            _main.AfterShell = s => s.ShowDialog(new TextDialogViewModel(s, L.T("Zapamiętaj te dane"),
+                L.T("Konto firmy w chmurze Rackline jest gotowe. Zapisz te dane albo je skopiuj — przydadzą się przy logowaniu na innym komputerze. Hasła tu nie ma: zapamiętaj je osobno."),
+                summary, file, L.T("Tekst (*.txt)|*.txt"), L.T("Zapisz .txt…"),
+                offerMove ? () => SettingsViewModel.OfferMoveToCloud(s, local) : null));
+        }
+        _main.StartSession(user);
+        return true;
+    }
+
+    // ── Sign-up ──
+
+    /// <summary>The new cloud account's data to keep (shown once after the sign-up) — never the password.</summary>
+    public static string AccountSummary(string company, string name, string email, Uri cloud, DateTime created) => string.Join(Environment.NewLine,
+        L.T("Rackline — konto firmy w chmurze"),
+        "",
+        L.T($"Firma: {company}"),
+        L.T($"Administrator: {name}"),
+        L.T($"Login (e-mail): {email}"),
+        L.T($"Adres chmury: {cloud}"),
+        L.T($"Założone: {created:yyyy-MM-dd HH:mm}"),
+        "",
+        L.T("Logowanie: aplikacja Rackline → „Chmura Rackline” → e-mail i hasło."),
+        L.T("Hasło: to, które podano przy zakładaniu konta (nie jest zapisane w tym pliku)."),
+        "");
+
+    /// <summary>"rackline-chmura-&lt;company&gt;.txt" with characters a file name cannot hold replaced.</summary>
+    public static string AccountFileName(string company)
+    {
+        var bad = System.IO.Path.GetInvalidFileNameChars();
+        var safe = new string(company.Select(c => bad.Contains(c) ? '-' : c).ToArray()).Trim(' ', '.', '-');
+        return $"rackline-chmura-{(safe.Length > 0 ? safe : "konto")}.txt";
+    }
+
+    /// <summary>"Załóż konto": checks the form, sends it, opens the code panel.</summary>
+    public async Task SignupAsync(string password, string repeat)
+    {
+        if (Busy) return;
+        Error = null;
+        Info = null;
+        if (Company.Trim().Length == 0 || FullName.Trim().Length == 0 || Email.Trim().Length == 0 || password.Length == 0)
+        { Error = L.T("Podaj nazwę firmy, imię i nazwisko, adres e-mail i hasło."); return; }
+        if (password.Length < 10) { Error = L.T("Hasło musi mieć co najmniej 10 znaków."); return; }
+        if (password != repeat) { Error = L.T("Hasła nie są takie same."); return; }
+        if (Target() is not { } target) return;
+        Busy = true;
+        RemoteBackend? backend = NewBackend(target.Uri, target.Pinned, cloud: true);
+        try
+        {
+            if (await backend.SignupAsync(Company.Trim(), FullName.Trim(), Email.Trim(), password, L.Language) is { } error) { Error = error; return; }
+            // A cloud without SMTP confirms the company at once: no code panel.
+            if (backend.Token != null)
+            {
+                if (await FinishAsync(backend, target.Uri, cloud: true, newCompany: true)) backend = null;
+                return;
+            }
+            _signupPassword = password;
+            _codeSent = true;
+            Code = "";
+            Panel = CodePanel;
+            OnPropertyChanged(nameof(Subtitle));
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            Error = ConnectError(true, ex);
+        }
+        finally
+        {
+            Busy = false;
+            if (backend != null) { try { await backend.DisposeAsync(); } catch (Exception) { /* closing */ } }
+        }
+    }
+
+    private async Task ResendAsync()
+    {
+        if (Target() is not { } target) return;
+        Busy = true;
+        Error = null;
+        try
+        {
+            await using var backend = NewBackend(target.Uri, target.Pinned, cloud: true);
+            if (await backend.ResendCodeAsync(Email.Trim()) is { } error) Error = error;
+            else { Info = L.T("Wysłano nowy kod."); _codeSent = true; OnPropertyChanged(nameof(Subtitle)); }
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            Error = ConnectError(true, ex);
+        }
+        finally { Busy = false; }
+    }
+
+    private async Task VerifyAsync()
+    {
+        var code = new string(Code.Where(char.IsDigit).ToArray());
+        if (code.Length != 6) { Error = L.T("Wpisz 6-cyfrowy kod z wiadomości."); return; }
+        if (_signupPassword == null) { Error = L.T("Wpisz hasło i zaloguj się ponownie."); Panel = LoginPanel; return; }
+        if (Target() is not { } target) return;
+        Busy = true;
+        Error = null;
+        Info = null;
+        RemoteBackend? backend = NewBackend(target.Uri, target.Pinned, cloud: true);
+        try
+        {
+            if (await backend.VerifySignupAsync(Email.Trim(), code, _signupPassword) is { } error) { Error = error; return; }
+            if (await FinishAsync(backend, target.Uri, cloud: true, newCompany: true)) { backend = null; _signupPassword = null; }
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            Error = ConnectError(true, ex);
         }
         finally
         {
@@ -212,7 +466,9 @@ public sealed class LoginViewModel : ObservableObject
     public bool Remember { get => _remember; set => Set(ref _remember, value); }
     public string? Error { get => _error; set => Set(ref _error, value); }
     public string? Info { get => _info; set => Set(ref _info, value); }
-    public string Server => ServerMode
+    public string Server => CloudMode
+        ? L.T($"Chmura Rackline · {(CloudAddress.Trim().Length == 0 ? DefaultCloudText : CloudAddress.Trim())}")
+        : ServerMode
         ? (App.Client.PinnedFingerprint != null && string.Equals(App.Client.ServerUrl, TryParse(ServerAddress), StringComparison.OrdinalIgnoreCase)
             ? L.T($"Rackline Server · certyfikat potwierdzony · {ServerAddress}") : L.T("Rackline Server · połączenie szyfrowane (TLS)"))
         : L.T($"Baza lokalna · {_main.Store.FilePath}");
@@ -236,10 +492,10 @@ public sealed class LoginViewModel : ObservableObject
             Error = L.T("Podaj adres e-mail i hasło.");
             return;
         }
-        if (ServerMode)
+        if (ServerMode && string.IsNullOrWhiteSpace(ServerAddress)) { Error = L.T("Podaj adres serwera Rackline."); return; }
+        if (!LocalMode)
         {
-            if (string.IsNullOrWhiteSpace(ServerAddress)) { Error = L.T("Podaj adres serwera Rackline."); return; }
-            _ = LoginServerAsync(password);
+            _ = LoginRemoteAsync(password);
             return;
         }
 
@@ -258,7 +514,7 @@ public sealed class LoginViewModel : ObservableObject
         var s = _main.Store.Db.Settings;
         s.RememberedEmail = user.Email;
         s.RememberUntil = Remember ? DateTime.Now.AddDays(30) : null;
-        if (App.Client.IsServer) { App.Client.Mode = Infrastructure.ClientSettings.LocalMode; App.TrySaveClient(); }
+        if (App.Client.IsRemote) { App.Client.Mode = Infrastructure.ClientSettings.LocalMode; App.TrySaveClient(); }
         _main.StartSession(user);
     }
 }
@@ -603,9 +859,14 @@ public sealed class ShellViewModel : ObservableObject
     public bool ConnectionLost => _main.Remote is { IsConnected: false };
     public string ConnectionBannerText => _main.Remote is not { } r ? ""
         : !r.IsConnected
-            ? (r.PendingCount > 0
+            ? (App.Client.IsCloud
+                ? (r.PendingCount > 0
+                    ? L.T($"Brak połączenia z chmurą Rackline — {r.PendingCount} {Fmt.Pl(r.PendingCount, "zmiana czeka", "zmiany czekają", "zmian czeka")} na wysłanie. Ponawiam co 15 s.")
+                    : L.T("Brak połączenia z chmurą Rackline — widzisz ostatni stan. Ponawiam co 15 s."))
+                : r.PendingCount > 0
                 ? L.T($"Brak połączenia z serwerem Rackline — {r.PendingCount} {Fmt.Pl(r.PendingCount, "zmiana czeka", "zmiany czekają", "zmian czeka")} na wysłanie. Ponawiam co 15 s.")
                 : L.T("Brak połączenia z serwerem Rackline — widzisz ostatni stan. Ponawiam co 15 s."))
+            : App.Client.IsCloud ? L.T($"Wysyłanie zmian do chmury Rackline ({r.PendingCount})…")
             : L.T($"Wysyłanie zmian na serwer Rackline ({r.PendingCount})…");
     public RelayCommand? ReconnectCommand => _reconnect ??= new RelayCommand(async () => { if (_main.Remote is { } r) await r.RetryAsync(); });
     private RelayCommand? _reconnect;
@@ -638,7 +899,9 @@ public sealed class ShellViewModel : ObservableObject
         get
         {
             if (_main.Remote is { } remote)
-                return remote.IsConnected ? L.T($"Serwer Rackline · {remote.Server.Host}") : L.T($"Serwer Rackline · brak połączenia");
+                return App.Client.IsCloud
+                    ? (remote.IsConnected ? L.T($"Chmura Rackline · {remote.Server.Host}") : L.T("Chmura Rackline · brak połączenia"))
+                    : remote.IsConnected ? L.T($"Serwer Rackline · {remote.Server.Host}") : L.T($"Serwer Rackline · brak połączenia");
             var s = Store.Db.Settings;
             var real = Store.Db.Devices.Count(d => !d.IsDemo);
             if (!s.PollingEnabled) return L.T("Monitoring wyłączony");

@@ -9,7 +9,9 @@ namespace Rackline.Services;
 /// <summary>App-wide services, created once at startup.</summary>
 public sealed class ServiceHub : IDisposable
 {
-    public static ServiceHub Current { get; private set; } = null!;
+    private static ServiceHub _current = null!;
+    /// <summary>The services of the running code: the company's in a <see cref="TenantScope"/> (cloud), otherwise the process's.</summary>
+    public static ServiceHub Current => TenantScope.Current?.Hub ?? _current;
 
     /// <param name="engine">False in an app connected to Rackline Server (3.18): the server runs the schedules.</param>
     /// <param name="fullBackups">The app's "Kopia Rackline" (plain JSON dump): never on Rackline Server, whose data is encrypted.</param>
@@ -27,8 +29,9 @@ public sealed class ServiceHub : IDisposable
         _fullBackupTimer = ui.CreateTimer(TimeSpan.FromMinutes(20), () => FullBackupIfDueAsync());
         if (_fullBackups) _fullBackupTimer.Start();
         if (!engine) Notifier.Detach();   // Rackline Server sends e-mail / webhook notifications; the app shows its toasts
-        _onAlert = (alert, device, detail, resolved) =>
+        _onAlert = (db, alert, device, detail, resolved) =>
         {
+            if (!ReferenceEquals(db, Store.Db)) return;   // another company's database (cloud)
             try
             {
                 Metrics.AddEvent(device.Host, device.Client, "alert", resolved ? StatusKind.Ok : alert.Severity,
@@ -40,10 +43,11 @@ public sealed class ServiceHub : IDisposable
         // 3.9: hardware alerts used to be titled differently from their key and were never matched (re-raised, not resolved).
         foreach (var a in store.Db.Alerts.Where(a => !a.IsResolved && a.Message is "Krytyczny stan sprzętu" or "Ostrzeżenie sprzętowe"))
             a.Message = a.Message == "Krytyczny stan sprzętu" ? "Stan sprzętu: krytyczny" : "Stan sprzętu: ostrzeżenie";
-        Current = this;
+        if (TenantScope.Current is { } scope) scope.Hub = this;
+        else _current = this;
     }
 
-    private readonly Action<Alert, Device, string, bool> _onAlert;
+    private readonly Action<AppDatabase, Alert, Device, string, bool> _onAlert;
     private readonly bool _fullBackups;
     public Discovery Discovery { get; }
     public Notifier Notifier { get; }
@@ -117,7 +121,8 @@ public static class Alerts
     public static string Now => DateTime.Now.ToString("HH:mm");
 
     /// <summary>New alert (resolved = false) or an alert that was resolved (resolved = true) — used by notifications.</summary>
-    public static event Action<Alert, Device, string, bool>? Changed;
+    /// <summary>The database is the one the alert belongs to: a subscriber ignores other databases (companies in the cloud).</summary>
+    public static event Action<AppDatabase, Alert, Device, string, bool>? Changed;
 
     /// <summary>Opens an alert unless one with the same key is already open for the host (or the device is in
     /// maintenance mode). Returns true when created.</summary>
@@ -137,7 +142,7 @@ public static class Alerts
         };
         alert.Timeline.Add(new TimelineEntry { Time = Now, Message = detail, Kind = severity });
         db.Alerts.Insert(0, alert);
-        Changed?.Invoke(alert, d, detail, false);
+        Changed?.Invoke(db, alert, d, detail, false);
         return true;
     }
 
@@ -149,7 +154,7 @@ public static class Alerts
             a.Severity = StatusKind.Ok;
             a.State = "Rozwiązany";
             a.Timeline.Add(new TimelineEntry { Time = Now, Message = detail, Kind = StatusKind.Ok });
-            if (!d.InMaintenance) Changed?.Invoke(a, d, detail + "|" + was, true);
+            if (!d.InMaintenance) Changed?.Invoke(db, a, d, detail + "|" + was, true);
         }
     }
 }
@@ -180,6 +185,8 @@ public sealed class PollingService : IDisposable
     public event Action? Completed;
     public DateTime? LastRun { get; private set; }
     public bool IsBusy { get; private set; }
+    /// <summary>The polling loop runs (never on a company engine in the cloud: the collector polls).</summary>
+    public bool IsStarted => _started;
 
     public void Start()
     {

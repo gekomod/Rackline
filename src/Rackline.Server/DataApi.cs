@@ -77,8 +77,10 @@ public static partial class DataApi
         }).RequirePermission(Access.Console);
 
         // "Pobierz teraz" in the app: the server makes the backup (its credentials, its folder) and the rows reach every app.
-        api.MapPost("/devices/{host}/backup", async (string host, Engine e) =>
+        api.MapPost("/devices/{host}/backup", async (string host, Engine e, ServerHost server) =>
         {
+            // The cloud never connects to a company's devices (nor to its own network): the company's collector does.
+            if (server.Cloud) return Error(409, L.T("W chmurze kopie konfiguracji wykonuje kolektor w sieci firmy."));
             var run = await e.Thread.InvokeAsync(() => e.Store.Db.Devices.FirstOrDefault(x => x.Host == host) is { } d ? e.Hub.Backups.RunAsync(d) : null);
             if (run == null) return Results.NotFound();
             var o = await run;
@@ -142,8 +144,10 @@ public static partial class DataApi
         }).RequirePermission(Access.Settings);
 
         // The recovery key made on the first start, for the administrator to write down (then forgotten by the server).
-        api.MapGet("/security", (Engine e) => Results.Ok(new { recoveryKey = e.PendingRecoveryKey, installId = e.InstallId, fingerprint = e.Fingerprint, dataDir = e.Paths.DataDir, keyDir = e.Paths.KeyDir }))
+        // Server-wide: only on a single-company server (a company in the cloud never sees the cloud's keys or folders).
+        api.MapGet("/security", (ServerHost h) => h.Cloud ? Results.NotFound()
+            : Results.Ok(new { recoveryKey = h.PendingRecoveryKey, installId = h.InstallId, fingerprint = h.Fingerprint, dataDir = h.Paths.DataDir, keyDir = h.Paths.KeyDir }))
             .RequirePermission(Access.Settings);
-        api.MapPost("/security/ack", (Engine e) => { e.AcknowledgeRecoveryKey(); return Results.NoContent(); }).RequirePermission(Access.Settings);
+        api.MapPost("/security/ack", (ServerHost h) => { if (h.Cloud) return Results.NotFound(); h.AcknowledgeRecoveryKey(); return Results.NoContent(); }).RequirePermission(Access.Settings);
     }
 }

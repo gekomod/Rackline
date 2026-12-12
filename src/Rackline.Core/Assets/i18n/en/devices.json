@@ -487,5 +487,18 @@
  "Stan:": "State:",
  "Klient: wybierz w przełączniku klientów w lewym górnym rogu.": "Client: pick it in the client switcher in the top-left corner.",
  "Ostatni backup": "Last backup",
- "Brak urządzeń spełniających kryteria.": "No devices match the criteria."
+ "Brak urządzeń spełniających kryteria.": "No devices match the criteria.",
+ "Tryb serwisowy do {0} — alerty wstrzymane": "Maintenance mode until {0} — alerts paused",
+ "Ostatni odczyt nieudany: {0}": "Last poll failed: {0}",
+ "Bat.": "Batt.",
+ "Obc.": "Load",
+ "Praca na baterii": "On battery",
+ "podtrzymanie {0}": "runtime {0}",
+ "CPU {0}%": "CPU {0}%",
+ " (próg {0}%)": " (threshold {0}%)",
+ "VM: {0} / {1} uruchomione": "VMs: {0} / {1} running",
+ " · odczyt z {0}": " · reading from {0}",
+ "Model / system": "Model / system",
+ "CPU i pamięć (UPS: bateria i obciążenie) z ostatniego odczytu. Kolor: pomarańczowy blisko progu alertu, czerwony powyżej.": "CPU and memory (UPS: battery and load) from the last reading. Colour: orange near the alert threshold, red above it.",
+ "serwis": "maint."
 }
