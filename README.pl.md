@@ -58,8 +58,8 @@ Cisco (IOS, IOS-XE, NX-OS) · MikroTik RouterOS · HPE/Aruba (ArubaOS-Switch, AO
 | Przegląd | Urządzenia |
 | --- | --- |
 | ![](docs/screenshots/overview.png) | ![](docs/screenshots/devices.png) |
-| **Konsola** | **Kopie konfiguracji** |
-| ![](docs/screenshots/console.png) | ![](docs/screenshots/backups.png) |
+| **Topologia** | **Kopie konfiguracji** |
+| ![](docs/screenshots/topology.png) | ![](docs/screenshots/backups.png) |
 
 ## Wymagania systemowe
 
