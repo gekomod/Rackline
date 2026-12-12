@@ -121,3 +121,38 @@ public class XiaomiClientTrafficTests
         finally { try { System.IO.Directory.Delete(dir, true); } catch (System.IO.IOException) { } catch (UnauthorizedAccessException) { } }
     }
 }
+
+/// <summary>3.19.4: speed limit per client through the Xiaomi router's QoS (answer of a BE6500, ROM 1.0.64).</summary>
+public class XiaomiQosTests
+{
+    [Fact]
+    public void Qos_info_gives_the_switch_mode_link_speed_and_limits_in_megabits()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"band":{"upload":1000,"download":2500},"code":0,"status":{"on":1,"mode":3},"guest":{"DOWN":0,"UP":0,"percent":0.6,"percent_up":0.6},
+             "list":[{"ip":"192.168.31.105","mac":"04:CB:01:70:F6:82","name":"Samsung","qos":{"maxdownper":204800,"downmin":0,"upmax":256,"upmin":0,"level":2,"downmax":256,"upmaxper":204800}},
+                     {"ip":"192.168.31.20","mac":"AA:BB:CC:00:00:01","name":"PC","qos":{"upmax":0,"downmax":0}}]}
+            """);
+        var q = XiaomiRouter.ParseQos(doc.RootElement);
+        Assert.True(q.On);
+        Assert.True(q.LimitsActive);
+        Assert.True(q.HasBand);
+        Assert.Equal(2500, q.BandDownMbps);
+        var tv = Assert.Single(q.Limits);
+        Assert.Equal("04:cb:01:70:f6:82", tv.Key);
+        Assert.Equal(new XiaomiRouter.ClientLimit(2, 2), tv.Value);
+    }
+
+    [Fact]
+    public void Qos_off_without_link_speed_has_no_active_limits()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""{"band":{"upload":0,"download":0},"code":0,"status":{"on":0,"mode":0},"list":[]}""");
+        var q = XiaomiRouter.ParseQos(doc.RootElement);
+        Assert.False(q.On);
+        Assert.False(q.LimitsActive);
+        Assert.False(q.HasBand);
+        Assert.Empty(q.Limits);
+        Assert.Equal(256, XiaomiRouter.ToKBps(2));
+        Assert.Equal(0.5, XiaomiRouter.ToMbps(64));
+    }
+}

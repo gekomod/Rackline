@@ -136,14 +136,25 @@ public static class XiaomiRouter
         throw new RestException(L.T("Router Xiaomi: nieprawidłowe hasło administratora.")) { AuthFailed = true };
     }
 
-    private static async Task<JsonElement> ApiAsync(string host, string password, string path, int timeoutMs, CancellationToken ct)
+    private static async Task<JsonElement> ApiAsync(string host, string password, string path, int timeoutMs, CancellationToken ct,
+        IReadOnlyDictionary<string, string>? form = null)
     {
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var token = Tokens.TryGetValue(host, out var s) && DateTime.UtcNow - s.Created < TimeSpan.FromHours(6) ? s.Token : await LoginAsync(host, password, timeoutMs, ct);
             using var http = Client(timeoutMs);
             string text;
-            try { text = await http.GetStringAsync($"http://{host}/cgi-bin/luci/;stok={token}/api/{path}", ct); }
+            var url = $"http://{host}/cgi-bin/luci/;stok={token}/api/{path}";
+            try
+            {
+                if (form == null) text = await http.GetStringAsync(url, ct);
+                else
+                {
+                    using var resp = await http.PostAsync(url, new FormUrlEncodedContent(form), ct);
+                    resp.EnsureSuccessStatusCode();
+                    text = await resp.Content.ReadAsStringAsync(ct);
+                }
+            }
             catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden) { Tokens.TryRemove(host, out _); continue; }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
@@ -155,6 +166,89 @@ public static class XiaomiRouter
             return json;
         }
         throw new RestException(L.T("Router Xiaomi odrzuca sesję (token).")) { AuthFailed = true };
+    }
+
+    // ── QoS: speed limit per client (3.19.4) ───────────────────
+
+    /// <summary>A client's limit in Mb/s (0 = none) — the router keeps KB/s (1 Mb/s = 128 KB/s, as its panel computes).</summary>
+    public sealed record ClientLimit(double DownMbps, double UpMbps)
+    {
+        public bool Any => DownMbps > 0 || UpMbps > 0;
+    }
+
+    /// <summary>QoS of the router: switch, mode, the link speed it shapes to (Mb/s) and the limits by MAC.
+    /// Modes: 0 / 1 old automatic ones, 2 "limits by hand" (hidden in newer panels), 3 "Auto" — the one the panel sets
+    /// when its QoS page opens, and where it shows and saves the limits — 4–6 game / web / video first.</summary>
+    public sealed record QosState(bool On, int Mode, double BandDownMbps, double BandUpMbps, Dictionary<string, ClientLimit> Limits)
+    {
+        /// <summary>Per-client limits work with QoS on in mode 2 or later (the panel's QoS page uses 3).</summary>
+        public bool LimitsActive => On && Mode >= ManualMode;
+        public bool HasBand => BandDownMbps > 0 && BandUpMbps > 0;
+    }
+
+    public const int ManualMode = 2;
+    /// <summary>The mode the router's panel switches QoS to ("Auto", limits per device shown and kept).</summary>
+    public const int PanelMode = 3;
+    private const double KBpsPerMbps = 1024.0 / 8;
+
+    public static double ToKBps(double mbps) => Math.Round(mbps * KBpsPerMbps);
+    public static double ToMbps(double kbps) => Math.Round(kbps / KBpsPerMbps, 2);
+
+    /// <summary>misystem/qos_info → state (limits of the clients that have one).</summary>
+    public static QosState ParseQos(JsonElement info)
+    {
+        var status = info.TryGetProperty("status", out var s) ? s : default;
+        var band = info.TryGetProperty("band", out var b) ? b : default;
+        var limits = new Dictionary<string, ClientLimit>(StringComparer.OrdinalIgnoreCase);
+        if (info.TryGetProperty("list", out var list) && list.ValueKind == JsonValueKind.Array)
+            foreach (var d in list.EnumerateArray())
+            {
+                if (S(d, "mac") is not { Length: 17 } mac || !d.TryGetProperty("qos", out var q)) continue;
+                var l = new ClientLimit(ToMbps(D(q, "downmax") ?? 0), ToMbps(D(q, "upmax") ?? 0));
+                if (l.Any) limits[mac.ToLowerInvariant()] = l;
+            }
+        return new QosState(S(status, "on") == "1", (int)(D(status, "mode") ?? 0), D(band, "download") ?? 0, D(band, "upload") ?? 0, limits);
+    }
+
+    public static async Task<QosState> QosAsync(string host, string password, int timeoutMs = 6000, CancellationToken ct = default) =>
+        ParseQos(await ApiAsync(host, password, "misystem/qos_info", timeoutMs, ct));
+
+    /// <summary>
+    /// Sets (or with 0 / 0 removes) a client's limit — the same calls as the router's QoS page: the link speed first when
+    /// QoS has none (<paramref name="bandDownMbps"/> / <paramref name="bandUpMbps"/> — the router then shapes the whole
+    /// Internet to it, so it must be the real speed), QoS on (mode as the panel sets it), and the list of limits
+    /// (every client that has one, so the others stay as they were). Returns the new state.
+    /// </summary>
+    public static async Task<QosState> SetClientLimitAsync(string host, string password, string mac, ClientLimit limit,
+        double? bandDownMbps = null, double? bandUpMbps = null, CancellationToken ct = default)
+    {
+        mac = mac.ToLowerInvariant();
+        var state = await QosAsync(host, password, 8000, ct);
+        if (bandDownMbps is > 0 && bandUpMbps is > 0)
+            Check(await ApiAsync(host, password, "misystem/set_band", 8000, ct, new Dictionary<string, string>
+            {
+                ["manual"] = "1",
+                ["download"] = bandDownMbps.Value.ToString("0.##", CultureInfo.InvariantCulture),
+                ["upload"] = bandUpMbps.Value.ToString("0.##", CultureInfo.InvariantCulture),
+            }), "set_band");
+        else if (!state.HasBand && limit.Any)
+            throw new RestException(L.T("Router Xiaomi: podaj prędkość łącza (z umowy) — QoS bez niej nie działa."));
+        if (limit.Any || state.Limits.Count > 1 || (state.Limits.Count == 1 && !state.Limits.ContainsKey(mac)))
+        {
+            if (!state.On) Check(await ApiAsync(host, password, "misystem/qos_switch?on=1", 8000, ct), "qos_switch");
+            // A mode chosen in the panel (3–6) stays; the old automatic ones (0 / 1) ignore limits.
+            if (state.Mode < ManualMode) Check(await ApiAsync(host, password, $"misystem/qos_mode?mode={PanelMode}", 8000, ct), "qos_mode");
+        }
+        var limits = new Dictionary<string, ClientLimit>(state.Limits, StringComparer.OrdinalIgnoreCase) { [mac] = limit };
+        var data = limits.Select(kv => new Dictionary<string, object> { ["mac"] = kv.Key.ToUpperInvariant(), ["maxup"] = ToKBps(kv.Value.UpMbps), ["maxdown"] = ToKBps(kv.Value.DownMbps) }).ToList();
+        Check(await ApiAsync(host, password, "misystem/qos_limits", 8000, ct, new Dictionary<string, string> { ["data"] = JsonSerializer.Serialize(data) }), "qos_limits");
+        return await QosAsync(host, password, 8000, ct);
+    }
+
+    private static void Check(JsonElement r, string what)
+    {
+        if (r.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.Number && code.GetInt32() != 0)
+            throw new RestException(L.T($"Router Xiaomi odrzucił {what}: {S(r, "msg")} (kod {code.GetInt32()})."));
     }
 
     /// <summary>Router reboot / shutdown through the panel API (the same calls the web UI makes).</summary>

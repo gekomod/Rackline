@@ -27,6 +27,9 @@ public sealed class ClientTrafficRow
     public IList<double> Spark { get; init; } = Array.Empty<double>();
     public IList<double> Spark2 { get; init; } = Array.Empty<double>();
     public bool Selected { get; init; }
+    /// <summary>Speed limit set on the router ("" = none).</summary>
+    public string LimitText { get; init; } = "";
+    public bool HasLimit => LimitText.Length > 0;
 }
 
 /// <summary>
@@ -49,6 +52,9 @@ public sealed class ClientTrafficViewModel : ObservableObject
     private string? _selected;
     private string _status = "";
     private int _historyHours = 6;
+    private XiaomiRouter.QosState? _qos;
+    private int _ticks;
+    private bool _limitBusy;
 
     public ClientTrafficViewModel(ShellViewModel shell, Device device)
     {
@@ -63,6 +69,102 @@ public sealed class ClientTrafficViewModel : ObservableObject
             Rebuild();
         });
         HistoryCommand = new RelayCommand(p => { if (int.TryParse(p as string, out var h)) { _historyHours = h; Rebuild(); } });
+        LimitCommand = new RelayCommand(AskLimit, () => CanLimit && _selected != null && !_limitBusy);
+        RemoveLimitCommand = new RelayCommand(() => { if (_selected != null) _ = ApplyLimitAsync(_selected, new XiaomiRouter.ClientLimit(0, 0), null, null); },
+            () => CanLimit && SelectedLimit != null && !_limitBusy);
+    }
+
+    public RelayCommand LimitCommand { get; }
+    public RelayCommand RemoveLimitCommand { get; }
+    /// <summary>Speed limits through the router's QoS (Xiaomi, users who may change devices).</summary>
+    public bool CanLimit => CanLive && _shell.CanChange;
+    private XiaomiRouter.ClientLimit? SelectedLimit => _selected != null && _qos?.Limits.TryGetValue(_selected, out var l) == true && _qos.LimitsActive ? l : null;
+    public string SelectedLimitText => SelectedLimit is { } l ? L.T($"Limit na routerze: ↓ {Mb(l.DownMbps)} / ↑ {Mb(l.UpMbps)}") : L.T("Bez limitu prędkości.");
+    private static string Mb(double v) => v > 0 ? $"{v:0.##} Mb/s" : L.T("bez limitu");
+
+    private async Task<string?> PasswordAsync()
+    {
+        var cred = Services.ServiceHub.Current.CredentialFor(_device);
+        var password = await Task.Run(() => Secrets.Unprotect(cred?.PasswordEnc));
+        return password.Length == 0 ? null : password;
+    }
+
+    private async Task LoadQosAsync()
+    {
+        if (!CanLimit) return;
+        try
+        {
+            if (await PasswordAsync() is not { } pw) return;
+            _qos = await XiaomiRouter.QosAsync(_device.Ip, pw);
+            Rebuild();
+        }
+        catch (Exception ex) when (ex is RestException or System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { }
+    }
+
+    private void AskLimit()
+    {
+        if (_selected is not { } mac) return;
+        var name = _clients.FirstOrDefault(c => c.Mac == mac) is { } c && c.Name.Length > 0 ? c.Name : mac.ToUpperInvariant();
+        var current = SelectedLimit;
+        var needBand = _qos is not { HasBand: true };
+        var fields = new List<FormField>
+        {
+            new() { Key = "down", Label = L.T("Pobieranie — maks. Mb/s (0 = bez limitu)"), Value = current is { DownMbps: > 0 } ? $"{current.DownMbps:0.##}" : "", Placeholder = "2" },
+            new() { Key = "up", Label = L.T("Wysyłanie — maks. Mb/s (0 = bez limitu)"), Value = current is { UpMbps: > 0 } ? $"{current.UpMbps:0.##}" : "", Placeholder = "2" },
+        };
+        if (needBand)
+        {
+            fields.Add(new() { Key = "bdown", Label = L.T("Prędkość łącza z umowy: pobieranie Mb/s"), Placeholder = "1000" });
+            fields.Add(new() { Key = "bup", Label = L.T("Prędkość łącza z umowy: wysyłanie Mb/s"), Placeholder = "300" });
+        }
+        _shell.ShowDialog(new FormDialogViewModel(_shell, L.T($"Limit prędkości: {name}"),
+            L.T("Limit ustawia router (QoS, tryb ręczny) — działa także, gdy Rackline jest zamknięty.")
+                + (needBand ? L.T(" QoS routera nie ma jeszcze prędkości łącza: podaj ją zgodnie z umową — router ogranicza do niej cały internet, więc za niska wartość spowolni całą sieć.") : ""),
+            L.T("Ustaw limit"), fields.ToArray(),
+            v =>
+            {
+                static double? Num(string s) => double.TryParse(s.Trim().Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) && x >= 0 ? x : null;
+                var down = v["down"].Trim().Length == 0 ? 0 : Num(v["down"]);
+                var up = v["up"].Trim().Length == 0 ? 0 : Num(v["up"]);
+                if (down == null || up == null) return L.T("Podaj liczby w Mb/s (np. 2 albo 0,5).");
+                if (down == 0 && up == 0) return L.T("Podaj limit pobierania albo wysyłania — „Zdejmij limit” usuwa go.");
+                double? bd = null, bu = null;
+                if (needBand)
+                {
+                    bd = Num(v["bdown"]); bu = Num(v["bup"]);
+                    if (bd is not > 0 || bu is not > 0) return L.T("Podaj prędkość łącza z umowy (pobieranie i wysyłanie).");
+                }
+                _ = ApplyLimitAsync(mac, new XiaomiRouter.ClientLimit(down.Value, up.Value), bd, bu);
+                return null;
+            }));
+    }
+
+    private async Task ApplyLimitAsync(string mac, XiaomiRouter.ClientLimit limit, double? bandDown, double? bandUp)
+    {
+        if (_limitBusy) return;
+        _limitBusy = true;
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        try
+        {
+            if (await PasswordAsync() is not { } pw) { _shell.ShowToast(L.T("Brak hasła administratora routera — uzupełnij w edycji urządzenia."), true); return; }
+            _qos = await XiaomiRouter.SetClientLimitAsync(_device.Ip, pw, mac, limit, bandDown, bandUp);
+            var name = _clients.FirstOrDefault(c => c.Mac == mac)?.Name is { Length: > 0 } n ? n : mac.ToUpperInvariant();
+            var ok = limit.Any ? _qos.Limits.ContainsKey(mac) && _qos.LimitsActive : !_qos.Limits.ContainsKey(mac);
+            _shell.ShowToast(!ok ? L.T($"{name}: router nie potwierdził zmiany limitu.")
+                : limit.Any ? L.T($"{name}: limit ↓ {Mb(limit.DownMbps)} / ↑ {Mb(limit.UpMbps)}") : L.T($"{name}: limit zdjęty"), !ok);
+            if (ok) Services.ServiceHub.Current.History.AddEvent(_device.Host, _device.Client, "action", StatusKind.Ok,
+                L.T($"Limit prędkości: {name}"), (limit.Any ? $"↓ {Mb(limit.DownMbps)} / ↑ {Mb(limit.UpMbps)}" : L.T("zdjęty")) + L.T($" · {mac.ToUpperInvariant()} · użytkownik {_shell.User.Name}"));
+            Rebuild();
+        }
+        catch (Exception ex) when (ex is RestException or System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            _shell.ShowToast(ex.Message, true);
+        }
+        finally
+        {
+            _limitBusy = false;
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        }
     }
 
     public RelayCommand SelectCommand { get; }
@@ -80,7 +182,7 @@ public sealed class ClientTrafficViewModel : ObservableObject
             if (_active == value) return;
             _active = value;
             UpdateTimer();
-            if (value) { Rebuild(); if (Live && CanLive) _ = ReadAsync(); }
+            if (value) { Rebuild(); if (Live && CanLive) _ = ReadAsync(); _ = LoadQosAsync(); }
         }
     }
 
@@ -135,6 +237,7 @@ public sealed class ClientTrafficViewModel : ObservableObject
             }
             foreach (var (mac, s) in _series.Where(kv => !seen.Contains(kv.Key)).ToList()) { Push(s.Down, 0); Push(s.Up, 0); }
             Status = L.T($"Na żywo · odświeżane co {LiveEvery.TotalSeconds:0} s · {t.Time:HH:mm:ss}");
+            if (++_ticks % 20 == 0) _ = LoadQosAsync();   // limits changed in the router's panel
             Rebuild();
         }
         catch (Exception ex) when (ex is RestException or System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
@@ -199,6 +302,8 @@ public sealed class ClientTrafficViewModel : ObservableObject
                     Spark = s.Down is { Count: > 1 } && busiest > 0 ? s.Down.Select(v => v / busiest).ToArray() : Array.Empty<double>(),
                     Spark2 = s.Up is { Count: > 1 } && busiest > 0 ? s.Up.Select(v => v / busiest).ToArray() : Array.Empty<double>(),
                     Selected = c.Mac == _selected,
+                    LimitText = _qos is { LimitsActive: true } q && q.Limits.TryGetValue(c.Mac, out var lim)
+                        ? L.T($"limit ↓ {Mb(lim.DownMbps)} / ↑ {Mb(lim.UpMbps)}") : "",
                 };
             }).ToList();
 

@@ -67,6 +67,19 @@
                              Visibility="{Binding HasHistory, Converter={StaticResource BoolVis}}"/>
                 <TextBlock Text="{Binding HistoryScale}" Style="{StaticResource Hint}" FontSize="11" TextWrapping="Wrap"/>
                 <TextBlock Text="{Binding HistoryHint}" Style="{StaticResource Hint}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,12,0,0"
+                        Visibility="{Binding CanLimit, Converter={StaticResource BoolVis}}">
+                    <Grid>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Limit prędkości (QoS routera)" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding SelectedLimitText}" Style="{StaticResource Hint}" FontSize="11"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Style="{StaticResource BtnBase}" Content="Ogranicz prędkość…" Command="{Binding LimitCommand}" Margin="0,0,6,0"/>
+                            <Button Style="{StaticResource BtnBase}" Content="Zdejmij limit" Command="{Binding RemoveLimitCommand}"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
             </StackPanel>
         </Border>
 
@@ -104,6 +117,7 @@
                                         <TextBlock x:Name="Nm" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Mac}"/>
                                         <TextBlock Text="{Binding InventoryHost, StringFormat='w inwentarzu: {0}'}" Style="{StaticResource Hint}" FontSize="11" Visibility="{Binding Known, Converter={StaticResource BoolVis}}"/>
                                         <TextBlock Text="{Binding Online, StringFormat='online {0}'}" Style="{StaticResource Hint}" FontSize="11"/>
+                                        <TextBlock Text="{Binding LimitText}" FontSize="11" Foreground="#f79009" FontWeight="SemiBold" Visibility="{Binding HasLimit, Converter={StaticResource BoolVis}}"/>
                                     </StackPanel>
                                     <TextBlock Grid.Column="1" Text="{Binding Ip}" FontFamily="{StaticResource FontMono}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Grid.Column="2" Text="{Binding Link}" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
