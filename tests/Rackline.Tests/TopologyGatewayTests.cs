@@ -88,4 +88,81 @@ public class TopologyGatewayTests
         Assert.False(Linked(map, "gw", "obcy"));
         Assert.Equal(1, map.Isolated);
     }
+    [Fact]
+    public void A_MikroTik_with_a_WAN_port_sits_under_the_dot_one_router_not_under_the_Internet()
+    {
+        var xiaomi = Dev("xiaomi", "192.168.31.1", DeviceType.Router);
+        var mt = Dev("mikrotik", "192.168.31.221", DeviceType.Router, new DeviceLive
+        {
+            WanName = "ether1", Interfaces = { new IfStat { Index = 1, Name = "ether1", OperUp = true, SpeedMbps = 1000 } },
+            Neighbors = { new Neighbor { Name = "sw-biuro", LocalPort = "ether2", Port = "ge1", Protocol = "MNDP" } },
+        });
+        var sw = Dev("sw-biuro", "192.168.88.2", DeviceType.Switch);
+        var pc = Dev("nas", "192.168.31.50", DeviceType.Storage);
+
+        var map = TopologyBuilder.Build(new[] { pc, sw, mt, xiaomi });
+
+        Assert.Single(map.Links, l => l.A.IsInternet || l.B.IsInternet);
+        Assert.True(Linked(map, "Internet", "xiaomi"));
+        Assert.True(Linked(map, "xiaomi", "mikrotik"));
+        Assert.True(Linked(map, "xiaomi", "nas"));
+        Assert.True(Linked(map, "mikrotik", "sw-biuro"));
+        var uplink = map.Links.Single(l => l.A.Name == "xiaomi" && l.B.Name == "mikrotik");
+        Assert.Equal("ether1", uplink.PortB);
+        int Layer(string n) => map.Nodes.Single(x => x.Name == n).Layer;
+        Assert.Equal((0, 1, 2, 3), (Layer("Internet"), Layer("xiaomi"), Layer("mikrotik"), Layer("sw-biuro")));
+    }
+
+    [Fact]
+    public void A_switch_at_dot_one_does_not_beat_the_router_of_its_network()
+    {
+        var sw = Dev("sw", "10.1.1.1", DeviceType.Switch);
+        var rt = Dev("rt", "10.1.1.254", DeviceType.Router, new DeviceLive { WanName = "wan", Interfaces = { new IfStat { Index = 1, Name = "wan", OperUp = true } } });
+
+        var map = TopologyBuilder.Build(new[] { sw, rt });
+
+        Assert.True(Linked(map, "Internet", "rt"));
+        Assert.True(Linked(map, "rt", "sw"));
+    }
+    [Fact]
+    public void Real_layout_Internet_Xiaomi_switch_MikroTiks_follows_the_addressing()
+    {
+        // Internet → ONT → Xiaomi 192.168.31.1 → switch 192.168.31.2 → two MikroTiks; one MikroTik serves 192.168.88.x.
+        var xiaomi = Dev("xiaomi", "192.168.31.1", DeviceType.Router);
+        var sw = Dev("switch", "192.168.31.2", DeviceType.Switch, new DeviceLive
+        {
+            Interfaces = { new IfStat { Index = 1, Name = "p1", OperUp = true }, new IfStat { Index = 2, Name = "p2", OperUp = true }, new IfStat { Index = 3, Name = "p3", OperUp = true } },
+            Fdb =
+            {
+                new FdbEntry { Mac = "aa:00:00:00:00:01", IfIndex = 1 }, new FdbEntry { Mac = "cc:00:00:00:00:99", IfIndex = 1 }, new FdbEntry { Mac = "cc:00:00:00:00:98", IfIndex = 1 },
+                new FdbEntry { Mac = "aa:00:00:00:02:21", IfIndex = 2 }, new FdbEntry { Mac = "aa:00:00:00:02:22", IfIndex = 3 },
+            },
+        });
+        var mt1 = Dev("mt-1", "192.168.31.221", DeviceType.Router, new DeviceLive
+        {
+            WanName = "ether1", OwnMacs = { "aa:00:00:00:02:21" }, Interfaces = { new IfStat { Index = 1, Name = "ether1", OperUp = true } },
+            Arp = { new ArpEntry { Ip = "192.168.31.1", Mac = "aa:00:00:00:00:01" }, new ArpEntry { Ip = "192.168.88.10", Mac = "dd:00:00:00:00:10" } },
+        });
+        var mt2 = Dev("mt-2", "192.168.31.222", DeviceType.Router, new DeviceLive
+        {
+            WanName = "ether1", OwnMacs = { "aa:00:00:00:02:22" }, Interfaces = { new IfStat { Index = 1, Name = "ether1", OperUp = true } },
+        });
+        var nas = Dev("nas", "192.168.31.50", DeviceType.Storage);
+        var pc88 = Dev("pc-88", "192.168.88.10", DeviceType.Server);
+
+        var map = TopologyBuilder.Build(new[] { pc88, nas, mt2, mt1, sw, xiaomi });
+
+        int Layer(string n) => map.Nodes.Single(x => x.Name == n).Layer;
+        Assert.Single(map.Links, l => l.A.IsInternet || l.B.IsInternet);
+        Assert.True(Linked(map, "Internet", "xiaomi"));
+        Assert.True(Linked(map, "xiaomi", "switch"));
+        Assert.True(Linked(map, "switch", "mt-1"));
+        Assert.True(Linked(map, "switch", "mt-2"));
+        Assert.False(Linked(map, "xiaomi", "mt-1"));
+        Assert.False(Linked(map, "xiaomi", "mt-2"));
+        Assert.True(Linked(map, "xiaomi", "nas"));
+        Assert.True(Linked(map, "mt-1", "pc-88"));
+        Assert.Equal(0, map.Isolated);
+        Assert.Equal((1, 2, 3, 3, 4), (Layer("xiaomi"), Layer("switch"), Layer("mt-1"), Layer("mt-2"), Layer("pc-88")));
+    }
 }

@@ -558,7 +558,7 @@ public sealed class DeviceRow : ObservableObject
     {
         var bars = new List<LoadBar>();
         LoadTip = null; NoBarsText = "—";
-        IsStale = !D.IsDemo && (D.Status == StatusKind.Down || D.PollError != null);
+        IsStale = D.Status == StatusKind.Down || (!D.IsDemo && D.PollError != null);
 
         Brush Usage(double v, double? limit)
         {

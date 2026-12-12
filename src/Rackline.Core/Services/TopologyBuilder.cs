@@ -123,7 +123,9 @@ public static class TopologyBuilder
         }
 
         InferFromMacTables(list, byDevice, links);
-        var gws = AttachToGateways(list, byDevice, links, gateways ?? Array.Empty<string>());
+        var gwOf = AttachToGateways(list, byDevice, links, gateways ?? Array.Empty<string>());
+        var gws = gwOf.Values.Distinct().ToList();
+        Device? GatewayOf(Device d) => Subnet24(d.Ip) is { } n && gwOf.TryGetValue(n, out var g) ? g : null;
 
         foreach (var l in links.Values)
         {
@@ -133,31 +135,41 @@ public static class TopologyBuilder
 
         // Internet above routers that report a WAN interface.
         var wanRouters = list.Where(d => d.Live?.WanName != null).ToList();
-        // A router whose WAN side is a client of another inventory router (its IP / MAC in that router's ARP or
-        // client list) is behind it: link it there instead of directly to the Internet.
+        // A router behind another one goes under it instead of directly under the Internet:
+        // - its network has another gateway (e.g. MikroTik 192.168.31.221 behind the 192.168.31.1 router — its "WAN" is the uplink to it), or
+        // - its WAN side is a client of another router (its IP / MAC in that router's ARP or client list).
+        var upstreams = wanRouters.Concat(gws).Distinct().ToList();
         foreach (var r in wanRouters.ToList())
         {
-            var upstream = wanRouters.FirstOrDefault(g => g != r && (g.Live!.Arp.Any(a => a.Ip == r.Ip || r.Live!.OwnMacs.Contains(a.Mac))
-                || g.Live.Clients.Any(c => c.Ip == r.Ip || r.Live!.OwnMacs.Contains(c.Mac))));
+            var upstream = (GatewayOf(r) is { } own && own != r ? own : null)
+                ?? upstreams.FirstOrDefault(g => g != r && g.Live != null && (g.Live.Arp.Any(a => a.Ip == r.Ip || r.Live!.OwnMacs.Contains(a.Mac))
+                    || g.Live.Clients.Any(c => c.Ip == r.Ip || r.Live!.OwnMacs.Contains(c.Mac))));
             if (upstream == null) continue;
             wanRouters.Remove(r);
-            var linked = map.Links.Any(l => (l.A == byDevice[r] && l.B == byDevice[upstream]) || (l.A == byDevice[upstream] && l.B == byDevice[r]));
-            if (!linked)
+            var wan = r.Live!.Interfaces.FirstOrDefault(i => i.Name == r.Live.WanName);
+            // Already connected to its gateway through a switch (LLDP / CDP / MAC tables): no shortcut line.
+            var direct = map.Links.FirstOrDefault(l => (l.A == byDevice[r] && l.B == byDevice[upstream]) || (l.A == byDevice[upstream] && l.B == byDevice[r]));
+            if (direct == null && Reachable(map.Links, new[] { byDevice[upstream] }).Contains(byDevice[r])) continue;
+            var existing = direct;
+            if (existing != null)
             {
-                var wan = r.Live!.Interfaces.FirstOrDefault(i => i.Name == r.Live.WanName);
-                map.Links.Add(new TopoLink
-                {
-                    A = byDevice[upstream], B = byDevice[r], PortA = "LAN", PortB = r.Live.WanName!, SpeedMbps = wan?.SpeedMbps ?? 0,
-                    Kind = wan is { OperUp: false } ? LinkKind.Problem : LinkKind.Wan, Protocol = "ARP",
-                    Problem = wan is { OperUp: false } ? L.T($"{r.Host}: WAN {r.Live.WanName} bez linku") : null,
-                });
+                // Found only by LLDP / CDP / MAC tables: keep it. Hung under the gateway without ports: redraw it as the WAN uplink below.
+                if (!(existing.Protocol is "IP" or "ARP" && existing.PortA.Length == 0 && existing.PortB.Length == 0)) continue;
+                map.Links.Remove(existing);
             }
+            map.Links.Add(new TopoLink
+            {
+                A = byDevice[upstream], B = byDevice[r], PortA = "LAN", PortB = r.Live.WanName!, SpeedMbps = wan?.SpeedMbps ?? 0,
+                Kind = wan is { OperUp: false } ? LinkKind.Problem : LinkKind.Wan, Protocol = "ARP",
+                Problem = wan is { OperUp: false } ? L.T($"{r.Host}: WAN {r.Live.WanName} bez linku") : null,
+            });
         }
         // A gateway (x.x.x.1 / this computer's default gateway) without a WAN interface read over SNMP
         // (e.g. a home router monitored by ping or its web API) still leads to the Internet,
         // unless its part of the map already reaches a WAN router.
+        // Only a gateway of its own network (not e.g. a MikroTik that serves 192.168.88.x but sits in 192.168.31.x).
         var reachesWan = Reachable(map.Links, wanRouters.Select(r => byDevice[r]));
-        foreach (var g in gws)
+        foreach (var g in gws.Where(g => GatewayOf(g) is null || GatewayOf(g) == g))
             if (!wanRouters.Contains(g) && !reachesWan.Contains(byDevice[g])) { wanRouters.Add(g); reachesWan.UnionWith(Reachable(map.Links, new[] { byDevice[g] })); }
         if (wanRouters.Count > 0)
         {
@@ -201,37 +213,52 @@ public static class TopologyBuilder
             ? string.Join('.', ip.Split('.').Take(3)) : null;
 
     /// <summary>
-    /// The main gateway of each /24 network: this computer's default gateway, otherwise the device at x.x.x.1
-    /// (a router preferred), otherwise the only router in that network. Parts of the map that LLDP / CDP / MAC tables
-    /// did not connect to it (devices monitored by ping, phones, cameras, a switch without SNMP neighbours) are hung
-    /// under it — a device in the gateway's ARP or client table first, otherwise any device of its network.
-    /// Returns the gateways found.
+    /// The map follows the addressing: every /24 network has a gateway and its devices hang under it.
+    /// Gateway of a network: this computer's default gateway, otherwise the router at x.x.x.1, otherwise a non-switch device at .1,
+    /// otherwise a router of another network that has this network in its ARP table (e.g. a MikroTik at 192.168.31.221
+    /// serving 192.168.88.x), otherwise the only router in it.
+    /// Parts of a network that LLDP / CDP / MAC tables did not connect to its gateway are hung under it by their top node:
+    /// a switch that sees the gateway in its MAC table, then any switch, then a router, then the best-connected device.
+    /// Returns the gateway of each network.
     /// </summary>
-    private static List<Device> AttachToGateways(List<Device> list, Dictionary<Device, TopoNode> byDevice, Dictionary<(string, string), TopoLink> links, ICollection<string> pcGateways)
+    private static Dictionary<string, Device> AttachToGateways(List<Device> list, Dictionary<Device, TopoNode> byDevice, Dictionary<(string, string), TopoLink> links, ICollection<string> pcGateways)
     {
-        int Rank(Device d) => d.Type == DeviceType.Router ? 0 : d.Type == DeviceType.Switch ? 1 : 2;
-        var gws = new List<Device>();
+        bool IsDotOne(Device d) => d.Ip.EndsWith(".1", StringComparison.Ordinal);
+        var gwOf = new Dictionary<string, Device>();
         foreach (var net in list.GroupBy(d => Subnet24(d.Ip)).Where(g => g.Key != null))
         {
+            var routers = net.Where(d => d.Type == DeviceType.Router).ToList();
+            // A router elsewhere that routes this network: it has the most of the network's addresses in its ARP table.
+            var routedBy = list.Where(r => r.Type == DeviceType.Router && Subnet24(r.Ip) != net.Key && r.Live is { Arp.Count: > 0 })
+                .Select(r => (R: r, N: r.Live!.Arp.Count(a => Subnet24(a.Ip) == net.Key))).Where(x => x.N > 0)
+                .OrderByDescending(x => x.N).Select(x => x.R).FirstOrDefault();
             var gw = net.FirstOrDefault(d => pcGateways.Contains(d.Ip))
-                ?? net.Where(d => d.Ip.EndsWith(".1", StringComparison.Ordinal)).OrderBy(Rank).FirstOrDefault()
-                ?? (net.Count(d => d.Type == DeviceType.Router) == 1 ? net.First(d => d.Type == DeviceType.Router) : null);
-            if (gw != null) gws.Add(gw);
+                ?? net.FirstOrDefault(d => IsDotOne(d) && d.Type == DeviceType.Router)
+                ?? net.FirstOrDefault(d => IsDotOne(d) && d.Type is not (DeviceType.Switch or DeviceType.AccessPoint))
+                ?? routedBy
+                ?? (routers.Count == 1 ? routers[0] : null);
+            if (gw != null) gwOf[net.Key!] = gw;
         }
 
-        foreach (var gw in gws)
+        // MAC addresses of a device: its own interfaces + what routers' ARP / client tables say about its IP.
+        HashSet<string> MacsOf(Device d) => new((d.Live?.OwnMacs ?? new List<string>())
+            .Concat(list.Where(r => r.Live != null).SelectMany(r => r.Live!.Arp.Where(a => a.Ip == d.Ip).Select(a => a.Mac)
+                .Concat(r.Live.Clients.Where(c => c.Ip == d.Ip).Select(c => c.Mac)))), StringComparer.OrdinalIgnoreCase);
+
+        // Networks of root gateways first, so a router serving another network is already in place.
+        foreach (var (net, gw) in gwOf.OrderBy(kv => Subnet24(kv.Value.Ip) == kv.Key ? 0 : 1).ThenBy(kv => kv.Key, StringComparer.Ordinal))
         {
-            var net = Subnet24(gw.Ip);
-            bool Known(Device d) =>
-                gw.Live != null && (gw.Live.Arp.Any(a => a.Ip == d.Ip) || gw.Live.Clients.Any(c => c.Ip == d.Ip)
-                    || (d.Live?.OwnMacs is { Count: > 0 } own && (gw.Live.Arp.Any(a => own.Contains(a.Mac)) || gw.Live.Clients.Any(c => own.Contains(c.Mac)))));
-            // Repeat until every part of the network hangs under the gateway; each pass links one part by its best node.
+            var gwMacs = MacsOf(gw);
+            bool Known(Device d) => gw.Live != null && (gw.Live.Arp.Any(a => a.Ip == d.Ip) || gw.Live.Clients.Any(c => c.Ip == d.Ip));
+            int Rank(Device d) =>
+                d.Type == DeviceType.Switch && d.Live?.Fdb.Any(f => gwMacs.Contains(f.Mac)) == true ? 0
+                : d.Type == DeviceType.Switch ? 1 : d.Type == DeviceType.Router ? 2 : 3;
+            // Repeat until every part of the network hangs under the gateway; each pass links one part by its top node.
             while (true)
             {
                 var current = Reachable(links.Values, new[] { byDevice[gw] });
-                var loose = list.Where(d => d != gw && !current.Contains(byDevice[d]) && (Subnet24(d.Ip) == net || Known(d))).ToList();
+                var loose = list.Where(d => d != gw && Subnet24(d.Ip) == net && !current.Contains(byDevice[d])).ToList();
                 if (loose.Count == 0) break;
-                // The part's top node: a router, then a switch, then the device with most links.
                 var part = Reachable(links.Values, new[] { byDevice[loose.OrderBy(Rank).First()] });
                 var top = loose.Where(d => part.Contains(byDevice[d]))
                     .OrderBy(Rank).ThenByDescending(d => links.Values.Count(l => l.A == byDevice[d] || l.B == byDevice[d])).ThenBy(d => d.Host).First();
@@ -240,7 +267,7 @@ public static class TopologyBuilder
                 links[key] = new TopoLink { A = a, B = b, Protocol = Known(top) ? "ARP" : "IP", Kind = LinkKind.Normal };
             }
         }
-        return gws;
+        return gwOf;
     }
 
     /// <summary>
