@@ -138,6 +138,31 @@ public sealed class CollectorTests : IDisposable
     }
 
     [Fact]
+    public async Task Test_now_in_the_cloud_goes_to_the_collector_or_takes_the_apps_result()
+    {
+        var a = await Company("Firma A", "admin@a.pl", "10.0.0.1");
+        var app = await Login("admin@a.pl");
+
+        // No collector: the app is told to measure itself and sends the result.
+        var r = await app.PostAsync("/api/speedtest", null);
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+        Assert.Equal("nocollector", (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString());
+        var result = new SpeedResult(0, 900e6, 400e6, 9, "PC-ANNA (aplikacja)");
+        Assert.Equal(HttpStatusCode.NoContent, (await app.PostAsJsonAsync("/api/speedtest/result", result)).StatusCode);
+        var stored = Assert.Single(a.Hub.History.SpeedTests(TimeSpan.FromHours(1)));
+        Assert.Equal(900e6, stored.DownBps);
+        Assert.Equal(HttpStatusCode.BadRequest, (await app.PostAsJsonAsync("/api/speedtest/result", result with { DownBps = -1 })).StatusCode);
+
+        // A working collector: the request reaches its next config once.
+        var key = (await (await app.PostAsJsonAsync("/api/collectors", new { name = "Biuro" })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("key").GetString()!;
+        var col = Collector(key);
+        await col.PostAsJsonAsync("/api/collector/report", new CollectorReport("3.20.0", "BIURO", new()), CollectorApi.Json);
+        Assert.Equal(HttpStatusCode.Accepted, (await app.PostAsync("/api/speedtest", null)).StatusCode);
+        Assert.True((await col.GetFromJsonAsync<CollectorConfig>("/api/collector/config", CollectorApi.Json))!.SpeedNow);
+        Assert.False((await col.GetFromJsonAsync<CollectorConfig>("/api/collector/config", CollectorApi.Json))!.SpeedNow);
+    }
+
+    [Fact]
     public void Keys_parse_and_verify()
     {
         var dir = Path.Combine(Path.GetTempPath(), "rl-col-" + Guid.NewGuid().ToString("N"));

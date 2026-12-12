@@ -131,7 +131,7 @@ public sealed class CollectorKeys
 
 /// <summary>Server → collector: what to poll. Devices and credentials are records with their secrets in plain text ("new1:").</summary>
 public sealed record CollectorConfig(string Company, int PollSeconds, int SnmpTimeoutMs, List<JsonElement> Devices, List<JsonElement> Credentials,
-    string LinkTargets, bool SpeedEnabled, int SpeedHour);
+    string LinkTargets, bool SpeedEnabled, int SpeedHour, bool SpeedNow = false);
 
 /// <summary>Collector → server: one device read.</summary>
 public sealed record CollectorReading(string Host, DeviceLive? Live, string? SysDescr, string? Error, bool PingOk,
@@ -146,6 +146,12 @@ public sealed record CollectorReport(string? Version, string? Machine, List<Coll
 public static class CollectorApi
 {
     public const string Header = "X-Rackline-Collector";
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> SpeedRequests = new();
+
+    /// <summary>"Testuj teraz" in the cloud: the company's collector runs the test in its next round (asked within 15 minutes).</summary>
+    public static void RequestSpeedTest(string tenantId) => SpeedRequests[tenantId] = DateTime.UtcNow;
+    private static bool TakeSpeedRequest(string tenantId) =>
+        SpeedRequests.TryRemove(tenantId, out var at) && DateTime.UtcNow - at < TimeSpan.FromMinutes(15);
     private const string KeyItem = "rackline.collector";
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -225,7 +231,7 @@ public static class CollectorApi
         var s = db.Settings;
         return new CollectorConfig(e.Id, Math.Max(15, s.PollIntervalSeconds), s.SnmpTimeoutMs,
             devices.Select(Plain).ToList(), db.Credentials.Where(c => credIds.Contains(c.Id)).Select(Plain).ToList(),
-            s.LinkQualityTargets, s.SpeedTestEnabled, s.SpeedTestHour);
+            s.LinkQualityTargets, s.SpeedTestEnabled, s.SpeedTestHour, TakeSpeedRequest(e.Id));
     }
 
     /// <summary>Every "…Enc" secret → "new1:" + its plain text (the collector encrypts it again with its own key).</summary>
@@ -382,7 +388,7 @@ public sealed class CollectorClient
             quality.Add(new CollectorQuality(target, new QualitySample(now, m.Rtt, m.Jitter, m.Loss)));
 
         SpeedResult? speed = null;
-        if (SpeedTest.IsDue(new AppSettings { SpeedTestEnabled = config.SpeedEnabled, SpeedTestHour = config.SpeedHour }, _speedLast, DateTime.Now))
+        if (config.SpeedNow || SpeedTest.IsDue(new AppSettings { SpeedTestEnabled = config.SpeedEnabled, SpeedTestHour = config.SpeedHour }, _speedLast, DateTime.Now))
         {
             _speedLast = DateTime.Now;
             speed = await SpeedTest.MeasureAsync(Environment.MachineName, ct);

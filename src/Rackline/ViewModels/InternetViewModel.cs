@@ -110,7 +110,19 @@ public sealed class InternetViewModel : PageViewModel
         {
             if (Shell.Remote is { } remote)
             {
-                if (await remote.PostAsync("/api/speedtest") is { } err) Shell.ShowToast(err, true);
+                var (status, json) = await remote.PostWithStatusAsync("/api/speedtest");
+                string? Text(string name) => json.ValueKind == System.Text.Json.JsonValueKind.Object && json.TryGetProperty(name, out var v) ? v.GetString() : null;
+                if (status == 202) Shell.ShowToast(L.T("Kolektor w sieci firmy wykona test w ciągu minuty — wynik pojawi się tutaj."));
+                else if (status == 409 && Text("reason") == "nocollector")
+                {
+                    // The cloud has no collector: measure from this computer and send the result.
+                    var r = await SpeedTest.MeasureAsync(L.T($"{Environment.MachineName} (aplikacja)"), default);
+                    var err = await remote.PostAsync("/api/speedtest/result", r);
+                    if (err != null) Shell.ShowToast(err, true);
+                    else Shell.ShowToast(r.Ok ? L.T($"Test z tego komputera: ↓ {Format.Bps(r.DownBps ?? 0)} · ↑ {Format.Bps(r.UpBps ?? 0)} (bez kolektora w firmie)") : r.Error ?? "", !r.Ok);
+                }
+                else if (status >= 300) Shell.ShowToast(Text("error") ?? $"HTTP {status}", true);
+                else if (status == 200) Shell.ShowToast(L.T("Test prędkości zakończony"));
             }
             else if (await Hub.Poller.Speed.RunAsync() is { } r)
                 Shell.ShowToast(r.Ok ? L.T($"Test prędkości: ↓ {Format.Bps(r.DownBps ?? 0)} · ↑ {Format.Bps(r.UpBps ?? 0)}") : r.Error ?? "", !r.Ok);

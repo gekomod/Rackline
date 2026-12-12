@@ -97,12 +97,28 @@ public static partial class DataApi
             Results.Ok(e.Hub.History.FindSightings(mac, ip, name, Math.Clamp(limit ?? 300, 1, 5000))));
         api.MapGet("/history/usage", (string host, DateTime from, DateTime to, Engine e) => Results.Ok(e.Hub.History.Usage(host, from, to)));
         api.MapGet("/history/speedtests", (int minutes, Engine e) => Results.Ok(e.Hub.History.SpeedTests(TimeSpan.FromMinutes(Math.Clamp(minutes, 1, 60 * 24 * 400)))));
-        // "Testuj teraz" in the app: the server measures its own link (in the cloud there is no company link to measure).
+        // "Testuj teraz" in the app: an own server measures its link now. The cloud has no company link of its own: it asks
+        // the company's collector (next round, ~1 min) or, without a working collector, answers "nocollector" and the
+        // app measures from its computer and sends the result (POST /speedtest/result).
         api.MapPost("/speedtest", async (Engine e, ServerHost server) =>
         {
-            if (server.Cloud) return Error(409, L.T("W chmurze test prędkości wykonuje kolektor w sieci firmy."));
+            if (server.Cloud)
+            {
+                if (!new CollectorKeys(e.DataDir).All().Any(k => k.LastSeen is { } seen && DateTime.UtcNow - seen < TimeSpan.FromMinutes(10)))
+                    return Results.Json(new { error = L.T("Firma nie ma działającego kolektora."), reason = "nocollector" }, statusCode: 409);
+                CollectorApi.RequestSpeedTest(e.Id);
+                return Results.Accepted(value: new { queued = true });
+            }
             var r = await e.Hub.Poller.Speed.RunAsync();
             return r == null ? Error(409, L.T("Test prędkości już trwa.")) : Results.Ok(r);
+        }).RequirePermission(Access.Operate);
+        api.MapPost("/speedtest/result", async (SpeedResult r, Engine e) =>
+        {
+            static bool Sane(double? v, double max) => v is null || (v >= 0 && v <= max);
+            if (!Sane(r.DownBps, 1e12) || !Sane(r.UpBps, 1e12) || !Sane(r.PingMs, 60_000) || r.Source is not { Length: > 0 and <= 120 } || r.Error is { Length: > 500 })
+                return Error(400, "speed test");
+            await e.Hub.Poller.Speed.RecordAsync(r with { T = DateTimeOffset.Now.ToUnixTimeSeconds() });
+            return Results.NoContent();
         }).RequirePermission(Access.Operate);
         api.MapGet("/history/quality", (string target, int minutes, int? maxPoints, Engine e) =>
             Results.Ok(e.Hub.History.Quality(target, TimeSpan.FromMinutes(Math.Clamp(minutes, 1, 60 * 24 * 90)), Math.Clamp(maxPoints ?? 240, 2, 2000))));

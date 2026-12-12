@@ -618,6 +618,16 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { return $"HTTP {(int)r.StatusCode}"; }
     }
 
+    /// <summary>POST that returns the status and the JSON answer (empty object when there is none).</summary>
+    public async Task<(int Status, JsonElement Json)> PostWithStatusAsync(string url, object? body = null)
+    {
+        using var r = body == null ? await Http.PostAsync(url, null).ConfigureAwait(false) : await Http.PostAsJsonAsync(url, body).ConfigureAwait(false);
+        JsonElement json;
+        try { json = await r.Content.ReadFromJsonAsync<JsonElement>(Web).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { json = JsonDocument.Parse("{}").RootElement; }
+        return ((int)r.StatusCode, json);
+    }
+
     /// <summary>POST with a JSON answer; a refusal throws with the server's message.</summary>
     public async Task<JsonElement> PostForJsonAsync(string url, object body)
     {

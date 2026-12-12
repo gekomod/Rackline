@@ -627,5 +627,10 @@
  "O godzinie (0–23)": "At hour (0–23)",
  "Umowa: pobieranie (Mb/s)": "Contract: download (Mb/s)",
  "Umowa: wysyłanie (Mb/s)": "Contract: upload (Mb/s)",
- "Alert poniżej (% umowy)": "Alert below (% of contract)"
+ "Alert poniżej (% umowy)": "Alert below (% of contract)",
+ "Firma nie ma działającego kolektora.": "The company has no working collector.",
+ "Kolektor w sieci firmy wykona test w ciągu minuty — wynik pojawi się tutaj.": "The collector in the company network will run the test within a minute — the result will appear here.",
+ "{0} (aplikacja)": "{0} (app)",
+ "Test z tego komputera: ↓ {0} · ↑ {1} (bez kolektora w firmie)": "Test from this computer: ↓ {0} · ↑ {1} (no collector in the company)",
+ "Test prędkości zakończony": "Speed test finished"
 }
