@@ -23,10 +23,7 @@ public sealed record CpuRow(string Name, string Client, int Value, Brush Bar);
 public sealed class OverviewViewModel : PageViewModel
 {
     // CPU values from the design, used only for demo devices.
-    private static readonly Dictionary<string, int> DemoCpu = new()
-    {
-        ["sw-ug-core"] = 87, ["srv-erp"] = 74, ["srv-dc01"] = 58, ["edge-rt-01"] = 41, ["core-sw-01"] = 34, ["fw-gw-01"] = 22, ["rt-ug-01"] = 18,
-    };
+    private static Dictionary<string, int> DemoCpu => DeviceRow.DemoCpu;
 
     private string _range = "24 h";
     private Device? _wan;
@@ -276,6 +273,15 @@ public sealed class DevicesViewModel : PageViewModel
         ScanCommand = new RelayCommand(() => Shell.ShowDialog(new ScanDialogViewModel(Shell)), () => Shell.CanEdit);
         PageCommand = new RelayCommand(p => { if (p is int n) CurrentPage = n; });
         ToggleFiltersCommand = new RelayCommand(() => ShowFilters = !ShowFilters);
+        SortCommand = new RelayCommand(p =>
+        {
+            if (p is not string key) return;
+            // Load and status read best "worst first"; names and clients A→Z.
+            if (_sortKey == key) _sortDesc = !_sortDesc;
+            else { _sortKey = key; _sortDesc = key is "load" or "uptime"; }
+            OnPropertyChanged(nameof(SortKey)); OnPropertyChanged(nameof(SortDesc)); OnPropertyChanged(nameof(Arrow));
+            _page = 1; Apply();
+        });
         Apply();
     }
 
@@ -290,8 +296,18 @@ public sealed class DevicesViewModel : PageViewModel
     public string StatusFilter { get => _statusFilter; set { if (Set(ref _statusFilter, value)) { _page = 1; Apply(); } } }
     public int CurrentPage { get => _page; set { if (Set(ref _page, value)) Apply(); } }
 
-    public ObservableCollection<Device> Rows { get; } = new();
+    public ObservableCollection<DeviceRow> Rows { get; } = new();
     public ObservableCollection<PageButton> Pages { get; } = new();
+
+    // ── Sorting (click a column header; again = reverse) ──
+    private string _sortKey = "";
+    private bool _sortDesc;
+    public string SortKey => _sortKey;
+    public bool SortDesc => _sortDesc;
+    /// <summary>Arrow next to each column header: Arrow[key] is "↑", "↓" or "".</summary>
+    public IReadOnlyDictionary<string, string> Arrow =>
+        new[] { "name", "status", "model", "client", "load", "uptime" }.ToDictionary(k => k, k => k == _sortKey ? (_sortDesc ? "↓" : "↑") : "");
+    public RelayCommand SortCommand { get; }
     public string Footer { get; private set; } = "";
     public bool IsEmpty => Rows.Count == 0;
 
@@ -336,7 +352,20 @@ public sealed class DevicesViewModel : PageViewModel
     public RelayCommand ShowInventoryCommand { get; }
     public RelayCommand ShowDiscoveredCommand { get; }
 
-    public override void OnPolled() => LoadDiscovered();
+    public override void OnPolled()
+    {
+        LoadDiscovered();
+        // Live values change in place: refresh the bars without rebuilding the list (keeps scroll and hover).
+        var th = Thresholds();
+        foreach (var r in Rows) r.Refresh(th(r.D));
+    }
+
+    /// <summary>Effective CPU / memory alert thresholds per device (device → client → global), used to colour the bars.</summary>
+    private Func<Device, AlertThresholds> Thresholds()
+    {
+        var clients = Db.Clients.GroupBy(c => c.Name).ToDictionary(g => g.Key, g => g.First().Thresholds);
+        return d => AlertThresholds.Effective(Db.Settings.Thresholds, clients.TryGetValue(d.Client, out var c) ? c : null, d.Thresholds);
+    }
 
     private void LoadDiscovered()
     {
@@ -400,11 +429,13 @@ public sealed class DevicesViewModel : PageViewModel
             .Where(d => q.Length == 0 || new[] { d.Host, d.Ip, d.Model, d.System, d.Client, d.Location }.Any(s => s.Contains(q, StringComparison.OrdinalIgnoreCase)))
             .OrderBy(d => d.IsDemo)
             .ToList();
+        list = Sort(list);
 
         var pages = Math.Max(1, (int)Math.Ceiling(list.Count / (double)PageSize));
         if (_page > pages) _page = pages;
         Rows.Clear();
-        foreach (var d in list.Skip((_page - 1) * PageSize).Take(PageSize)) Rows.Add(d);
+        var th = Thresholds();
+        foreach (var d in list.Skip((_page - 1) * PageSize).Take(PageSize)) Rows.Add(new DeviceRow(d, th(d)));
 
         Pages.Clear();
         for (int i = 1; i <= pages; i++) Pages.Add(new PageButton(i, i == _page));
@@ -412,6 +443,35 @@ public sealed class DevicesViewModel : PageViewModel
         OnPropertyChanged(nameof(Footer));
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(CurrentPage));
+    }
+
+    private List<Device> Sort(List<Device> list)
+    {
+        static int Rank(StatusKind s) => s switch { StatusKind.Down => 3, StatusKind.Warn => 2, StatusKind.Ok => 1, _ => 0 };
+        IOrderedEnumerable<Device>? o = _sortKey switch
+        {
+            "name" => list.OrderBy(d => d.Host, StringComparer.CurrentCultureIgnoreCase),
+            "status" => list.OrderBy(d => Rank(d.Status)),
+            "model" => list.OrderBy(d => d.Model, StringComparer.CurrentCultureIgnoreCase),
+            "client" => list.OrderBy(d => d.Client, StringComparer.CurrentCultureIgnoreCase),
+            // Busiest first: the higher of CPU and memory; devices without readings always last.
+            "load" => list.OrderBy(d => DeviceRow.LoadOf(d) is null).ThenBy(d => DeviceRow.LoadOf(d) ?? 0),
+            "uptime" => list.OrderBy(d => d.Live?.UptimeSeconds is null && !d.IsDemo).ThenBy(d => d.Live?.UptimeSeconds ?? 0),
+            _ => null,
+        };
+        if (o == null) return list;
+        // "Without data" stays last in both directions for load and uptime.
+        if (_sortDesc)
+            o = _sortKey switch
+            {
+                "load" => list.OrderBy(d => DeviceRow.LoadOf(d) is null).ThenByDescending(d => DeviceRow.LoadOf(d) ?? 0),
+                "uptime" => list.OrderBy(d => d.Live?.UptimeSeconds is null && !d.IsDemo).ThenByDescending(d => d.Live?.UptimeSeconds ?? 0),
+                "status" => list.OrderByDescending(d => Rank(d.Status)),
+                "name" => list.OrderByDescending(d => d.Host, StringComparer.CurrentCultureIgnoreCase),
+                "model" => list.OrderByDescending(d => d.Model, StringComparer.CurrentCultureIgnoreCase),
+                _ => list.OrderByDescending(d => d.Client, StringComparer.CurrentCultureIgnoreCase),
+            };
+        return o.ThenBy(d => d.Host, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
     private void Import()
@@ -445,6 +505,110 @@ public sealed class DevicesViewModel : PageViewModel
 }
 
 public sealed record PageButton(int Number, bool IsCurrent);
+
+/// <summary>One mini meter in the device list ("CPU 42%").</summary>
+public sealed record LoadBar(string Label, double Value, string Text, Brush Fill);
+
+/// <summary>Row of the device list: the device plus its load meters (CPU / RAM, or battery / load for a UPS).</summary>
+public sealed class DeviceRow : ObservableObject
+{
+    private static readonly Brush Normal = Palette.B("#818cf8"), Amber = Palette.B("#f79009"), Red = Palette.B("#f04438"), Good = Palette.B("#12b76a");
+
+    // Sample values for demo devices (never polled) — matches the CPU card on the overview.
+    internal static readonly Dictionary<string, int> DemoCpu = new()
+    {
+        ["sw-ug-core"] = 87, ["srv-erp"] = 74, ["srv-dc01"] = 58, ["edge-rt-01"] = 41, ["core-sw-01"] = 34, ["fw-gw-01"] = 22, ["rt-ug-01"] = 18,
+    };
+
+    public DeviceRow(Device d, AlertThresholds th) { D = d; Build(th); }
+
+    public Device D { get; }
+    public IReadOnlyList<LoadBar> Bars { get; private set; } = Array.Empty<LoadBar>();
+    public bool HasBars => Bars.Count > 0;
+    /// <summary>Shown instead of bars: response time of a service check, otherwise "—".</summary>
+    public string NoBarsText { get; private set; } = "—";
+    public string? LoadTip { get; private set; }
+    /// <summary>Last reading of a device that is offline or failed its poll: bars are dimmed.</summary>
+    public bool IsStale { get; private set; }
+    public bool InMaintenance => D.InMaintenance;
+    public string? MaintenanceTip => D.MaintenanceUntil is { } m && D.InMaintenance ? L.T($"Tryb serwisowy do {m:dd.MM HH:mm} — alerty wstrzymane") : null;
+    public string? StatusTip => D.PollError is { Length: > 0 } e ? L.T($"Ostatni odczyt nieudany: {e}") : null;
+
+    public void Refresh(AlertThresholds th) { Build(th); OnPropertyChanged(""); }
+
+    /// <summary>Higher of CPU and memory (UPS: output load), for sorting by load. null = no readings.</summary>
+    public static double? LoadOf(Device d)
+    {
+        if (d.IsDemo) return Demo(d).Cpu;
+        var l = d.Live;
+        if (l == null) return null;
+        if (d.Type == DeviceType.Ups) return l.LoadPercent;
+        return l.Cpu is null && l.Memory is null ? null : Math.Max(l.Cpu ?? 0, l.Memory ?? 0);
+    }
+
+    private static (double Cpu, double Mem) Demo(Device d)
+    {
+        // Stable pseudo-random values from the host name, so the demo list looks alive but does not jump around.
+        var h = 0; foreach (var ch in d.Host) h = h * 31 + ch;
+        h = Math.Abs(h);
+        return (DemoCpu.TryGetValue(d.Host, out var c) ? c : 8 + h % 40, 30 + h / 7 % 50);
+    }
+
+    private void Build(AlertThresholds th)
+    {
+        var bars = new List<LoadBar>();
+        LoadTip = null; NoBarsText = "—";
+        IsStale = !D.IsDemo && (D.Status == StatusKind.Down || D.PollError != null);
+
+        Brush Usage(double v, double? limit)
+        {
+            var t = limit is > 0 ? limit.Value : 90;
+            return v >= t ? Red : v >= t - 15 ? Amber : Normal;
+        }
+        void Add(string label, double? v, Brush? fill = null)
+        {
+            if (v is not { } x || double.IsNaN(x)) return;
+            x = Math.Clamp(x, 0, 100);
+            bars.Add(new LoadBar(label, x, $"{x:0}%", fill ?? Usage(x, label == "CPU" ? th.Cpu : th.Memory)));
+        }
+
+        if (D.IsDemo)
+        {
+            var (cpu, mem) = Demo(D);
+            if (D.Type is not (DeviceType.AccessPoint or DeviceType.Service)) { Add("CPU", cpu); Add("RAM", mem); }
+        }
+        else if (D.Live is { } l)
+        {
+            if (D.Type == DeviceType.Ups)
+            {
+                if (l.BatteryPercent is { } b) Add(L.T("Bat."), b, b < 25 ? Red : b < 50 ? Amber : Good);
+                if (l.LoadPercent is { } lp) Add(L.T("Obc."), lp, lp >= 90 ? Red : lp >= 75 ? Amber : Normal);
+                LoadTip = string.Join(" · ", new[]
+                {
+                    l.OnBattery == true ? L.T("Praca na baterii") : null,
+                    l.RuntimeMin is { } rm ? L.T($"podtrzymanie {Rackline.Infrastructure.Format.Minutes(rm)}") : null,
+                    l.BatteryReplace == true ? L.T("bateria do wymiany") : null,
+                }.Where(x => x != null));
+            }
+            else
+            {
+                Add("CPU", l.Cpu);
+                Add("RAM", l.Memory);
+                LoadTip = string.Join(" · ", new[]
+                {
+                    l.Cpu is { } c ? L.T($"CPU {c:0.#}%") + (th.Cpu is > 0 ? L.T($" (próg {th.Cpu:0}%)") : "") : null,
+                    l.Memory is { } m ? L.T($"Pamięć {m:0.#}%") + (l.MemoryText is { Length: > 0 } mt ? $" — {mt}" : "") : null,
+                    l.Temperature is { } t ? L.T($"Temperatura {t:0.#} °C") : null,
+                    l.VmTotal is { } vt ? L.T($"VM: {l.VmRunning ?? 0} / {vt} uruchomione") : null,
+                }.Where(x => x != null));
+            }
+            if (bars.Count == 0 && l.ResponseMs is { } ms && D.PollError == null) NoBarsText = $"{ms:0} ms";
+            if (IsStale && LoadTip is { Length: > 0 }) LoadTip += L.T($" · odczyt z {l.Time:dd.MM HH:mm}");
+        }
+        if (LoadTip is { Length: 0 }) LoadTip = null;
+        Bars = bars;
+    }
+}
 
 public sealed class DiscoveredRow
 {
