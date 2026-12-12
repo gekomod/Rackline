@@ -337,4 +337,17 @@ public class RemoteBackendTests : IAsyncLifetime
         Assert.False(RemoteBackend.CertificateMatches(cert, null));
         Assert.False(RemoteBackend.CertificateMatches(null, fp));
     }
+    [Fact]
+    public async Task After_closing_the_connection_retries_and_requests_do_not_hit_a_disposed_HttpClient()
+    {
+        // 3.19.1: logout / a server restart closed the connection, SignalR's Closed event restarted the retry timer,
+        // and 15 s later the app showed "Cannot access a disposed object: HttpClient".
+        await _client.DisposeAsync();
+
+        await _client.RetryAsync();                                  // a late timer tick: nothing happens
+        await Assert.ThrowsAsync<HttpRequestException>(() => _client.SyncAsync());   // a late SignalR "changed": a lost connection, not "disposed"
+        await Assert.ThrowsAsync<HttpRequestException>(() => _client.GetJsonAsync("/api/me"));
+        Assert.Equal("", _client.UnprotectRemote("srv1:abc"));
+        await _client.DisposeAsync();                                // closing twice is harmless
+    }
 }

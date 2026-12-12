@@ -42,6 +42,8 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
     private bool _sending, _dirty;
     private Task _send = Task.CompletedTask;
     private bool _connected;
+    /// <summary>Closed (logout, another server): timers and SignalR events that still arrive do nothing.</summary>
+    private volatile bool _disposed;
 
     public RemoteBackend(Uri server, IUiContext ui, RemoteTransport? transport = null)
     {
@@ -51,6 +53,13 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
         _http = new HttpClient(_transport.Http(), disposeHandler: false) { BaseAddress = server, Timeout = TimeSpan.FromSeconds(30) };
         _retry = ui.CreateTimer(TimeSpan.FromSeconds(15), RetryAsync);
     }
+
+    /// <summary>The HTTP client while the connection is open; afterwards a request fails like a lost connection
+    /// (callers already handle <see cref="HttpRequestException"/>) instead of "object disposed".</summary>
+    private HttpClient Http => _disposed ? throw new HttpRequestException(L.T("Połączenie z serwerem Rackline zostało zamknięte.")) : _http;
+
+    /// <summary>Starts the retry timer after a lost connection — never after the connection was closed.</summary>
+    private void ScheduleRetry() { if (!_disposed && !_retry.IsEnabled) _retry.Start(); }
 
     public Uri Server { get; }
     /// <summary>SHA-256 of the server certificate the user confirmed (hex); a different certificate is refused.</summary>
@@ -151,7 +160,7 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
     /// <summary>Signs in; null on success, otherwise the server's message.</summary>
     public async Task<string?> LoginAsync(string email, string password)
     {
-        using var r = await _http.PostAsJsonAsync("/api/login", new { email, password }).ConfigureAwait(false);
+        using var r = await Http.PostAsJsonAsync("/api/login", new { email, password }).ConfigureAwait(false);
         var body = await r.Content.ReadFromJsonAsync<JsonElement>().ConfigureAwait(false);
         LoginNeedsCode = !r.IsSuccessStatusCode && body.ValueKind == JsonValueKind.Object && body.TryGetProperty("reason", out var why) && why.GetString() == "unverified";
         if (!r.IsSuccessStatusCode) return body.ValueKind == JsonValueKind.Object && body.TryGetProperty("error", out var e) ? e.GetString() : $"HTTP {(int)r.StatusCode}";
@@ -167,7 +176,7 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
     /// </summary>
     public async Task<string?> SignupAsync(string company, string name, string email, string password, string language)
     {
-        using var r = await _http.PostAsJsonAsync("/api/cloud/signup", new { company, name, email, password, language }).ConfigureAwait(false);
+        using var r = await Http.PostAsJsonAsync("/api/cloud/signup", new { company, name, email, password, language }).ConfigureAwait(false);
         var (body, error) = await ReadAsync(r).ConfigureAwait(false);
         if (error != null) return error;
         if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("token", out var token) && token.GetString() is { Length: > 0 } t) SignedIn(t, email);
@@ -180,7 +189,7 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
     /// <summary>Confirms the sign-up with the e-mailed code and the sign-up's password; signs in like <see cref="LoginAsync"/>.</summary>
     public async Task<string?> VerifySignupAsync(string email, string code, string password)
     {
-        using var r = await _http.PostAsJsonAsync("/api/cloud/verify", new { email, code, password }).ConfigureAwait(false);
+        using var r = await Http.PostAsJsonAsync("/api/cloud/verify", new { email, code, password }).ConfigureAwait(false);
         var (body, error) = await ReadAsync(r).ConfigureAwait(false);
         if (error != null) return error;
         SignedIn(body.GetProperty("token").GetString(), email);
@@ -191,14 +200,14 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
     public async Task<string?> DeleteCloudAccountAsync(string password)
     {
         using var req = new HttpRequestMessage(HttpMethod.Delete, "/api/cloud/account") { Content = JsonContent.Create(new { password }) };
-        using var r = await _http.SendAsync(req).ConfigureAwait(false);
+        using var r = await Http.SendAsync(req).ConfigureAwait(false);
         return (await ReadAsync(r).ConfigureAwait(false)).Error;
     }
 
     /// <summary>The company's data as a migration body (same shape as <see cref="MigrationBody"/>), for another server.</summary>
     public async Task<string> ExportAsync()
     {
-        using var r = await _http.GetAsync("/api/export").ConfigureAwait(false);
+        using var r = await Http.GetAsync("/api/export").ConfigureAwait(false);
         if (!r.IsSuccessStatusCode) throw new HttpRequestException((await ReadAsync(r).ConfigureAwait(false)).Error);
         return await r.Content.ReadAsStringAsync().ConfigureAwait(false);
     }
@@ -216,14 +225,14 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
     {
         Token = token;
         Email = email;
-        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token);
+        Http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token);
     }
 
     /// <summary>Loads the database from the server and opens the notice channel.</summary>
     public async Task ConnectAsync()
     {
-        var snap = await _http.GetFromJsonAsync<JsonElement>("/api/db").ConfigureAwait(false);
-        var live = await _http.GetFromJsonAsync<JsonElement>("/api/live").ConfigureAwait(false);
+        var snap = await Http.GetFromJsonAsync<JsonElement>("/api/db").ConfigureAwait(false);
+        var live = await Http.GetFromJsonAsync<JsonElement>("/api/live").ConfigureAwait(false);
         await _ui.InvokeAsync(() =>
         {
             Db = BuildDatabase(snap);
@@ -246,12 +255,12 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
         _hub.On<JsonElement>("live", states => _ui.Post(() => ApplyLive(states)));
         _hub.On<string, string, bool>("toast", (title, text, error) => _ui.Post(() => Toast?.Invoke(title, text, error)));
         _hub.Reconnected += _ => RetryAsync();
-        _hub.Closed += _ => { _ui.Post(() => { SetConnected(false); if (!_retry.IsEnabled) _retry.Start(); }); return Task.CompletedTask; };
+        _hub.Closed += _ => { _ui.Post(() => { SetConnected(false); ScheduleRetry(); }); return Task.CompletedTask; };
         // The data is loaded; without the notice channel the app still works and the retry timer opens it later.
         try { await _hub.StartAsync().ConfigureAwait(false); }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Net.WebSockets.WebSocketException)
         {
-            _ui.Post(() => { if (!_retry.IsEnabled) _retry.Start(); });
+            _ui.Post(() => { ScheduleRetry(); });
         }
     }
 
@@ -333,10 +342,10 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
                 var batch = await _ui.InvokeAsync(() => { _dirty = false; var p = Pending(); SetPending(p.Count); return p; }).ConfigureAwait(false);
                 if (batch.Count == 0) return;
                 HttpResponseMessage r;
-                try { r = await _http.PutAsJsonAsync("/api/records", new { changes = batch }).ConfigureAwait(false); }
+                try { r = await Http.PutAsJsonAsync("/api/records", new { changes = batch }).ConfigureAwait(false); }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
                 {
-                    await _ui.InvokeAsync(() => { SetConnected(false); if (!_retry.IsEnabled) _retry.Start(); }).ConfigureAwait(false);
+                    await _ui.InvokeAsync(() => { SetConnected(false); ScheduleRetry(); }).ConfigureAwait(false);
                     return;
                 }
                 using (r)
@@ -380,6 +389,7 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
     /// <summary>After the connection returns: catch up with the server, then send what waited.</summary>
     public async Task RetryAsync()
     {
+        if (_disposed) { _ui.Post(() => _retry.Stop()); return; }
         try
         {
             await SyncAsync().ConfigureAwait(false);
@@ -406,7 +416,7 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
         {
             if (!full)
             {
-                using var r = await _http.GetAsync($"/api/records?since={_version}").ConfigureAwait(false);
+                using var r = await Http.GetAsync($"/api/records?since={_version}").ConfigureAwait(false);
                 if (r.StatusCode == HttpStatusCode.Gone) full = true;
                 else
                 {
@@ -417,13 +427,13 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
             }
             if (full)
             {
-                var snap = await _http.GetFromJsonAsync<JsonElement>("/api/db").ConfigureAwait(false);
+                var snap = await Http.GetFromJsonAsync<JsonElement>("/api/db").ConfigureAwait(false);
                 await _ui.InvokeAsync(() => { SetConnected(true); ApplySnapshot(snap, force); }).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            await _ui.InvokeAsync(() => { SetConnected(false); if (!_retry.IsEnabled) _retry.Start(); }).ConfigureAwait(false);
+            await _ui.InvokeAsync(() => { SetConnected(false); ScheduleRetry(); }).ConfigureAwait(false);
             throw;
         }
         finally { _syncGate.Release(); }
@@ -553,7 +563,7 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
 
     private T Blocking<T>(Func<CancellationToken, Task<T>> call, T empty)
     {
-        if (!_connected) return empty;
+        if (!_connected || _disposed) return empty;
         try
         {
             return Task.Run(async () =>
@@ -562,10 +572,10 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
                 return await call(cts.Token).ConfigureAwait(false);
             }).GetAwaiter().GetResult();
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or JsonException) { return empty; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or JsonException or ObjectDisposedException) { return empty; }
     }
 
-    private T Get<T>(string url, T empty) => Blocking(async ct => (await _http.GetFromJsonAsync<T>(url, Web, ct).ConfigureAwait(false)) ?? empty, empty);
+    private T Get<T>(string url, T empty) => Blocking(async ct => (await Http.GetFromJsonAsync<T>(url, Web, ct).ConfigureAwait(false)) ?? empty, empty);
 
     private static string Q(DateTime t) => Uri.EscapeDataString(t.ToString("O"));
     private static string Q(string? s) => Uri.EscapeDataString(s ?? "");
@@ -575,7 +585,7 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
     /// <summary>A secret kept on the server, for a connection the app opens itself (logged on the server).</summary>
     public string UnprotectRemote(string cipher) => Blocking(async ct =>
     {
-        using var r = await _http.PostAsJsonAsync("/api/secrets/unprotect", new { cipher }, ct).ConfigureAwait(false);
+        using var r = await Http.PostAsJsonAsync("/api/secrets/unprotect", new { cipher }, ct).ConfigureAwait(false);
         if (!r.IsSuccessStatusCode) return "";
         return (await r.Content.ReadFromJsonAsync<JsonElement>(Web, ct).ConfigureAwait(false)).GetProperty("plain").GetString() ?? "";
     }, "");
@@ -590,13 +600,13 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
 
     /// <summary>Configuration backups of a device on the server (name, size, time).</summary>
     public List<RemoteConfigFile> ConfigFiles(string host) => Get($"/api/configs/{Uri.EscapeDataString(host)}", new List<RemoteConfigFile>());
-    public string ConfigText(string host, string name) => Blocking(ct => _http.GetStringAsync($"/api/configs/{Uri.EscapeDataString(host)}/{Uri.EscapeDataString(name)}", ct), "");
+    public string ConfigText(string host, string name) => Blocking(ct => Http.GetStringAsync($"/api/configs/{Uri.EscapeDataString(host)}/{Uri.EscapeDataString(name)}", ct), "");
 
     /// <summary>Any GET of the server API (license, security page).</summary>
-    public Task<JsonElement> GetJsonAsync(string url) => _http.GetFromJsonAsync<JsonElement>(url, Web);
+    public Task<JsonElement> GetJsonAsync(string url) => Http.GetFromJsonAsync<JsonElement>(url, Web);
     public async Task<string?> PostAsync(string url, object? body = null)
     {
-        using var r = body == null ? await _http.PostAsync(url, null).ConfigureAwait(false) : await _http.PostAsJsonAsync(url, body).ConfigureAwait(false);
+        using var r = body == null ? await Http.PostAsync(url, null).ConfigureAwait(false) : await Http.PostAsJsonAsync(url, body).ConfigureAwait(false);
         if (r.IsSuccessStatusCode) return null;
         try { return (await r.Content.ReadFromJsonAsync<JsonElement>(Web).ConfigureAwait(false)).GetProperty("error").GetString(); }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { return $"HTTP {(int)r.StatusCode}"; }
@@ -604,7 +614,7 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
 
     public async Task<string?> DeleteAsync(string url)
     {
-        using var r = await _http.DeleteAsync(url).ConfigureAwait(false);
+        using var r = await Http.DeleteAsync(url).ConfigureAwait(false);
         return r.IsSuccessStatusCode ? null : $"HTTP {(int)r.StatusCode}";
     }
 
@@ -613,7 +623,7 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
     {
         try
         {
-            using var r = await _http.PostAsync($"/api/devices/{Uri.EscapeDataString(host)}/backup", null).ConfigureAwait(false);
+            using var r = await Http.PostAsync($"/api/devices/{Uri.EscapeDataString(host)}/backup", null).ConfigureAwait(false);
             if (!r.IsSuccessStatusCode) return new(false, 0, null, r.StatusCode == HttpStatusCode.Forbidden ? L.T("Brak uprawnień do tej operacji.") : $"HTTP {(int)r.StatusCode}");
             var o = await r.Content.ReadFromJsonAsync<JsonElement>(Web).ConfigureAwait(false);
             await QuietSyncAsync().ConfigureAwait(false);
@@ -649,7 +659,7 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
     {
         using var req = new HttpRequestMessage(HttpMethod.Post, "/api/migrate") { Content = new StringContent(payloadJson, System.Text.Encoding.UTF8, "application/json") };
         if (setupCode is { Length: > 0 }) req.Headers.Add("X-Rackline-Setup", setupCode.Trim());
-        using var r = await _http.SendAsync(req).ConfigureAwait(false);
+        using var r = await Http.SendAsync(req).ConfigureAwait(false);
         if (r.StatusCode == HttpStatusCode.RequestEntityTooLarge)
             return (null, L.T($"Baza z kopiami konfiguracji jest za duża dla serwera ({payloadJson.Length / (1024 * 1024)} MB). Usuń stare kopie konfiguracji i spróbuj ponownie."));
         JsonElement body;
@@ -665,6 +675,9 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
 
     public async ValueTask DisposeAsync()
     {
+        if (_disposed) return;
+        // First: SignalR's Closed event below and requests still in flight must not restart the retry timer.
+        _disposed = true;
         _ui.Post(() => _retry.Stop());
         if (_hub != null) { try { await _hub.DisposeAsync().ConfigureAwait(false); } catch (Exception) { /* closing */ } }
         if (Token != null)
@@ -672,6 +685,7 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
             try { using var _ = await _http.PostAsync("/api/logout", null).ConfigureAwait(false); }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or ObjectDisposedException) { }
         }
+        _http.CancelPendingRequests();
         _http.Dispose();
     }
 }

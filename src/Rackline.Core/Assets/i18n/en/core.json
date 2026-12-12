@@ -15,5 +15,6 @@
  "Dane przykładowe z projektu": "Sample data from the project",
  " — urządzenia, alerty, kopie i mapa „Hotel Bałtyk” są pokazowe i nie są odpytywane.": " — devices, alerts, backups and the “Hotel Bałtyk” map are for demonstration and are not polled.",
  "snmp-server community <nazwa> RO": "snmp-server community <name> RO",
- "set snmp community <nazwa> authorization read-only": "set snmp community <name> authorization read-only"
+ "set snmp community <nazwa> authorization read-only": "set snmp community <name> authorization read-only",
+ "Połączenie z serwerem Rackline zostało zamknięte.": "The connection to the Rackline server was closed."
 }
