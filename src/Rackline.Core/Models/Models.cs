@@ -372,7 +372,10 @@ public sealed class AppSettings
     [ClientOnly] public string Language { get; set; } = "";
     [ClientOnly] public bool StartWithWindows { get; set; } = true;
     [ClientOnly] public bool TrayHintShown { get; set; }
+    /// <summary>Before 3.19.3: the 7 first built-in templates were added (never reached a server — see <see cref="SeededTemplates"/>).</summary>
     [ServerOwned] public bool TemplatesSeeded { get; set; }
+    /// <summary>Ids of the built-in templates already added once (a deleted one is not added again).</summary>
+    public List<string> SeededTemplates { get; set; } = new();
     // Full Rackline backup (folder / NAS)
     /// <summary>Topology positions moved by hand: "client|nodeId" → [x, y].</summary>
     [ClientOnly] public Dictionary<string, double[]> TopologyLayout { get; set; } = new();

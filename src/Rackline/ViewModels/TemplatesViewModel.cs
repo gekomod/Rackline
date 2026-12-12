@@ -39,12 +39,7 @@ public sealed class TemplatesViewModel : PageViewModel
 
     public TemplatesViewModel(ShellViewModel shell) : base(shell)
     {
-        if (!Db.Settings.TemplatesSeeded)
-        {
-            Db.Templates.AddRange(TemplateEngine.Defaults());
-            Db.Settings.TemplatesSeeded = true;
-            Store.Save();
-        }
+        if (TemplateEngine.Reconcile(Db)) Store.Save();
         Templates = new ObservableCollection<ScriptTemplate>(Db.Templates);
         Targets = Db.Devices.Where(d => MikroTikUpdates.Supported(d) && shell.InScope(d.Client))
             .Select(d => new TargetRow(d, d.Access == "rest" ? "REST API" : "SSH")).ToList();
