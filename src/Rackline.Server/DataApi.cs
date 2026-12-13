@@ -23,14 +23,15 @@ public static partial class DataApi
     /// <summary>
     /// A cipher is decrypted only where it is stored and only for someone who may use it: a credential profile used by a
     /// device of the user's clients (with Console, Change or Edit), or any profile and the settings' secrets (SMTP, Telegram,
-    /// Discord, backup password) with the Settings permission. A cipher found nowhere in the database is refused.
+    /// Discord, Slack, Teams, webhook, backup password) with the Settings permission. A cipher found nowhere in the database is refused.
     /// </summary>
     public static bool MayReadSecret(AppDatabase db, User user, string? cipher)
     {
         if (string.IsNullOrEmpty(cipher)) return false;
         var settings = Access.Has(db, user, Access.Settings);
         var s = db.Settings;
-        if (cipher == s.FullBackupPasswordEnc || cipher == s.Notify.SmtpPasswordEnc || cipher == s.Notify.TelegramTokenEnc || cipher == s.Notify.DiscordWebhookEnc)
+        if (cipher == s.FullBackupPasswordEnc || cipher == s.Notify.SmtpPasswordEnc || cipher == s.Notify.TelegramTokenEnc || cipher == s.Notify.DiscordWebhookEnc
+            || cipher == s.Notify.SlackWebhookEnc || cipher == s.Notify.TeamsWebhookEnc || cipher == s.Notify.WebhookUrlEnc || cipher == s.Notify.WebhookHeaderEnc)
             return settings;
         static bool Holds(CredentialProfile c, string cipher) =>
             new[] { c.PasswordEnc, c.PassphraseEnc, c.CommunityEnc, c.WriteCommunityEnc, c.EnableEnc, c.V3AuthEnc, c.V3PrivEnc }.Contains(cipher);

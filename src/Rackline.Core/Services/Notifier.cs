@@ -15,7 +15,8 @@ namespace Rackline.Services;
 public sealed record NotificationLogEntry(DateTime Time, string Channel, bool Ok, string Text);
 
 /// <summary>
-/// Sends alerts outside the application: Windows notifications (tray), e-mail (SMTP), Telegram and Discord.
+/// Sends alerts outside the application: Windows notifications (tray), e-mail (SMTP), Telegram, Discord, Slack,
+/// Microsoft Teams and a webhook with a template (3.21; one request per event, so other systems can follow each alert).
 /// Alerts raised within a short window are grouped into one message; quiet hours, pause and minimum
 /// severity are respected. Sending happens in the background and never blocks polling.
 /// </summary>
@@ -107,20 +108,40 @@ public sealed class Notifier
         if (s.EmailEnabled) channels.Add(("E-mail", SendEmailAsync));
         if (s.TelegramEnabled) channels.Add(("Telegram", (subject, body) => SendTelegramAsync(subject + "\n\n" + body)));
         if (s.DiscordEnabled) channels.Add(("Discord", (subject, body) => SendDiscordAsync($"**{subject}**\n{body}")));
-        if (channels.Count == 0) return;
+        if (s.SlackEnabled) channels.Add(("Slack", SendSlackAsync));
+        var worst = Worst(items);
+        if (s.TeamsEnabled) channels.Add(("Microsoft Teams", (subject, body) => SendTeamsAsync(subject, body, worst)));
 
-        var (subj, text) = Compose(items);
-        foreach (var (name, send) in channels)
+        if (channels.Count > 0)
+        {
+            var (subj, text) = Compose(items);
+            foreach (var (name, send) in channels)
+                _ = Task.Run(async () =>
+                {
+                    try { await send(subj, text); AddLog(name, true, subj); }
+                    catch (Exception ex) { AddLog(name, false, $"{subj} — {Describe(ex)}"); }
+                });
+        }
+        // Webhook: one request per event, in order (an "alert" always reaches the other side before its "resolved").
+        if (s.WebhookEnabled)
+        {
+            var events = items.Select(i => NotifyEvent.From(i.Alert, i.Device, i.Detail, i.Resolved, i.Severity, i.Time)).ToList();
             _ = Task.Run(async () =>
             {
-                try { await send(subj, text); AddLog(name, true, subj); }
-                catch (Exception ex) { AddLog(name, false, $"{subj} — {Describe(ex)}"); }
+                foreach (var e in events)
+                    try { await SendWebhookAsync(e); AddLog("Webhook", true, e.Line); }
+                    catch (Exception ex) { AddLog("Webhook", false, $"{e.Line} — {Describe(ex)}"); }
             });
+        }
     }
+
+    /// <summary>Worst open severity of a batch; Ok when the batch only resolves problems.</summary>
+    private static StatusKind Worst(IReadOnlyList<Item> items) =>
+        items.Where(i => !i.Resolved).Select(i => i.Severity).DefaultIfEmpty(StatusKind.Ok).MaxBy(Rank);
 
     private static (string Subject, string Body) Compose(IReadOnlyList<Item> items)
     {
-        var worst = items.Where(i => !i.Resolved).Select(i => i.Severity).DefaultIfEmpty(StatusKind.Ok).MaxBy(Rank);
+        var worst = Worst(items);
         string subject;
         if (items.Count == 1)
         {
@@ -218,6 +239,41 @@ public sealed class Notifier
         if (!resp.IsSuccessStatusCode) throw new InvalidOperationException($"Discord HTTP {(int)resp.StatusCode}: {await resp.Content.ReadAsStringAsync()}");
     }
 
+    private static async Task PostJsonAsync(string what, string url, string json, (string Name, string Value)? header = null)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        if (header is { } h) req.Headers.TryAddWithoutValidation(h.Name, h.Value);
+        using var resp = await Http.SendAsync(req);
+        if (!resp.IsSuccessStatusCode)
+        {
+            var err = await resp.Content.ReadAsStringAsync();
+            throw new InvalidOperationException($"{what} HTTP {(int)resp.StatusCode}: {(err.Length > 300 ? err[..300] + "…" : err)}");
+        }
+    }
+
+    private async Task SendSlackAsync(string subject, string body)
+    {
+        var url = Secrets.Unprotect(S.SlackWebhookEnc);
+        if (!url.StartsWith("https://")) throw new InvalidOperationException(L.T("Uzupełnij adres webhooka Slack."));
+        await PostJsonAsync("Slack", url, NotifyFormats.Slack(subject, body));
+    }
+
+    private async Task SendTeamsAsync(string subject, string body, StatusKind worst)
+    {
+        var url = Secrets.Unprotect(S.TeamsWebhookEnc);
+        if (!url.StartsWith("https://")) throw new InvalidOperationException(L.T("Uzupełnij adres webhooka Microsoft Teams."));
+        await PostJsonAsync("Teams", url, NotifyFormats.Teams(subject, body, worst));
+    }
+
+    /// <summary>One event through the webhook, rendered with the chosen template.</summary>
+    public async Task SendWebhookAsync(NotifyEvent e)
+    {
+        var url = Secrets.Unprotect(S.WebhookUrlEnc);
+        if (!url.StartsWith("https://") && !url.StartsWith("http://")) throw new InvalidOperationException(L.T("Uzupełnij adres webhooka."));
+        var header = NotifyFormats.Header(Secrets.Unprotect(S.WebhookHeaderEnc));
+        await PostJsonAsync("Webhook", url, NotifyFormats.Render(NotifyFormats.TemplateFor(S.WebhookFormat, S.WebhookTemplate), e), header);
+    }
+
     /// <summary>Sends a test message through one channel right away (ignores quiet hours); returns null or the error.</summary>
     public async Task<string?> TestAsync(string channel)
     {
@@ -230,6 +286,9 @@ public sealed class Notifier
                 case "E-mail": await SendEmailAsync(subject, body); break;
                 case "Telegram": await SendTelegramAsync(subject + "\n\n" + body); break;
                 case "Discord": await SendDiscordAsync($"**{subject}**\n{body}"); break;
+                case "Slack": await SendSlackAsync(subject, body); break;
+                case "Microsoft Teams": await SendTeamsAsync(subject, body, StatusKind.Info); break;
+                case "Webhook": await SendWebhookAsync(NotifyFormats.Sample with { Event = "test", Severity = "info", Message = subject, Detail = body.Replace("\n", " ") }); break;
                 default: ShowToast?.Invoke(L.T("Test powiadomień"), L.T("Powiadomienia Windows działają."), false); break;
             }
             AddLog(channel, true, subject);

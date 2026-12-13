@@ -41,7 +41,13 @@ public sealed partial class SettingsViewModel
         new ChannelRow("Telegram", N.TelegramEnabled, N.TelegramChatId.Length > 0 ? L.T($"bot · czat {N.TelegramChatId}") : L.T("token bota i Chat ID nieskonfigurowane"),
             N.TelegramTokenEnc != null && N.TelegramChatId.Length > 0),
         new ChannelRow("Discord", N.DiscordEnabled, N.DiscordWebhookEnc != null ? L.T("webhook kanału zapisany") : L.T("webhook nieskonfigurowany"), N.DiscordWebhookEnc != null),
+        new ChannelRow("Slack", N.SlackEnabled, N.SlackWebhookEnc != null ? L.T("webhook kanału zapisany") : L.T("webhook nieskonfigurowany"), N.SlackWebhookEnc != null),
+        new ChannelRow("Microsoft Teams", N.TeamsEnabled, N.TeamsWebhookEnc != null ? L.T("webhook kanału zapisany (Workflows)") : L.T("webhook nieskonfigurowany"), N.TeamsWebhookEnc != null),
+        new ChannelRow("Webhook", N.WebhookEnabled, N.WebhookUrlEnc != null ? L.T($"każde zdarzenie osobno · {WebhookFormatLabel(N.WebhookFormat)}") : L.T("adres nieskonfigurowany"), N.WebhookUrlEnc != null),
     };
+
+    private const string FmtRackline = "Rackline (JSON, wszystkie pola)", FmtText = "Tekst — {\"text\": …} (Mattermost, Rocket.Chat, Google Chat)", FmtCustom = "Własny szablon";
+    private static string WebhookFormatLabel(string f) => f switch { NotifyFormats.FormatText => L.T("format tekstowy"), NotifyFormats.FormatCustom => L.T("własny szablon"), _ => L.T("JSON Rackline") };
 
     public string RulesText =>
         L.T($"Wysyłane: {N.MinSeverity switch { "Down" => L.T("tylko awarie"), "Info" => L.T("wszystkie alerty"), _ => L.T("ostrzeżenia i awarie") }}") +
@@ -73,6 +79,9 @@ public sealed partial class SettingsViewModel
             case "E-mail": N.EmailEnabled = !N.EmailEnabled; break;
             case "Telegram": N.TelegramEnabled = !N.TelegramEnabled; break;
             case "Discord": N.DiscordEnabled = !N.DiscordEnabled; break;
+            case "Slack": N.SlackEnabled = !N.SlackEnabled; break;
+            case "Microsoft Teams": N.TeamsEnabled = !N.TeamsEnabled; break;
+            case "Webhook": N.WebhookEnabled = !N.WebhookEnabled; break;
         }
         Store.Save();
         RaiseNotify();
@@ -145,10 +154,75 @@ public sealed partial class SettingsViewModel
                         return null;
                     }));
                 break;
+            case "Slack":
+                Shell.ShowDialog(new FormDialogViewModel(Shell, L.T("Powiadomienia Slack"),
+                    L.T("api.slack.com/apps → Create New App → Incoming Webhooks → włącz → Add New Webhook to Workspace → wybierz kanał → skopiuj adres."), L.T("Zapisz i włącz"),
+                    new[] { Secret("url", "Adres webhooka", N.SlackWebhookEnc != null, "https://hooks.slack.com/services/…") },
+                    v =>
+                    {
+                        if (v["url"].Length == 0 && N.SlackWebhookEnc == null) return L.T("Podaj adres webhooka.");
+                        if (v["url"].Length > 0 && !v["url"].StartsWith("https://hooks.slack.com/")) return L.T("To nie wygląda na adres webhooka Slack (https://hooks.slack.com/…).");
+                        if (v["url"].Length > 0) N.SlackWebhookEnc = Secrets.Protect(v["url"]);
+                        N.SlackEnabled = true;
+                        Store.Save(); RaiseNotify();
+                        return null;
+                    }));
+                break;
+            case "Microsoft Teams":
+                Shell.ShowDialog(new FormDialogViewModel(Shell, L.T("Powiadomienia Microsoft Teams"),
+                    L.T("W kanale Teams: ••• → Workflows → „Wyślij alerty webhook do kanału” (Post to a channel when a webhook request is received) → skopiuj adres. Stare łączniki Office 365 (Incoming Webhook) zostały wyłączone przez Microsoft."), L.T("Zapisz i włącz"),
+                    new[] { Secret("url", "Adres webhooka Workflows", N.TeamsWebhookEnc != null, "https://….logic.azure.com/… lub https://….powerplatform.com/…") },
+                    v =>
+                    {
+                        if (v["url"].Length == 0 && N.TeamsWebhookEnc == null) return L.T("Podaj adres webhooka.");
+                        if (v["url"].Length > 0 && !v["url"].StartsWith("https://")) return L.T("Adres webhooka zaczyna się od https://");
+                        if (v["url"].Length > 0) N.TeamsWebhookEnc = Secrets.Protect(v["url"]);
+                        N.TeamsEnabled = true;
+                        Store.Save(); RaiseNotify();
+                        return null;
+                    }));
+                break;
+            case "Webhook":
+                ConfigureWebhook();
+                break;
             default:
                 Toggle(name);
                 break;
         }
+    }
+
+    private void ConfigureWebhook()
+    {
+        var current = N.WebhookFormat switch { NotifyFormats.FormatText => FmtText, NotifyFormats.FormatCustom => FmtCustom, _ => FmtRackline };
+        var fields = string.Join(" ", NotifyFormats.Placeholders.Select(p => "{{" + p + "}}"));
+        Shell.ShowDialog(new FormDialogViewModel(Shell, L.T("Webhook"),
+            L.T($"Rackline wysyła POST z JSON-em osobno dla każdego alertu i jego rozwiązania (event: alert / resolved, ten sam alert_id) — do n8n, Make, Zapier, Home Assistant, systemu zgłoszeń albo własnego skryptu. Pola szablonu: {fields}. Wartości są już przygotowane do wstawienia w cudzysłów."), L.T("Zapisz i włącz"),
+            new[]
+            {
+                new FormField { Key = "url", Label = L.T("Adres (URL)"), IsSecret = true, Placeholder = N.WebhookUrlEnc != null ? L.T(SecretHint) : "https://…" },
+                new FormField { Key = "header", Label = L.T("Dodatkowy nagłówek (opcjonalnie)"), IsSecret = true, Placeholder = N.WebhookHeaderEnc != null ? L.T("zapisany — wpisz „-”, aby usunąć") : L.T("np. Authorization: Bearer abc123") },
+                new FormField { Key = "fmt", Label = L.T("Format"), Options = new[] { FmtRackline, FmtText, FmtCustom }.OrderBy(x => x != current).ToList() },
+                new FormField { Key = "tpl", Label = L.T("Własny szablon JSON (dla „Własny szablon”)"), IsMultiline = true,
+                    Value = N.WebhookTemplate.Length > 0 ? N.WebhookTemplate : NotifyFormats.RacklineTemplate },
+            },
+            v =>
+            {
+                var url = v["url"].Trim();
+                if (url.Length == 0 && N.WebhookUrlEnc == null) return L.T("Podaj adres webhooka.");
+                if (url.Length > 0 && (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("https" or "http"))) return L.T("Adres musi zaczynać się od https:// (albo http:// w sieci lokalnej).");
+                var header = v["header"].Trim();
+                if (header.Length > 0 && header != "-" && NotifyFormats.Header(header) == null) return L.T("Nagłówek ma postać Nazwa: wartość, np. Authorization: Bearer abc123");
+                var format = v["fmt"] == FmtText ? NotifyFormats.FormatText : v["fmt"] == FmtCustom ? NotifyFormats.FormatCustom : NotifyFormats.FormatRackline;
+                if (format == NotifyFormats.FormatCustom && NotifyFormats.Validate(v["tpl"]) is { } err) return err;
+                if (url.Length > 0) N.WebhookUrlEnc = Secrets.Protect(url);
+                if (header == "-") N.WebhookHeaderEnc = null;
+                else if (header.Length > 0) N.WebhookHeaderEnc = Secrets.Protect(header);
+                N.WebhookFormat = format;
+                if (format == NotifyFormats.FormatCustom) N.WebhookTemplate = v["tpl"];
+                N.WebhookEnabled = true;
+                Store.Save(); RaiseNotify();
+                return null;
+            }));
     }
 
     private void EditRules()

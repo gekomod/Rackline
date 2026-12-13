@@ -481,6 +481,19 @@ public sealed class NotificationSettings
 
     public bool DiscordEnabled { get; set; }
     public string? DiscordWebhookEnc { get; set; }
+
+    // 3.21: Slack (incoming webhook), Microsoft Teams (Workflows webhook) and a webhook with a template
+    public bool SlackEnabled { get; set; }
+    public string? SlackWebhookEnc { get; set; }
+    public bool TeamsEnabled { get; set; }
+    public string? TeamsWebhookEnc { get; set; }
+    public bool WebhookEnabled { get; set; }
+    public string? WebhookUrlEnc { get; set; }
+    /// <summary>Optional extra header, e.g. "Authorization: Bearer …" (encrypted: it usually holds a token).</summary>
+    public string? WebhookHeaderEnc { get; set; }
+    /// <summary>rackline | text | custom (<see cref="Rackline.Services.NotifyFormats"/>).</summary>
+    public string WebhookFormat { get; set; } = "rackline";
+    public string WebhookTemplate { get; set; } = "";
 }
 
 /// <summary>Network range scanned by automatic discovery (in addition to the local subnets).</summary>
