@@ -1604,6 +1604,8 @@ public sealed class DeviceDetailViewModel : PageViewModel
             if (d.Check?.SlowMs is > 0 and var slow) info.Add(new(L.T("Próg wolnej odp."), $"{slow} ms"));
         }
         if (d.WarrantyUntil is { } wu) info.Add(new(L.T("Gwarancja do"), wu.ToString("dd.MM.yyyy")));
+        if (d.Access != "check" && live?.CertExpires is { } dce)
+            info.Add(new(L.T("Certyfikat HTTPS"), L.T($"do {dce:dd.MM.yyyy}") + (live.CertPort is { } cp and not 443 ? $" · :{cp}" : "")));
         info.Add(new(L.T("Typ"), DeviceProfiles.For(d)));
         if (live?.WanName != null) info.Add(new(L.T("Interfejs WAN"), live.WanName + (d.WanInterface == null ? " (auto)" : "")));
         if (d.Access != "check") info.Add(new(L.T("Logowanie"), d.OwnCredential is { } own ? (own.Username.Length > 0 ? own.Username : L.T("tylko SNMP")) : cred?.Name is { Length: > 0 } cn ? L.T($"sejf: {cn}") : L.T("brak")));

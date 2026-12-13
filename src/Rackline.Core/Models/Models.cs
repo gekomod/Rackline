@@ -595,6 +595,9 @@ public sealed class DeviceLive
     public DateTime? CertExpires { get; set; }
     public string? CertSubject { get; set; }
     public string? CertIssuer { get; set; }
+    /// <summary>3.21: when the management interface's certificate was last read (devices other than service checks) and on which port.</summary>
+    public DateTime? CertTime { get; set; }
+    public int? CertPort { get; set; }
     /// <summary>UPS: battery charge, runtime left, output load, on battery, battery needs replacing.</summary>
     public double? BatteryPercent { get; set; }
     public double? RuntimeMin { get; set; }

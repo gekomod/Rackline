@@ -347,6 +347,9 @@ public sealed class PollingService : IDisposable
             catch (Exception ex) when (ex is PingException or ArgumentException) { }
         }
 
+        // 3.21: the management interface's HTTPS certificate, once a day (Inwentarz → Terminy, alerts before expiry).
+        if (result != null) await DeviceCertificates.FillAsync(d, result.Live, ct);
+
         return new Reading(result, error, pingOk);
     }
 

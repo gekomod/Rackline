@@ -53,9 +53,13 @@ public sealed class Scheduler
         {
             if (d.WarrantyUntil is { } w)
                 list.Add(new DeadlineItem("Gwarancja", d.Host, d.Client, w, L.T("urządzenie"), d.Live?.HardwareModel ?? (d.Model.Length > 0 ? d.Model : null), null, d, null));
-            if (d.Live?.CertExpires is { } ce)
+            if (d.Live?.CertExpires is { } ce && d.Access == "check")
                 list.Add(new DeadlineItem("Certyfikat", d.Live.CertSubject is { Length: > 0 } cs ? cs : d.Host, d.Client, ce,
-                    d.Access == "check" ? L.T($"test usługi {d.Host}") : L.T($"urządzenie {d.Host}"), d.Live.CertIssuer is { Length: > 0 } iss ? L.T($"wystawca: {iss}") : null, null, d, null));
+                    L.T($"test usługi {d.Host}"), d.Live.CertIssuer is { Length: > 0 } iss ? L.T($"wystawca: {iss}") : null, null, d, null));
+            else if (d.Live?.CertExpires is { } de)
+                // 3.21: the device's own HTTPS panel — named after the device, so two devices sharing a certificate keep apart.
+                list.Add(new DeadlineItem("Certyfikat", d.Host + (d.Live.CertPort is { } p and not 443 ? $" :{p}" : ""), d.Client, de,
+                    L.T("panel HTTPS urządzenia"), string.Join(" · ", new[] { d.Live.CertSubject, d.Live.CertIssuer is { Length: > 0 } iss2 ? L.T($"wystawca: {iss2}") : null }.Where(x => x is { Length: > 0 })) is { Length: > 0 } note ? note : null, null, d, null));
         }
         return list.OrderBy(i => i.Expires ?? DateTime.MaxValue).ToList();
     }
