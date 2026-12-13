@@ -19,6 +19,22 @@ public sealed class Client
     public AlertThresholds? Thresholds { get; set; }
     /// <summary>3.21: helpdesk address for this client's tickets (empty = the address from the ticket settings).</summary>
     public string TicketEmail { get; set; } = "";
+    /// <summary>3.21: public status page (Rackline Server / cloud: /status/&lt;company&gt;/&lt;slug&gt;).</summary>
+    public StatusPage? StatusPage { get; set; }
+}
+
+/// <summary>3.21: what a client's public status page shows. No addresses, models or alert texts — only names and states.</summary>
+public sealed class StatusPage
+{
+    public bool Enabled { get; set; }
+    /// <summary>The random part of the address (a new one makes the old address stop working).</summary>
+    public string Slug { get; set; } = "";
+    public string Title { get; set; } = "";
+    /// <summary>checks (service checks of the client) | all (all its devices) | list (<see cref="Hosts"/>).</summary>
+    public string Show { get; set; } = "checks";
+    public List<string> Hosts { get; set; } = new();
+
+    public static string NewSlug() => string.Concat(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16).Select(b => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]));
 }
 
 public sealed class Device : ObservableObject

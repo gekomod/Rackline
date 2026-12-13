@@ -535,6 +535,13 @@ public sealed partial class SettingsViewModel : PageViewModel
         {
             new FormField { Key = "name", Label = L.T("Nazwa klienta"), Value = c.Name }, new FormField { Key = "sla", Label = L.T("SLA (30 dni)"), Value = c.Sla },
             new FormField { Key = "ticket", Label = L.T("Adres helpdesku dla zgłoszeń (puste = wspólny)"), Value = c.TicketEmail, Placeholder = L.T("np. hotel@firma.halopsa.com") },
+            new FormField { Key = "sp", Label = L.T("Publiczna strona statusu (Rackline Server / chmura)"),
+                Options = c.StatusPage is { Enabled: true } ? new[] { SpOn, SpNew, SpOff } : new[] { SpOff, SpOn } },
+            new FormField { Key = "spTitle", Label = L.T("Tytuł strony statusu (puste = nazwa klienta)"), Value = c.StatusPage?.Title ?? "" },
+            new FormField { Key = "spShow", Label = L.T("Na stronie statusu"),
+                Options = new[] { SpChecks, SpAll, SpList }.OrderBy(x => x != (c.StatusPage?.Show switch { "all" => SpAll, "list" => SpList, _ => SpChecks })).ToList() },
+            new FormField { Key = "spHosts", Label = L.T("Wybrane urządzenia (nazwy po przecinku)"), Value = string.Join(", ", c.StatusPage?.Hosts ?? new()),
+                Placeholder = L.T("np. www-hotel, poczta, router-wan") },
         },
         v =>
         {
@@ -547,12 +554,47 @@ public sealed partial class SettingsViewModel : PageViewModel
             c.Initials = Fmt.Initials(v["name"]);
             c.Sla = v["sla"];
             c.TicketEmail = v["ticket"].Trim();
+            var wasOn = c.StatusPage is { Enabled: true };
+            if (v["sp"] != SpOff || c.StatusPage != null)
+            {
+                var page = c.StatusPage ??= new StatusPage();
+                if (page.Slug.Length == 0 || v["sp"] == SpNew) page.Slug = StatusPage.NewSlug();
+                page.Enabled = v["sp"] != SpOff;
+                page.Title = v["spTitle"].Trim();
+                page.Show = v["spShow"] == SpAll ? "all" : v["spShow"] == SpList ? "list" : "checks";
+                page.Hosts = v["spHosts"].Split(',', ';').Select(h => h.Trim()).Where(h => h.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (page.Enabled && (!wasOn || v["sp"] == SpNew)) _ = CopyStatusPageAddressAsync(page.Slug);
+            }
             if (Shell.ClientFilter == old) Shell.ClientFilter = c.Name;
             Shell.Save();
             Refresh();
             Shell.ShowToast(L.T($"Zapisano klienta {c.Name}"));
             return null;
         }));
+
+    private const string SpOff = "Wyłączona", SpOn = "Włączona", SpNew = "Włączona — nowy adres (stary przestanie działać)";
+    private const string SpChecks = "Testy usług klienta", SpAll = "Wszystkie urządzenia klienta", SpList = "Wybrane urządzenia";
+
+    /// <summary>The page's public address into the clipboard (it is served by Rackline Server / the cloud only).</summary>
+    private async Task CopyStatusPageAddressAsync(string slug)
+    {
+        if (Shell.Remote is not { } r)
+        {
+            Shell.ShowToast(L.T("Strona statusu działa na Rackline Server lub w chmurze Rackline — po połączeniu aplikacji z serwerem będzie dostępna pod adresem serwera."), true);
+            return;
+        }
+        try
+        {
+            var prefix = (await r.GetJsonAsync("/api/status-pages/prefix")).GetProperty("prefix").GetString();
+            var url = r.Server.ToString().TrimEnd('/') + prefix + slug;
+            try { System.Windows.Clipboard.SetText(url); Shell.ShowToast(L.T($"Adres strony statusu skopiowany: {url}")); }
+            catch (System.Runtime.InteropServices.COMException) { Shell.ShowToast(L.T($"Adres strony statusu: {url}")); }
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or System.Text.Json.JsonException or TaskCanceledException or InvalidOperationException or KeyNotFoundException)
+        {
+            Shell.ShowToast(ex.Message, true);
+        }
+    }
 
     private void RenameClient(string from, string to)
     {

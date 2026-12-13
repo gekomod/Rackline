@@ -253,6 +253,39 @@ public sealed class HistoryStore : IDisposable
         }
     }
 
+    /// <summary>3.21: availability per day (status pages): index 0 is the day of <paramref name="firstDay"/>. Engine side only.</summary>
+    public Availability[] DailyAvailability(string host, DateTime firstDay, int days)
+    {
+        var result = Enumerable.Range(0, days).Select(_ => new Availability(0, 0)).ToArray();
+        if (Remote != null) return result;
+        var from = firstDay.Date;
+        var to = from.AddDays(days);
+        lock (_gate)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.Parameters.AddWithValue("$h", host);
+            cmd.Parameters.AddWithValue("$f", new DateTimeOffset(from).ToUnixTimeSeconds());
+            cmd.Parameters.AddWithValue("$t", new DateTimeOffset(to).ToUnixTimeSeconds());
+            void Read(string sql)
+            {
+                cmd.CommandText = sql;
+                using var r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    var day = (int)r.GetInt64(0);
+                    if (day < 0 || day >= days) continue;
+                    result[day] = new Availability(result[day].Up + r.GetInt64(1), result[day].Total + r.GetInt64(2));
+                }
+            }
+            Read("SELECT (t - $f) / 86400, COALESCE(SUM(up_n), 0), COALESCE(SUM(n), 0) FROM agg WHERE host = $h AND t >= $f AND t < $t GROUP BY (t - $f) / 86400;");
+            Read("""
+                SELECT (t - $f) / 86400, COALESCE(SUM(CASE WHEN up = 1 OR (up IS NULL AND (cpu IS NOT NULL OR mem IS NOT NULL OR wan_in IS NOT NULL)) THEN 1 ELSE 0 END), 0), COUNT(*)
+                FROM samples WHERE host = $h AND t >= $f AND t < $t GROUP BY (t - $f) / 86400;
+                """);
+        }
+        return result;
+    }
+
     /// <summary>CSV export (semicolon, Polish decimal comma — opens directly in Excel).</summary>
     public int ExportCsv(string host, DateTime from, DateTime to, string path)
     {

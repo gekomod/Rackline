@@ -56,6 +56,7 @@ Migration.Map(app);
 ExportApi.Map(app);
 CollectorApi.Map(app);
 MetricsApi.Map(app);
+StatusPageApi.Map(app);
 WebPanel.Map(app);
 if (app.Services.GetRequiredService<ServerHost>().Cloud)
 {
