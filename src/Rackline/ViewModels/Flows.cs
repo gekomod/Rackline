@@ -32,6 +32,13 @@ public sealed class FlowsViewModel : ObservableObject
     }
 
     public RelayCommand PeriodCommand { get; }
+    /// <summary>3.21.1: sends the NetFlow configuration to this device (MikroTik, Cisco, FortiGate). Null hides the button.</summary>
+    public Action? Configure { get; init; }
+    public bool CanConfigure => Configure != null;
+    /// <summary>Who receives flows in this mode (Rackline Server / collector), shown with the instructions.</summary>
+    public string? ModeNote { get; init; }
+    private RelayCommand? _configure;
+    public RelayCommand ConfigureCommand => _configure ??= new RelayCommand(() => Configure?.Invoke(), () => Configure != null);
     public RelayCommand RefreshCommand { get; }
 
     public IReadOnlyList<FlowBar> Hosts { get; private set; } = Array.Empty<FlowBar>();
@@ -102,7 +109,9 @@ public sealed class FlowsViewModel : ObservableObject
                    $"FortiGate: config system netflow / config collectors / edit 1 / set collector-ip {ip} / set collector-port {s.FlowPort} / end / end; " + L.T("na interfejsie: set netflow-sampler both") + "\n" +
                    L.T($"pfSense / OPNsense: pakiet softflowd (pfSense) albo Raportowanie → NetFlow (OPNsense), cel {ip}:{s.FlowPort}, wersja 9") + "\n" +
                    $"Cisco IOS: flow exporter RACKLINE / destination {ip} / transport udp {s.FlowPort}   ·   " + L.T($"przełączniki z sFlow: sflow collector {ip} {s.SflowPort}") + "\n" +
-                   L.T("Rackline przypisuje przepływy do urządzenia po adresie nadawcy — musi to być adres urządzenia z inwentarza.");
+                   L.T("Rackline przypisuje przepływy do urządzenia po adresie nadawcy — musi to być adres urządzenia z inwentarza.") + "\n" +
+                   L.T("MikroTik domyślnie wysyła trwające połączenia co 30 min — ustaw active-flow-timeout=1m (robi to przycisk „Włącz eksport na urządzeniu…”).") +
+                   (ModeNote is { } n ? "\n" + n : "");
         }
     }
 }

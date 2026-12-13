@@ -31,10 +31,12 @@ public sealed class CollectorKey
     public string? Machine { get; set; }
     public int Devices { get; set; }
     public int Failed { get; set; }
+    /// <summary>3.21.1: the collector's address in the company network — where devices send NetFlow / sFlow.</summary>
+    public string? LanIp { get; set; }
 }
 
 /// <summary>What the app shows about a collector.</summary>
-public sealed record CollectorInfo(string Id, string Name, DateTime Created, DateTime? LastSeen, string? LastIp, string? Version, string? Machine, int Devices, int Failed);
+public sealed record CollectorInfo(string Id, string Name, DateTime Created, DateTime? LastSeen, string? LastIp, string? Version, string? Machine, int Devices, int Failed, string? LanIp = null);
 
 /// <summary>The collectors of one company: collectors.json in its data folder (never synced to the apps). 3.21: the same
 /// kind of key opens Prometheus' <c>/metrics</c> (metrics-keys.json, prefix "rlm_", see <see cref="MetricsApi"/>).</summary>
@@ -117,27 +119,27 @@ public sealed class CollectorKeys
         return CryptographicOperations.FixedTimeEquals(a, b) ? entry : null;
     }
 
-    public void Seen(string id, string? ip, string? version, string? machine, int devices, int failed)
+    public void Seen(string id, string? ip, string? version, string? machine, int devices, int failed, string? lanIp = null)
     {
         lock (Gate)
         {
             var all = All();
             if (all.FirstOrDefault(k => k.Id == id) is not { } k) return;
             // Written at most once a minute per collector unless something changed.
-            if (k.LastSeen is { } last && DateTime.UtcNow - last < TimeSpan.FromMinutes(1) && k.LastIp == ip && k.Devices == devices && k.Failed == failed) return;
-            k.LastSeen = DateTime.UtcNow; k.LastIp = ip; k.Version = version; k.Machine = machine; k.Devices = devices; k.Failed = failed;
+            if (k.LastSeen is { } last && DateTime.UtcNow - last < TimeSpan.FromMinutes(1) && k.LastIp == ip && k.Devices == devices && k.Failed == failed && k.LanIp == lanIp) return;
+            k.LastSeen = DateTime.UtcNow; k.LastIp = ip; k.Version = version; k.Machine = machine; k.Devices = devices; k.Failed = failed; k.LanIp = lanIp;
             Save(all);
         }
     }
 
-    public static CollectorInfo Info(CollectorKey k) => new(k.Id, k.Name, k.Created, k.LastSeen, k.LastIp, k.Version, k.Machine, k.Devices, k.Failed);
+    public static CollectorInfo Info(CollectorKey k) => new(k.Id, k.Name, k.Created, k.LastSeen, k.LastIp, k.Version, k.Machine, k.Devices, k.Failed, k.LanIp);
 }
 
 // ── Wire format ────────────────────────────────────────────────────────────
 
 /// <summary>Server → collector: what to poll. Devices and credentials are records with their secrets in plain text ("new1:").</summary>
 public sealed record CollectorConfig(string Company, int PollSeconds, int SnmpTimeoutMs, List<JsonElement> Devices, List<JsonElement> Credentials,
-    string LinkTargets, bool SpeedEnabled, int SpeedHour, bool SpeedNow = false);
+    string LinkTargets, bool SpeedEnabled, int SpeedHour, bool SpeedNow = false, bool FlowEnabled = false, int FlowPort = 2055, int SflowPort = 6343);
 
 /// <summary>Collector → server: one device read.</summary>
 public sealed record CollectorReading(string Host, DeviceLive? Live, string? SysDescr, string? Error, bool PingOk,
@@ -145,7 +147,8 @@ public sealed record CollectorReading(string Host, DeviceLive? Live, string? Sys
 
 public sealed record CollectorQuality(string Target, QualitySample Sample);
 
-public sealed record CollectorReport(string? Version, string? Machine, List<CollectorReading> Readings, List<CollectorQuality>? Quality = null, SpeedResult? Speed = null);
+public sealed record CollectorReport(string? Version, string? Machine, List<CollectorReading> Readings, List<CollectorQuality>? Quality = null, SpeedResult? Speed = null,
+    List<FlowBatch>? Flows = null, string? LanIp = null);
 
 // ── Server side ────────────────────────────────────────────────────────────
 
@@ -217,7 +220,7 @@ public static class CollectorApi
             if (report == null) return Error(400, "JSON");
             await ApplyAsync(e, report);
             new CollectorKeys(e.DataDir).Seen(entry.Id, http.Connection.RemoteIpAddress?.ToString(), report.Version, report.Machine,
-                report.Readings.Count, report.Readings.Count(r => r.Live == null && !r.PingOk));
+                report.Readings.Count, report.Readings.Count(r => r.Live == null && !r.PingOk), report.LanIp);
             return Results.Ok(new { applied = report.Readings.Count });
         });
     }
@@ -237,7 +240,7 @@ public static class CollectorApi
         var s = db.Settings;
         return new CollectorConfig(e.Id, Math.Max(15, s.PollIntervalSeconds), s.SnmpTimeoutMs,
             devices.Select(Plain).ToList(), db.Credentials.Where(c => credIds.Contains(c.Id)).Select(Plain).ToList(),
-            s.LinkQualityTargets, s.SpeedTestEnabled, s.SpeedTestHour, TakeSpeedRequest(e.Id));
+            s.LinkQualityTargets, s.SpeedTestEnabled, s.SpeedTestHour, TakeSpeedRequest(e.Id), s.FlowEnabled, s.FlowPort, s.SflowPort);
     }
 
     /// <summary>Every "…Enc" secret → "new1:" + its plain text (the collector encrypts it again with its own key).</summary>
@@ -281,6 +284,9 @@ public static class CollectorApi
         }
         if (report.Quality is { Count: > 0 } q) await poller.Quality.RecordAsync(q.Select(x => (x.Target, x.Sample)).ToList());
         if (report.Speed is { } speed) await poller.Speed.RecordAsync(speed);
+        // 3.21.1: NetFlow / sFlow received by the collector in the company network.
+        if (report.Flows is { Count: > 0 } flows)
+            await e.Thread.InvokeAsync(() => FlowCollector.Store(e.Store.Db.Devices, e.Hub.History, flows.Take(500), ip => { lock (e.Hub.Flows.UnknownExporters) if (e.Hub.Flows.UnknownExporters.Count < 50) e.Hub.Flows.UnknownExporters.Add(ip); }));
         await poller.FinishRoundAsync();
     }
 }
@@ -296,6 +302,8 @@ public sealed class CollectorClient
     private readonly TextWriter _log;
     private readonly Dictionary<string, Device> _devices = new();
     private DateTime? _speedLast;
+    /// <summary>3.21.1: NetFlow / sFlow from the devices of this network, sent with every report.</summary>
+    public FlowCollector Flows { get; } = new();
 
     public CollectorClient(string url, string key, string? fingerprint, TextWriter log)
     {
@@ -328,6 +336,12 @@ public sealed class CollectorClient
     }
 
     public async Task<int> RunAsync(CancellationToken ct)
+    {
+        try { return await LoopAsync(ct); }
+        finally { Flows.Dispose(); }
+    }
+
+    private async Task<int> LoopAsync(CancellationToken ct)
     {
         _log.WriteLine($"Rackline collector {AppInfo.Version} → {_http.BaseAddress}");
         var failures = 0;
@@ -373,6 +387,9 @@ public sealed class CollectorClient
             _devices[fresh.Host] = fresh;
         }
         foreach (var gone in _devices.Keys.Where(h => !seen.Contains(h)).ToList()) _devices.Remove(gone);
+        var listening = Flows.Status;
+        Flows.Listen(config.FlowEnabled, config.FlowPort, config.SflowPort);
+        if (Flows.Status != listening) _log.WriteLine($"NetFlow / sFlow: {Flows.Status}");
 
         var readings = new System.Collections.Concurrent.ConcurrentBag<CollectorReading>();
         await Parallel.ForEachAsync(_devices.Values.ToList(), new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (d, token) =>
@@ -400,7 +417,7 @@ public sealed class CollectorClient
             speed = await SpeedTest.MeasureAsync(Environment.MachineName, ct);
         }
 
-        var report = new CollectorReport(AppInfo.Version, Environment.MachineName, readings.ToList(), quality, speed);
+        var report = new CollectorReport(AppInfo.Version, Environment.MachineName, readings.ToList(), quality, speed, Flows.Take(), FlowExport.LocalAddressTowards(_devices.Values.Select(d => d.Ip)));
         using var rr = await _http.PostAsJsonAsync("api/collector/report", report, CollectorApi.Json, ct);
         rr.EnsureSuccessStatusCode();
         var ok = report.Readings.Count(x => x.Live != null || x.PingOk);

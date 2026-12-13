@@ -989,7 +989,7 @@ public sealed class ShellViewModel : ObservableObject
         }
     }
 
-    private bool InScopeAll(string client) => AllowedClients is not { } allowed || allowed.Contains(client);
+    public bool InScopeAll(string client) => AllowedClients is not { } allowed || allowed.Contains(client);
     public List<Client> VisibleClients => Store.Db.Clients.Where(c => InScopeAll(c.Name)).ToList();
 
     public RelayCommand NavigateCommand { get; }

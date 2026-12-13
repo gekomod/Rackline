@@ -137,6 +137,55 @@ public sealed class CollectorTests : IDisposable
         Assert.NotEmpty(a.Hub.History.Quality("127.0.0.1", TimeSpan.FromHours(1), 10));
     }
 
+    /// <summary>NetFlow v5 with one flow (big-endian).</summary>
+    private static byte[] NetFlow5(string src, string dst, int dport, uint bytes)
+    {
+        var b = new List<byte>();
+        void U16(int v) { b.Add((byte)(v >> 8)); b.Add((byte)v); }
+        void U32(uint v) { for (var i = 3; i >= 0; i--) b.Add((byte)(v >> (8 * i))); }
+        U16(5); U16(1); U32(0); U32(0); U32(0); U32(1); b.Add(0); b.Add(0); U16(0);
+        b.AddRange(IPAddress.Parse(src).GetAddressBytes()); b.AddRange(IPAddress.Parse(dst).GetAddressBytes()); U32(0);
+        U16(1); U16(2); U32(10); U32(bytes); U32(0); U32(0); U16(50000); U16(dport); b.Add(0); b.Add(0); b.Add(6); b.Add(0); U16(0); U16(0); b.Add(0); b.Add(0); U16(0);
+        return b.ToArray();
+    }
+
+    [Fact]
+    public async Task Flows_received_by_the_collector_reach_the_cloud_device()
+    {
+        var a = await Company("Firma A", "admin@a.pl", "router");
+        int Free() { using var u = new System.Net.Sockets.UdpClient(0); return ((IPEndPoint)u.Client.LocalEndPoint!).Port; }
+        var (fp, sp) = (Free(), Free());
+        await a.Thread.InvokeAsync(() =>
+        {
+            var d = a.Store.Db.Devices.Single(x => x.Host == "router");
+            d.Ip = "127.0.0.1"; d.Access = "ping"; d.SnmpEnabled = false;
+            a.Store.Db.Settings.LinkQualityTargets = "127.0.0.1";
+            a.Store.Db.Settings.FlowPort = fp; a.Store.Db.Settings.SflowPort = sp;
+            a.Store.Db.Devices.Add(new Device { Host = "zdalny", Ip = "192.0.2.10", Client = "Firma A", Access = "ping", SnmpEnabled = false });
+            a.Store.Save();
+        });
+        var app = await Login("admin@a.pl");
+        var key = (await (await app.PostAsJsonAsync("/api/collectors", new { name = "Biuro" })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("key").GetString()!;
+        var client = new CollectorClient(_s.Server.CreateHandler(), new Uri("http://localhost/"), key, new StringWriter());
+        await client.RoundAsync(CancellationToken.None);   // opens the NetFlow / sFlow ports from the company's settings
+        Assert.Contains($"{fp} (NetFlow", client.Flows.Status);
+
+        using var udp = new System.Net.Sockets.UdpClient();
+        var datagram = NetFlow5("192.168.1.20", "142.250.1.1", 443, 5_000_000);
+        for (var i = 0; i < 40 && client.Flows.Datagrams == 0; i++) { if (i % 10 == 0) await udp.SendAsync(datagram, new IPEndPoint(IPAddress.Loopback, fp)); await Task.Delay(50); }
+        await client.RoundAsync(CancellationToken.None);
+
+        var report = a.Hub.History.Flows("router", DateTime.Now.AddHours(-1), DateTime.Now.AddMinutes(1));
+        Assert.Equal(5_000_000, report.Bytes);
+        Assert.Equal(443, Assert.Single(report.Ports).Port);
+        client.Flows.Dispose();
+
+        // The app learns where the collector is in the network (the NetFlow target in the cloud).
+        var collectors = await app.GetFromJsonAsync<JsonElement>("/api/collectors");
+        var expected = FlowExport.LocalAddressTowards(new[] { "192.0.2.10" });   // null on a machine without a default route
+        Assert.Equal(expected, collectors[0].TryGetProperty("lanIp", out var lan) && lan.ValueKind == JsonValueKind.String ? lan.GetString() : null);
+    }
+
     [Fact]
     public async Task Test_now_in_the_cloud_goes_to_the_collector_or_takes_the_apps_result()
     {

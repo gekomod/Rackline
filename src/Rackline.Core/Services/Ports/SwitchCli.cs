@@ -30,21 +30,23 @@ public static class SwitchCli
     private static readonly System.Text.RegularExpressions.Regex Prompt =
         new(@"^[^\s#>]+(\([^)]*\))?[#>]$|\[confirm\]$|\(y/n\)|\[Y/n\]|assword:$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
-    private static bool EndsWithPrompt(string text) => Prompt.IsMatch(text.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "");
+    private static bool EndsWithPrompt(string text, System.Text.RegularExpressions.Regex? prompt = null) =>
+        (prompt ?? Prompt).IsMatch(text.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "");
 
     /// <summary>Reads for <paramref name="ms"/>, then keeps reading until a prompt appears (slow links), at most <paramref name="timeoutMs"/>.</summary>
-    public static string ReadReply(ICliShell shell, int ms, int timeoutMs)
+    public static string ReadReply(ICliShell shell, int ms, int timeoutMs, System.Text.RegularExpressions.Regex? prompt = null)
     {
         var sb = new StringBuilder(shell.Read(ms));
         var end = DateTime.Now.AddMilliseconds(timeoutMs);
-        while (!EndsWithPrompt(sb.ToString()) && DateTime.Now < end)
+        while (!EndsWithPrompt(sb.ToString(), prompt) && DateTime.Now < end)
             sb.Append(shell.Read(200));
         return sb.ToString();
     }
 
     /// <summary>Sends each line, answers yes/no and [confirm] prompts, and throws before sending the next line when a reply is an error.</summary>
     /// <param name="stepMs">Minimum wait per line; the reply is then read until the prompt shows (0 = only what is buffered, for tests).</param>
-    public static string Run(ICliShell shell, IEnumerable<string> lines, Func<string, bool> isError, int stepMs = 800)
+    /// <param name="prompt">The device prompt (default: IOS-like "sw#", "sw(config)#"; FortiOS needs its own, 3.21.1).</param>
+    public static string Run(ICliShell shell, IEnumerable<string> lines, Func<string, bool> isError, int stepMs = 800, System.Text.RegularExpressions.Regex? prompt = null)
     {
         var timeout = stepMs == 0 ? 0 : Math.Max(stepMs * 10, 10000);
         // Drain what is buffered (login banner, a prompt left by the previous call); no prompt wait here, it was already consumed.
@@ -52,9 +54,9 @@ public static class SwitchCli
         foreach (var line in lines)
         {
             shell.WriteLine(line);
-            var reply = ReadReply(shell, stepMs, timeout);
-            if (reply.TrimEnd().EndsWith("[confirm]", StringComparison.Ordinal)) { shell.WriteLine(""); reply += ReadReply(shell, stepMs * 2, timeout); }
-            else if (reply.Contains("(y/n)", StringComparison.OrdinalIgnoreCase) || reply.Contains("[Y/n]", StringComparison.OrdinalIgnoreCase)) { shell.WriteLine("y"); reply += ReadReply(shell, stepMs * 2, timeout); }
+            var reply = ReadReply(shell, stepMs, timeout, prompt);
+            if (reply.TrimEnd().EndsWith("[confirm]", StringComparison.Ordinal)) { shell.WriteLine(""); reply += ReadReply(shell, stepMs * 2, timeout, prompt); }
+            else if (reply.Contains("(y/n)", StringComparison.OrdinalIgnoreCase) || reply.Contains("[Y/n]", StringComparison.OrdinalIgnoreCase)) { shell.WriteLine("y"); reply += ReadReply(shell, stepMs * 2, timeout, prompt); }
             all.Append(reply);
             if (isError(reply))
             {

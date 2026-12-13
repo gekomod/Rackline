@@ -892,8 +892,20 @@ public sealed class DeviceDetailViewModel : PageViewModel
 
     // ── NetFlow / sFlow top talkers (3.21) ──
     private FlowsViewModel? _flows;
-    public FlowsViewModel Flows => _flows ??= new FlowsViewModel(Device, () => Db.Devices, () => Db.Settings, SettingsViewModel.LocalAddress);
+    public FlowsViewModel Flows => _flows ??= new FlowsViewModel(Device, () => Db.Devices, () => Db.Settings, FlowReceiverAddress)
+    {
+        ModeNote = !Shell.IsRemote ? L.T("Przepływy odbiera ten komputer — aplikacja Rackline musi być uruchomiona.")
+            : App.Client.IsServer ? L.T("Przepływy odbiera Rackline Server (3.21 lub nowszy) — cel eksportu to adres serwera.")
+            : L.T("W chmurze przepływy odbiera kolektor w Twojej sieci (3.21.1 lub nowszy) i przekazuje je do chmury — cel eksportu to adres komputera z kolektorem (Ustawienia → Kolektory)."),
+        Configure = Shell.CanChange && FlowExport.Kind(Device) != null ? () => _ = FlowExportUi.ConfigureAsync(Shell, new[] { Device }, () => _ = _flows?.LoadAsync()) : null,
+    };
     public bool IsFlows => Tab == "Przepływy";
+
+    /// <summary>Where this device should send flows: this computer, Rackline Server, or the collector (cloud).</summary>
+    private string FlowReceiverAddress() =>
+        !Shell.IsRemote ? Services.FlowExport.LocalAddressTowards(new[] { Device.Ip }) ?? SettingsViewModel.LocalAddress()
+        : App.Client.IsServer && Uri.TryCreate(App.Client.ServerUrl, UriKind.Absolute, out var u) ? u.Host
+        : SettingsViewModel.CollectorLanIps.FirstOrDefault() ?? L.T("<adres komputera z kolektorem>");
 
     // ── Maintenance mode ──
     public bool InMaintenance => Device.InMaintenance;

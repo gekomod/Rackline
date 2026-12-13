@@ -538,6 +538,24 @@ Testy: `CloudTests`, `SignupTests`, `CloudMigrationTests`, `OwnerTests`, `CloudC
   1 h / 24 h / 7 dni; bez danych pokazuje polecenia dla MikroTika, FortiGate, pfSense / OPNsense i Cisco.
   Aplikacja połączona z serwerem czyta `GET /api/history/flows?host=&from=&to=`.
 - Zapora instalatorów i Docker: 2055 i 6343/udp.
+- 3.21.1 — chmura: przepływy odbiera **kolektor** (`CollectorClient.Flows`, `FlowCollector()` bez bazy): porty i
+  włączenie z `CollectorConfig.FlowEnabled / FlowPort / SflowPort`, co rundę `FlowCollector.Take()` (200 + reszta na
+  eksportera) jedzie w `CollectorReport.Flows`, a `CollectorApi.ApplyAsync` zapisuje je `FlowCollector.Store` (to samo
+  dopasowanie po IP co lokalnie, maks. 500 paczek na raport). Kolektor podaje swój adres w sieci (`CollectorReport.LanIp`,
+  `FlowExport.LocalAddressTowards` — trasa do urządzeń, bez wysyłania pakietów); widać go w Ustawienia → Kolektory
+  i jest celem eksportu w trybie chmury. Obraz Dockera kolektora: `--network host` (UDP od urządzeń).
+- 3.21.1 — **automatyczna konfiguracja eksportu** (`FlowExport`, `FlowExportUi`): przycisk w zakładce „Przepływy”
+  i zbiorczo w Ustawienia → Sondy. Cel: ten komputer (tryb lokalny), host `ServerUrl` (serwer), `lanIp` kolektora
+  (chmura) — do poprawienia w formularzu. Przez SSH:
+  - MikroTik (exec): `active-flow-timeout=1m` (domyślne 30 min ukrywa długie połączenia), usunięcie starego celu na
+    ten adres i port, `version=9`; RouterOS 6 — `address=IP:port`, 7 — `dst-address` / `port`; weryfikacja `print terse`.
+  - Cisco IOS / IOS-XE (shell, `CiscoPortDriver.Enable`): Flexible NetFlow `RACKLINE` (exporter / record / monitor,
+    `ip flow monitor RACKLINE input` na interfejsach `up/up` z adresem z `show ip interface brief`), gdy nie przejdzie —
+    klasyczny `ip flow-export` + `ip flow ingress`; potem `write memory`. Cisco Small Business (CBS / SG) pomijane.
+  - FortiGate (shell, prompt `#` / `$`): `config system netflow` + `config collectors` (7.2+), na starszych
+    `set collector-ip`; `set netflow-sampler both` na interfejsach z adresem.
+  - pfSense / OPNsense tylko podpowiedź (softflowd / Raportowanie → NetFlow). Ponowne uruchomienie nie dubluje
+    konfiguracji. Wynik ze zrzutem sesji w oknie i zdarzenie urządzenia.
 
 **Prometheus** (`PrometheusExporter`, `MetricsApi`)
 

@@ -21,6 +21,8 @@ public sealed partial class SettingsViewModel
     /// <summary>The command of a key just made (its secret is shown only now).</summary>
     public string? CollectorCommand { get => _collectorCommand; private set { if (Set(ref _collectorCommand, value)) OnPropertyChanged(nameof(HasCollectorCommand)); } }
     public bool HasCollectorCommand => CollectorCommand != null;
+    /// <summary>3.21.1: LAN addresses the collectors reported, most recently seen first (NetFlow / sFlow target in the cloud).</summary>
+    public static IReadOnlyList<string> CollectorLanIps { get; private set; } = Array.Empty<string>();
     public string CollectorsIntro => IsCloud
         ? L.T("Chmura nie łączy się z Twoją siecią: kolektor (mały program na komputerze lub serwerze w firmie, np. w Dockerze) odpytuje urządzenia i wysyła odczyty tutaj. Bez kolektora urządzenia w chmurze nie są monitorowane.")
         : L.T("Kolektor odpytuje urządzenia w innej lokalizacji (oddział, klient) i wysyła odczyty do tego serwera — bez VPN i przekierowań portów do tamtej sieci.");
@@ -55,10 +57,13 @@ public sealed partial class SettingsViewModel
                     : (Models.StatusKind.Ok, L.T("działa"));
                 rows.Add(new CollectorRow(S("id") ?? "", S("name") ?? "",
                     seen is { } t ? L.T($"ostatnio {t:dd.MM HH:mm}") : L.T("jeszcze nie łączył się"),
-                    string.Join(" · ", new[] { S("machine"), S("lastIp"), S("version") is { } v ? "v" + v : null, seen != null ? L.T($"{devices} urządzeń") : null }.Where(x => !string.IsNullOrEmpty(x))),
+                    string.Join(" · ", new[] { S("machine"), S("lanIp") is { } lan ? L.T($"w sieci {lan}") : null, S("lastIp"), S("version") is { } v ? "v" + v : null, seen != null ? L.T($"{devices} urządzeń") : null }.Where(x => !string.IsNullOrEmpty(x))),
                     state, text));
             }
             Collectors = rows;
+            CollectorLanIps = list.EnumerateArray().Where(c => c.TryGetProperty("lanIp", out var l) && l.ValueKind == JsonValueKind.String)
+                .OrderByDescending(c => c.TryGetProperty("lastSeen", out var ls) && ls.ValueKind == JsonValueKind.String ? ls.GetDateTime() : DateTime.MinValue)
+                .Select(c => c.GetProperty("lanIp").GetString()!).ToList();
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or JsonException or TaskCanceledException or InvalidOperationException) { }
     }
@@ -86,7 +91,7 @@ public sealed partial class SettingsViewModel
             var env = $"-e RACKLINE_COLLECTOR_URL={url} -e RACKLINE_COLLECTOR_KEY={key}" + (pin != null ? $" -e RACKLINE_COLLECTOR_FINGERPRINT={pin}" : "");
             CollectorCommand =
                 L.T("Docker (Linux, Synology, Raspberry Pi):") + "\n" +
-                $"docker run -d --name rackline-collector --restart unless-stopped --no-healthcheck {env} rackline-server:{AppInfo.Version} collector" + "\n\n" +
+                $"docker run -d --name rackline-collector --restart unless-stopped --no-healthcheck --network host {env} rackline-server:{AppInfo.Version} collector" + "\n\n" +
                 L.T("Albo program rackline-server (Windows / Linux):") + "\n" +
                 $"rackline-server collector --url {url} --key {key}" + (pin != null ? $" --fingerprint {pin}" : "");
             Shell.ShowToast(L.T($"Utworzono kolektor {name} — skopiuj polecenie poniżej"));

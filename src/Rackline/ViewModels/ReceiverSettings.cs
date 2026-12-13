@@ -32,7 +32,10 @@ public sealed partial class SettingsViewModel
         $"Linux (rsyslog): *.warning @{ThisAddress}:{Db.Settings.SyslogPort}\n" +
         $"NetFlow (MikroTik): /ip traffic-flow set enabled=yes; /ip traffic-flow target add dst-address={ThisAddress} port={Db.Settings.FlowPort} version=9   ·   sFlow: {ThisAddress}:{Db.Settings.SflowPort}";
 
-    private RelayCommand? _receiver;
+    private RelayCommand? _receiver, _flowExport;
+    /// <summary>3.21.1: NetFlow export on every MikroTik / Cisco / FortiGate router and switch at once.</summary>
+    public RelayCommand FlowExportCommand => _flowExport ??= new RelayCommand(() =>
+        _ = FlowExportUi.ConfigureAsync(Shell, Db.Devices.Where(d => Services.FlowExport.Kind(d) != null && Shell.InScopeAll(d.Client)).ToList()), () => Shell.CanChange);
     public RelayCommand ReceiverSettingsCommand => _receiver ??= new RelayCommand(EditReceiver, () => Shell.IsAdmin);
 
     private void EditReceiver()

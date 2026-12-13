@@ -11,6 +11,10 @@ public sealed record FlowHost(string Ip, long Sent, long Received)
 {
     public long Bytes => Sent + Received;
 }
+/// <summary>One stored conversation row (also sent by a collector to the cloud / Rackline Server, 3.21.1).</summary>
+public sealed record FlowRow(string Src, string Dst, int Proto, int Port, long Bytes, long Packets);
+/// <summary>One minute of the conversations of one exporter (the sender's IP address).</summary>
+public sealed record FlowBatch(string Exporter, long T, List<FlowRow> Rows);
 public sealed record FlowPair(string A, string B, int Proto, int Port, long Bytes, long Packets);
 public sealed record FlowPort(int Proto, int Port, long Bytes, long Packets);
 public sealed record FlowReport(long Bytes, long Packets, DateTime? First, DateTime? Last, List<FlowHost> Hosts, List<FlowPair> Pairs, List<FlowPort> Ports)
@@ -72,12 +76,12 @@ public sealed class FlowCollector : IDisposable
 {
     public const int TopPerFlush = 200;
     private const int MaxKeys = 20000;
-    private readonly LocalStore _store;
-    private readonly HistoryStore _history;
-    private readonly IUiContext _ui;
+    private readonly LocalStore? _store;
+    private readonly HistoryStore? _history;
     private readonly CancellationTokenSource _cts = new();
     private readonly FlowParser _parser = new();
-    private readonly IUiTimer _timer;
+    private readonly IUiTimer? _timer;
+    private (int Flow, int Sflow)? _listening;
     private readonly object _gate = new();
     private Dictionary<string, Dictionary<(string, string, int, int), (long Bytes, long Packets)>> _pending = new();
     private UdpClient? _netflow, _sflow;
@@ -92,26 +96,37 @@ public sealed class FlowCollector : IDisposable
     {
         _store = store;
         _history = history;
-        _ui = ui;
         _timer = ui.CreateTimer(TimeSpan.FromMinutes(1), () => { Flush(); return Task.CompletedTask; });
     }
 
-    private AppSettings S => _store.Db.Settings;
+    /// <summary>Without a database: the collector of "rackline-server collector" (3.21.1) takes the batches with <see cref="Take"/> and sends them on.</summary>
+    public FlowCollector() { }
 
     public void Restart()
     {
-        _netflow?.Dispose(); _sflow?.Dispose();
-        _netflow = _sflow = null;
-        if (!S.FlowEnabled) { Status = L.T("wyłączony"); _timer.Stop(); return; }
-        var errors = new List<string>();
-        _netflow = Listen(S.FlowPort, errors);
-        if (S.SflowPort != S.FlowPort) _sflow = Listen(S.SflowPort, errors);
-        var ports = string.Join(", ", new[] { _netflow != null ? $"{S.FlowPort} (NetFlow / IPFIX)" : null, _sflow != null ? $"{S.SflowPort} (sFlow)" : null }.Where(p => p != null));
-        Status = (ports.Length > 0 ? L.T($"nasłuch UDP {ports}") : "") + (errors.Count > 0 ? (ports.Length > 0 ? " · " : "") + string.Join(" · ", errors) : "");
-        _timer.Start();
+        if (_store == null) return;
+        var s = _store.Db.Settings;
+        Listen(s.FlowEnabled, s.FlowPort, s.SflowPort);
+        if (s.FlowEnabled) _timer?.Start(); else _timer?.Stop();
     }
 
-    private UdpClient? Listen(int port, List<string> errors)
+    /// <summary>(Re)opens the UDP ports; nothing happens when they are already open on the same ports.</summary>
+    public void Listen(bool enabled, int flowPort, int sflowPort)
+    {
+        if (enabled && _listening == (flowPort, sflowPort) && _netflow != null) return;
+        _netflow?.Dispose(); _sflow?.Dispose();
+        _netflow = _sflow = null;
+        _listening = null;
+        if (!enabled) { Status = L.T("wyłączony"); return; }
+        var errors = new List<string>();
+        _netflow = Open(flowPort, errors);
+        if (sflowPort != flowPort) _sflow = Open(sflowPort, errors);
+        _listening = (flowPort, sflowPort);
+        var ports = string.Join(", ", new[] { _netflow != null ? $"{flowPort} (NetFlow / IPFIX)" : null, _sflow != null ? $"{sflowPort} (sFlow)" : null }.Where(p => p != null));
+        Status = (ports.Length > 0 ? L.T($"nasłuch UDP {ports}") : "") + (errors.Count > 0 ? (ports.Length > 0 ? " · " : "") + string.Join(" · ", errors) : "");
+    }
+
+    private UdpClient? Open(int port, List<string> errors)
     {
         try
         {
@@ -161,25 +176,48 @@ public sealed class FlowCollector : IDisposable
         }
     }
 
-    /// <summary>Writes the collected minute to history.db (owner thread). Returns the number of rows written.</summary>
-    public int Flush(DateTime? now = null)
+    /// <summary>Takes what was collected since the last call: per exporter the top conversations plus one "rest" row.</summary>
+    public List<FlowBatch> Take(DateTime? now = null)
     {
         Dictionary<string, Dictionary<(string, string, int, int), (long Bytes, long Packets)>> batch;
         lock (_gate) { batch = _pending; _pending = new(); }
-        if (batch.Count == 0) return 0;
         var t = new DateTimeOffset(now ?? DateTime.Now).ToUnixTimeSeconds() / 60 * 60;
-        var written = 0;
+        var list = new List<FlowBatch>();
         foreach (var (exporter, map) in batch)
         {
-            var device = _store.Db.Devices.FirstOrDefault(d => !d.IsDemo && d.Ip == exporter);
-            if (device == null) { lock (UnknownExporters) if (UnknownExporters.Count < 50) UnknownExporters.Add(exporter); continue; }
             var ordered = map.OrderByDescending(kv => kv.Value.Bytes).ToList();
             var rows = ordered.Where(kv => kv.Key.Item1 != FlowReport.Other).Take(TopPerFlush)
-                .Select(kv => (kv.Key.Item1, kv.Key.Item2, kv.Key.Item3, kv.Key.Item4, kv.Value.Bytes, kv.Value.Packets)).ToList();
-            var kept = rows.Select(r => (r.Item1, r.Item2, r.Item3, r.Item4)).ToHashSet();
+                .Select(kv => new FlowRow(kv.Key.Item1, kv.Key.Item2, kv.Key.Item3, kv.Key.Item4, kv.Value.Bytes, kv.Value.Packets)).ToList();
+            var kept = rows.Select(r => (r.Src, r.Dst, r.Proto, r.Port)).ToHashSet();
             var rest = ordered.Where(kv => !kept.Contains(kv.Key)).Aggregate((Bytes: 0L, Packets: 0L), (a, kv) => (a.Bytes + kv.Value.Bytes, a.Packets + kv.Value.Packets));
-            if (rest.Bytes > 0) rows.Add((FlowReport.Other, FlowReport.Other, 0, 0, rest.Bytes, rest.Packets));
-            try { _history.AddFlows(device.Host, t, rows); written += rows.Count; }
+            if (rest.Bytes > 0) rows.Add(new FlowRow(FlowReport.Other, FlowReport.Other, 0, 0, rest.Bytes, rest.Packets));
+            list.Add(new FlowBatch(exporter, t, rows));
+        }
+        return list;
+    }
+
+    /// <summary>Writes the collected minute to history.db (owner thread). Returns the number of rows written.</summary>
+    public int Flush(DateTime? now = null)
+    {
+        if (_store == null || _history == null) return 0;
+        return Store(_store.Db.Devices, _history, Take(now), ip => { lock (UnknownExporters) if (UnknownExporters.Count < 50) UnknownExporters.Add(ip); });
+    }
+
+    /// <summary>Stores batches under the device whose address sent them (owner thread; also for batches from a collector).</summary>
+    public static int Store(IEnumerable<Device> devices, HistoryStore history, IEnumerable<FlowBatch> batches, Action<string>? unknown = null)
+    {
+        var written = 0;
+        var list = devices.Where(d => !d.IsDemo).ToList();
+        foreach (var b in batches)
+        {
+            if (b.Rows is not { Count: > 0 }) continue;
+            var device = list.FirstOrDefault(d => d.Ip == b.Exporter);
+            if (device == null) { unknown?.Invoke(b.Exporter); continue; }
+            try
+            {
+                history.AddFlows(device.Host, b.T, b.Rows.Take(TopPerFlush + 1).Select(r => (r.Src, r.Dst, r.Proto, r.Port, Math.Max(0, r.Bytes), Math.Max(0, r.Packets))).ToList());
+                written += Math.Min(b.Rows.Count, TopPerFlush + 1);
+            }
             catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException or InvalidOperationException) { }
         }
         return written;
@@ -188,7 +226,7 @@ public sealed class FlowCollector : IDisposable
     public void Dispose()
     {
         _cts.Cancel();
-        _timer.Stop();
+        _timer?.Stop();
         _netflow?.Dispose();
         _sflow?.Dispose();
     }

@@ -25,7 +25,9 @@
                     <Button Style="{StaticResource BtnBase}" Content="1 h" Command="{Binding PeriodCommand}" CommandParameter="1" Margin="0,0,6,0"/>
                     <Button Style="{StaticResource BtnBase}" Content="24 h" Command="{Binding PeriodCommand}" CommandParameter="24" Margin="0,0,6,0"/>
                     <Button Style="{StaticResource BtnBase}" Content="7 dni" Command="{Binding PeriodCommand}" CommandParameter="168" Margin="0,0,6,0"/>
-                    <Button Style="{StaticResource BtnBase}" Content="Odśwież" Command="{Binding RefreshCommand}"/>
+                    <Button Style="{StaticResource BtnBase}" Content="Odśwież" Command="{Binding RefreshCommand}" Margin="0,0,6,0"/>
+                    <Button Style="{StaticResource BtnPrimary}" Content="Włącz eksport na urządzeniu…" Command="{Binding ConfigureCommand}"
+                            Visibility="{Binding CanConfigure, Converter={StaticResource BoolVis}}"/>
                 </WrapPanel>
             </StackPanel>
         </Border>
