@@ -44,14 +44,20 @@
 - **MikroTik scripts, CAPsMAN and containers** — router scripts with an editor and the scheduler, CAPsMAN access points, radios and Wi-Fi clients, RouterOS containers (start / stop, autostart, add from an image).
 - **Server firmware (Dell, HPE)** — component versions compared with the Dell catalog and the HPE repository, verified package download and install through Redfish (iDRAC8/9, iLO 6), own package upload.
 - **Network topology** — discovered from LLDP/CDP at layer 2 and 3.
-- **Alerts and on-call** — thresholds, maintenance windows, Teams / e-mail / SMS.
+- **Alerts and on-call** — thresholds, maintenance windows; e-mail, Telegram, Discord, Slack, Microsoft Teams and webhooks with your own JSON template.
+- **Helpdesk tickets** — a problem lasting longer than N minutes opens a ticket by e-mail (or webhook) and closes it in the same thread when resolved; ticket address per client.
+- **Certificates and deadlines** — HTTPS certificates of device web interfaces, service checks, warranties, licences and domains, with alerts 30 and 7 days ahead.
+- **Firewalls** — FortiGate, pfSense and OPNsense: CPU, memory, sessions, IPsec VPN tunnels with an alert when one goes down, HA cluster, configuration backups.
+- **NetFlow / IPFIX / sFlow** — top hosts, conversations and services of each router and firewall for the last hour, day or week.
+- **Prometheus / Grafana** — `/metrics` on Rackline Server with a per-company token and a ready `prometheus.yml`.
+- **Public status page per client** — current state and 90-day availability, without addresses or alert details.
 - **Multi-client** — separate client environments, roles, credential vault, Microsoft Entra ID sign-in.
 - **English and Polish interface** — follows the Windows language or the choice in Settings → General.
 - **Rackline Server for teams** — one shared, encrypted database for the whole team on Windows or Linux; the server polls devices, keeps configuration backups and sends notifications, the apps sign in to it and see each other's changes live.
 
 ## Supported vendors
 
-Cisco (IOS, IOS-XE, NX-OS) · MikroTik RouterOS · HPE/Aruba (ArubaOS-Switch, AOS-CX) · Juniper Junos · Ubiquiti UniFi · Dell iDRAC · HPE iLO · Windows Server · Linux · Proxmox VE · VMware ESXi · Hyper-V · Synology · QNAP · UPS (APC, UPS-MIB)
+Cisco (IOS, IOS-XE, NX-OS) · MikroTik RouterOS · Fortinet FortiGate · pfSense · OPNsense · HPE/Aruba (ArubaOS-Switch, AOS-CX) · Juniper Junos · Ubiquiti UniFi · Dell iDRAC · HPE iLO · Windows Server · Linux · Proxmox VE · VMware ESXi · Hyper-V · Synology · QNAP · UPS (APC, UPS-MIB)
 
 ## Screenshots
 

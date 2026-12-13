@@ -44,14 +44,20 @@
 - **Skrypty, CAPsMAN i kontenery w MikroTiku** — skrypty routera z edytorem i harmonogram, punkty dostępowe CAPsMAN, radia i klienci Wi-Fi, kontenery RouterOS (start / stop, autostart, dodawanie z obrazu).
 - **Firmware serwerów Dell i HPE** — wersje komponentów porównane z katalogiem Dell i repozytorium HPE, sprawdzone pobranie pakietu i instalacja przez Redfish (iDRAC8/9, iLO 6), wgrywanie własnego pakietu.
 - **Topologia sieci** — wykrywana z LLDP/CDP w warstwie 2 i 3.
-- **Alerty i dyżury** — progi, okna serwisowe, Teams / e-mail / SMS.
+- **Alerty i dyżury** — progi, okna serwisowe; e-mail, Telegram, Discord, Slack, Microsoft Teams i webhooki z własnym szablonem JSON.
+- **Zgłoszenia w helpdesku** — problem trwający dłużej niż N minut otwiera zgłoszenie e-mailem (albo webhookiem) i zamyka je w tym samym wątku po rozwiązaniu; adres zgłoszeń osobno dla klienta.
+- **Certyfikaty i terminy** — certyfikaty HTTPS paneli urządzeń, testów usług, gwarancje, licencje i domeny, z alertem 30 i 7 dni wcześniej.
+- **Zapory** — FortiGate, pfSense i OPNsense: CPU, pamięć, sesje, tunele VPN IPsec z alertem przy rozłączeniu, klaster HA, kopie konfiguracji.
+- **NetFlow / IPFIX / sFlow** — najaktywniejsze hosty, rozmowy i usługi każdego routera i zapory z ostatniej godziny, doby albo tygodnia.
+- **Prometheus / Grafana** — `/metrics` na Rackline Server z tokenem firmy i gotowym `prometheus.yml`.
+- **Publiczna strona statusu klienta** — bieżący stan i dostępność z 90 dni, bez adresów i treści alertów.
 - **Wielu klientów** — osobne środowiska, role, sejf poświadczeń, logowanie przez Microsoft Entra ID.
 - **Interfejs po polsku i po angielsku** — według języka Windows albo wyboru w Ustawienia → Ogólne.
 - **Rackline Server dla zespołów** — jedna wspólna, szyfrowana baza dla całego zespołu na Windows lub Linuksie; serwer odpytuje urządzenia, robi kopie konfiguracji i wysyła powiadomienia, a aplikacje logują się do niego i widzą swoje zmiany na żywo.
 
 ## Obsługiwani producenci
 
-Cisco (IOS, IOS-XE, NX-OS) · MikroTik RouterOS · HPE/Aruba (ArubaOS-Switch, AOS-CX) · Juniper Junos · Ubiquiti UniFi · Dell iDRAC · HPE iLO · Windows Server · Linux · Proxmox VE · VMware ESXi · Hyper-V · Synology · QNAP · UPS (APC, UPS-MIB)
+Cisco (IOS, IOS-XE, NX-OS) · MikroTik RouterOS · Fortinet FortiGate · pfSense · OPNsense · HPE/Aruba (ArubaOS-Switch, AOS-CX) · Juniper Junos · Ubiquiti UniFi · Dell iDRAC · HPE iLO · Windows Server · Linux · Proxmox VE · VMware ESXi · Hyper-V · Synology · QNAP · UPS (APC, UPS-MIB)
 
 ## Zrzuty ekranu
 

@@ -491,6 +491,74 @@ firmy → 409. Niepotwierdzone firmy są usuwane po 7 dniach (`CloudJanitor`, co
 
 Testy: `CloudTests`, `SignupTests`, `CloudMigrationTests`, `OwnerTests`, `CloudClientTests` w `tests\Rackline.Server.Tests`.
 
+## Integracje, zapory i przepływy (3.21)
+
+**Powiadomienia: Slack, Microsoft Teams, webhook** (`NotifyFormats`, `Notifier`)
+
+- Slack (incoming webhook, mrkdwn) i Teams (Workflows → „Post to a channel when a webhook request is received”,
+  Adaptive Card 1.4) dostają zgrupowane podsumowania jak e-mail. Adresy są sekretami (`SlackWebhookEnc`, `TeamsWebhookEnc`).
+- Webhook wysyła **osobne żądanie POST dla każdego alertu i rozwiązania**, po kolei. Formaty: `rackline` (stały JSON),
+  `text`, `custom` — szablon z polami `{{event}} {{severity}} {{alert_id}} {{host}} {{ip}} {{client}} {{location}}
+  {{message}} {{detail}} {{time}} {{source}}`; wartości są wstawiane jako escapowany JSON. Opcjonalny nagłówek
+  `Nazwa: wartość` (np. `Authorization: Bearer …`), „-” go usuwa.
+
+**Zgłoszenia w helpdesku** (`TicketService`, co 60 s)
+
+- Otwiera zgłoszenie dla alertu otwartego, niewyciszonego, o ważności ≥ `MinSeverity`, trwającego dłużej niż `DelayMinutes`.
+  E-mail na adres klienta (`Client.TicketEmail`) albo globalny; temat `[Rackline <8 znaków id>] …`, `Message-ID:
+  <rackline-<id>@rackline.ticket>`. Zamknięcie (gdy `CloseOnResolve`) idzie jako `Re:` z `In-Reply-To` / `References` —
+  helpdeski (Freshdesk, Zendesk, osTicket, HaloPSA, Autotask, ConnectWise przez e-mail) dopinają je do tego samego zgłoszenia.
+- Webhook zgłoszeń: zdarzenia `ticket_open` / `ticket_close`. Błąd → `Alert.TicketError`, ponowienie po 10 min.
+
+**Certyfikaty HTTPS urządzeń** (`DeviceCertificates`)
+
+- Raz na dobę przy odczycie: port zapamiętany, port REST, 8006 (Proxmox), 443, 8443. Wynik w `DeviceLive.Cert*`, trafia do
+  Inwentarz → Terminy (źródło „panel HTTPS urządzenia”) z alertami 30 / 7 dni jak pozostałe terminy.
+
+**Zapory: FortiGate, pfSense, OPNsense** (`DeviceProbe.Firewall.cs`)
+
+- Rozpoznanie (`Vendors.Detect`) przed Cisco — „fortios” zawiera „ios”. FortiGate: enterprise 12356 albo „fortigate”,
+  „fortios”, „FGT…”; pfSense / OPNsense po sysDescr (enterprise 12325, BEGEMOT-PF-MIB).
+- FortiGate (FORTINET-FORTIGATE-MIB): CPU `.101.4.1.3`, pamięć `.4`, sesje `.8`, wersja FortiOS, numer seryjny, tryb HA
+  (`.101.13.1.1`), tunele IPsec (`.101.12.2.2.1`: faza 1 / 2, brama, stan). Każdy rozłączony tunel to alert
+  `Tunel VPN · <nazwa>` (Down), rozwiązywany po połączeniu albo usunięciu tunelu. pfSense / OPNsense: liczba stanów pf.
+- Kopie konfiguracji: FortiGate `show`, pfSense / OPNsense `cat /conf/config.xml` (konto z powłoką, np. admin / root).
+- Profile w formularzu: „Zapora FortiGate — SNMP”, „Zapora pfSense / OPNsense — SNMP”. Zakładka „Zapora i VPN”.
+
+**NetFlow / IPFIX / sFlow** (`FlowParser`, `FlowCollector`)
+
+- UDP `FlowPort` (2055, NetFlow v5 / v9 / IPFIX) i `SflowPort` (6343, sFlow v5); oba porty przyjmują każdy format
+  (rozpoznanie po nagłówku). Uruchamiane razem z odbiornikiem Syslog / trapów (`EventReceiver.Restarted`), także na Rackline
+  Server; w chmurze nie (jak 514 / 162). Szablony v9 / IPFIX per eksporter i domena; próbkowanie (v5 `sampling_interval`,
+  pola 34 / 50 / 305, sFlow `sampling_rate`) skaluje bajty i pakiety.
+- Przepływy przypisywane do urządzenia po adresie nadawcy; nieznani nadawcy są tylko wymieniani w Ustawieniach.
+  Co minutę do `history.db` (tabela `flows`) trafia 200 największych rozmów (źródło, cel, protokół, port usługi) na
+  urządzenie i wiersz `*` z resztą — sumy się zgadzają. Przechowywanie 7 dni.
+- Zakładka „Przepływy” (routery, przełączniki, AP): najaktywniejsze hosty, rozmowy (oba kierunki razem), usługi —
+  1 h / 24 h / 7 dni; bez danych pokazuje polecenia dla MikroTika, FortiGate, pfSense / OPNsense i Cisco.
+  Aplikacja połączona z serwerem czyta `GET /api/history/flows?host=&from=&to=`.
+- Zapora instalatorów i Docker: 2055 i 6343/udp.
+
+**Prometheus** (`PrometheusExporter`, `MetricsApi`)
+
+- `GET /metrics` na Rackline Server, `Authorization: Bearer rlm_<firma>_<id>_<sekret>` (klucze w `metrics-keys.json`,
+  jak klucze kolektorów: tylko skrót SHA-256). Klucze: `GET/POST /api/metrics-keys`, `DELETE /api/metrics-keys/{id}`
+  (uprawnienie Ustawienia); Ustawienia → Prometheus / Grafana tworzy klucz i gotowy `prometheus.yml`.
+- Metryki `rackline_*`: urządzenia (`device_up`, `device_status`, `device_cpu_percent`, `device_memory_percent`, …), WAN,
+  interfejsy fizyczne, testy usług, `certificate_expiry_timestamp_seconds`, UPS, VM, `firewall_sessions`, `vpn_tunnel_up`,
+  `alerts_open{severity}`. Etykiety: `host`, `client`; `device_info` także `ip`, `type`, `access`, `model`.
+
+**Strona statusu klienta** (`StatusPages`, `StatusPageApi`)
+
+- Edycja klienta → Strona statusu: włącz, tytuł, zakres (testy usług / wszystkie urządzenia / wybrane). Adres
+  `/status/<firma>/<klucz 16 znaków>` — publiczny, bez logowania, bez skryptów, `noindex`, odświeżanie co 60 s, CSP.
+  Pokazuje nazwę, stan (działa / problemy / awaria / serwis) i dostępność z 90 dni; nigdy adresów IP ani treści alertów.
+- Limit 60 żądań na minutę na adres (z `X-Forwarded-For`, gdy `Rackline:Cloud:TrustProxy`), pamięć podręczna 60 s.
+  Wymaga Rackline Server albo chmury (aplikacja lokalna nie wystawia strony).
+
+Testy: `NotifyChannelsTests`, `TicketTests`, `DeviceCertificatesTests`, `FirewallVendorTests`, `FlowTests`,
+`PrometheusExporterTests`, `StatusPageTests` (Rackline.Tests); `MetricsTests`, `StatusPageServerTests` (Rackline.Server.Tests).
+
 ## Firmware serwerów Dell / HPE (3.14)
 
 Zakładka **Firmware** serwera z loginem kontrolera Redfish (iDRAC, iLO, Lenovo XCC, Supermicro). Lista komponentów z
