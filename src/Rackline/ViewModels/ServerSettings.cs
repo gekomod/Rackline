@@ -80,7 +80,7 @@ public sealed partial class SettingsViewModel
             OnPropertyChanged(p);
         if (IsServerConnection && Shell.IsAdmin) _ = LoadSecurityAsync();
         OnPropertyChanged(nameof(ShowCollectors)); OnPropertyChanged(nameof(CollectorsIntro));
-        if (ShowCollectors) _ = LoadCollectorsAsync();
+        if (ShowCollectors) { _ = LoadCollectorsAsync(); _ = LoadMetricsKeysAsync(); }
     }
 
     private async Task LoadSecurityAsync()

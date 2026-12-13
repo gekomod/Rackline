@@ -36,14 +36,20 @@ public sealed class CollectorKey
 /// <summary>What the app shows about a collector.</summary>
 public sealed record CollectorInfo(string Id, string Name, DateTime Created, DateTime? LastSeen, string? LastIp, string? Version, string? Machine, int Devices, int Failed);
 
-/// <summary>The collectors of one company: collectors.json in its data folder (never synced to the apps).</summary>
+/// <summary>The collectors of one company: collectors.json in its data folder (never synced to the apps). 3.21: the same
+/// kind of key opens Prometheus' <c>/metrics</c> (metrics-keys.json, prefix "rlm_", see <see cref="MetricsApi"/>).</summary>
 public sealed class CollectorKeys
 {
     public const string Prefix = "rlc_";
     private static readonly object Gate = new();
     private readonly string _file;
+    private readonly string _prefix;
 
-    public CollectorKeys(string dataDir) => _file = Path.Combine(dataDir, "collectors.json");
+    public CollectorKeys(string dataDir, string file = "collectors.json", string prefix = Prefix)
+    {
+        _file = Path.Combine(dataDir, file);
+        _prefix = prefix;
+    }
 
     public List<CollectorKey> All()
     {
@@ -79,7 +85,7 @@ public sealed class CollectorKeys
             all.Add(entry);
             Save(all);
         }
-        return ($"{Prefix}{tenantId}_{id}_{secret}", entry);
+        return ($"{_prefix}{tenantId}_{id}_{secret}", entry);
     }
 
     public bool Delete(string id)
@@ -94,10 +100,10 @@ public sealed class CollectorKeys
     }
 
     /// <summary>The company and key id of a key, or null when it is not one.</summary>
-    public static (string Tenant, string Id, string Secret)? Parse(string? key)
+    public static (string Tenant, string Id, string Secret)? Parse(string? key, string prefix = Prefix)
     {
-        if (key == null || !key.StartsWith(Prefix, StringComparison.Ordinal)) return null;
-        var parts = key[Prefix.Length..].Split('_');
+        if (key == null || !key.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        var parts = key[prefix.Length..].Split('_');
         return parts.Length == 3 && parts.All(p => p.Length > 0) ? (parts[0], parts[1], parts[2]) : null;
     }
 
