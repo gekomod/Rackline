@@ -6,7 +6,7 @@
     <UserControl.Resources>
         <DataTemplate x:Key="FlowBarRow">
             <Grid Margin="0,4">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="84"/></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="1.4*" MinWidth="60"/><ColumnDefinition Width="84"/></Grid.ColumnDefinitions>
                 <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Tip}"/>
                     <TextBlock Text="{Binding Detail}" Style="{StaticResource Hint}" FontSize="11" TextTrimming="CharacterEllipsis"/>
@@ -18,18 +18,16 @@
     </UserControl.Resources>
     <StackPanel>
         <Border Style="{StaticResource Card}" Padding="20,14">
-            <DockPanel>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+            <StackPanel>
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding Summary}" Style="{StaticResource Hint}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0" Visibility="{Binding Summary, Converter={StaticResource NullVis}}"/>
+                <WrapPanel Margin="0,10,0,0">
                     <Button Style="{StaticResource BtnBase}" Content="1 h" Command="{Binding PeriodCommand}" CommandParameter="1" Margin="0,0,6,0"/>
                     <Button Style="{StaticResource BtnBase}" Content="24 h" Command="{Binding PeriodCommand}" CommandParameter="24" Margin="0,0,6,0"/>
                     <Button Style="{StaticResource BtnBase}" Content="7 dni" Command="{Binding PeriodCommand}" CommandParameter="168" Margin="0,0,6,0"/>
                     <Button Style="{StaticResource BtnBase}" Content="Odśwież" Command="{Binding RefreshCommand}"/>
-                </StackPanel>
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
-                    <TextBlock Text="{Binding Summary}" Style="{StaticResource Hint}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                </StackPanel>
-            </DockPanel>
+                </WrapPanel>
+            </StackPanel>
         </Border>
 
         <Border Style="{StaticResource Card}" Padding="20,14" Margin="0,14,0,0" Visibility="{Binding NoData, Converter={StaticResource BoolVis}}">
@@ -37,21 +35,19 @@
                      FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{DynamicResource Text3}"/>
         </Border>
 
-        <Grid Margin="0,14,0,0" Visibility="{Binding HasData, Converter={StaticResource BoolVis}}">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Border Style="{StaticResource Card}" Padding="20,14" VerticalAlignment="Top">
-                <StackPanel>
-                    <TextBlock Text="Najaktywniejsze hosty" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                    <ItemsControl ItemsSource="{Binding Hosts}" ItemTemplate="{StaticResource FlowBarRow}"/>
-                </StackPanel>
-            </Border>
-            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="20,14" VerticalAlignment="Top">
-                <StackPanel>
-                    <TextBlock Text="Usługi (protokół i port)" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                    <ItemsControl ItemsSource="{Binding Services}" ItemTemplate="{StaticResource FlowBarRow}"/>
-                </StackPanel>
-            </Border>
-        </Grid>
+        <Border Style="{StaticResource Card}" Padding="20,14" Margin="0,14,0,0" Visibility="{Binding HasData, Converter={StaticResource BoolVis}}">
+            <StackPanel>
+                <TextBlock Text="Najaktywniejsze hosty" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                <ItemsControl ItemsSource="{Binding Hosts}" ItemTemplate="{StaticResource FlowBarRow}"/>
+            </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource Card}" Padding="20,14" Margin="0,14,0,0" Visibility="{Binding HasData, Converter={StaticResource BoolVis}}">
+            <StackPanel>
+                <TextBlock Text="Usługi (protokół i port)" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                <ItemsControl ItemsSource="{Binding Services}" ItemTemplate="{StaticResource FlowBarRow}"/>
+            </StackPanel>
+        </Border>
 
         <Border Style="{StaticResource Card}" Padding="20,14" Margin="0,14,0,0" Visibility="{Binding HasData, Converter={StaticResource BoolVis}}">
             <StackPanel>

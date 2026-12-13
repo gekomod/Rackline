@@ -40,7 +40,7 @@ public sealed class FlowsViewModel : ObservableObject
     public bool HasData { get; private set; }
     public bool NoData => !HasData && !_busy;
     public string Title { get; private set; } = "";
-    public string Summary { get; private set; } = "";
+    public string? Summary { get; private set; }
     public string Note { get; private set; } = "";
 
     /// <summary>Called when the tab is shown (reloads at most every 30 s).</summary>
@@ -73,7 +73,7 @@ public sealed class FlowsViewModel : ObservableObject
         var seconds = Math.Max(60, ((r.Last ?? to) - (r.First ?? from)).TotalSeconds + 60);
         Summary = HasData
             ? L.T($"{Format.Bytes(r.Bytes)} · {r.Packets:N0} pakietów · średnio {Format.Bps(r.Bytes * 8 / seconds)}")
-            : "";
+            : null;
         Hosts = r.Hosts.Select(h => new FlowBar(Name(h.Ip), $"↑ {Format.Bytes(h.Sent)} · ↓ {Format.Bytes(h.Received)}", Format.Bytes(h.Bytes), h.Bytes * 100.0 / total, h.Ip)).ToList();
         Pairs = r.Pairs.Select(p => new FlowBar($"{Name(p.A)} ⇄ {Name(p.B)}", FlowReport.Service(p.Proto, p.Port), Format.Bytes(p.Bytes), p.Bytes * 100.0 / total, $"{p.A} ⇄ {p.B}")).ToList();
         Services = r.Ports.Select(p => new FlowBar(FlowReport.Service(p.Proto, p.Port), L.T($"{p.Packets:N0} pakietów"), Format.Bytes(p.Bytes), p.Bytes * 100.0 / total)).ToList();
