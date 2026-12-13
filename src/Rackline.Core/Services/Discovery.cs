@@ -302,7 +302,7 @@ public sealed class Discovery
         if (Has("routeros", "mikrotik")) return (Has("crs", "css", "switch") ? DeviceType.Switch : DeviceType.Router, model);
         if (Has("u6-", "uap", "unifi ap", "access point", "aironet", "airmax", "wap", "omada eap", "eap2", "eap6", " ap ")) return (DeviceType.AccessPoint, model);
         if (Has("catalyst", "cat9k", "c9300", "c9200", "c2960", "nexus", "switch", "procurve", "aruba", "aos-cx", "ex2300", "ex3400", "ex4", "usw", "sg3", "cbs", "tl-sg", "sw-")) return (DeviceType.Switch, model);
-        if (Has("isr", "asr", "router", "srx", "fortigate", "fortios", "pfsense", "opnsense", "edgeos", "edgerouter", "udm", "usg", "gateway", "rt-", "fw-")) return (DeviceType.Router, model);
+        if (Has("isr", "asr", "router", "srx", "fortigate", "fortios", "fgt", "pfsense", "opnsense", "edgeos", "edgerouter", "udm", "usg", "gateway", "rt-", "fw-")) return (DeviceType.Router, model);
         return (DeviceType.Server, model);
     }
 

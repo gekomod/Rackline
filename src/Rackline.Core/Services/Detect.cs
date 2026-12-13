@@ -123,6 +123,8 @@ public static class DeviceProfiles
     public const string Xiaomi = "Router Xiaomi / Redmi (MiWiFi)";
     public const string PingOnly = "Inne — tylko ping";
     public const string UpsSnmp = "UPS — SNMP";
+    public const string FortiGate = "Zapora FortiGate — SNMP";
+    public const string PfSense = "Zapora pfSense / OPNsense — SNMP";
     public const string NasSnmp = "NAS Synology / QNAP — SNMP";
     public const string Proxmox = "Proxmox VE — API";
     public const string Vmware = "VMware ESXi / vCenter — API";
@@ -142,7 +144,9 @@ public static class DeviceProfiles
         new DeviceProfile(MikroTikRest, DeviceType.Router, "rest", true, "RouterOS 7: login i hasło użytkownika z uprawnieniem „rest-api” (lub „api”). Włącz usługę: /ip service enable www-ssl"),
         new DeviceProfile(Xiaomi, DeviceType.Router, "xiaomi", true, "Routery Xiaomi / Redmi (np. BE6500, AX3000T) przez API panelu WWW: CPU, pamięć, WAN, uptime i klienci. Podaj hasło administratora (login: admin)."),
         new DeviceProfile(MikroTikSnmp, DeviceType.Router, "snmp", false, "RouterOS 6/7 przez SNMP (/snmp set enabled=yes). Login i hasło — dla konsoli SSH i kopii konfiguracji."),
-        new DeviceProfile(RouterSnmp, DeviceType.Router, "snmp", false, "Cisco, Juniper, Fortigate i inne — SNMP v2c/v3. Login i hasło — dla SSH."),
+        new DeviceProfile(RouterSnmp, DeviceType.Router, "snmp", false, "Cisco, Juniper i inne — SNMP v2c/v3. Login i hasło — dla SSH."),
+        new DeviceProfile(FortiGate, DeviceType.Router, "snmp", false, "FortiGate przez SNMP: CPU, pamięć, sesje, interfejsy, tunele VPN IPsec (alert, gdy tunel się rozłączy), klaster HA. Włącz SNMP na interfejsie (Administrative Access → SNMP) i dodaj community / użytkownika v3 w System → SNMP. Login i hasło — dla konsoli i kopii konfiguracji (show)."),
+        new DeviceProfile(PfSense, DeviceType.Router, "snmp", false, "pfSense: Usługi → SNMP; OPNsense: wtyczka os-net-snmp. CPU, pamięć, interfejsy, liczba stanów zapory. Login i hasło konta z dostępem SSH (admin / root) — dla kopii /conf/config.xml."),
         new DeviceProfile(SwitchSnmp, DeviceType.Switch, "snmp", false, "Switch zarządzalny: porty, VLAN, tablica MAC, LLDP/CDP przez SNMP."),
         new DeviceProfile(SwitchPing, DeviceType.Switch, "ping", false, "Tylko dostępność (ping) — bez portów i metryk."),
         new DeviceProfile(ApSnmp, DeviceType.AccessPoint, "snmp", false, "Access point z SNMP."),
@@ -179,6 +183,8 @@ public static class DeviceProfiles
         return (d.Type, d.Access) switch
         {
             (_, "snmp") when mikrotik => MikroTikSnmp,
+            (DeviceType.Router, "snmp") when Vendors.Detect(d) == "FortiGate" => FortiGate,
+            (DeviceType.Router, "snmp") when Vendors.Detect(d) is "pfSense" or "OPNsense" => PfSense,
             (DeviceType.Router, "snmp") => RouterSnmp,
             (DeviceType.Switch, "snmp") => SwitchSnmp,
             (DeviceType.Switch, _) => SwitchPing,

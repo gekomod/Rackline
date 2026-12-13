@@ -492,6 +492,18 @@ public sealed class PollingService : IDisposable
             else if (ups.LoadPercent is < 85) Alerts.Resolve(db, d, "Przeciążenie UPS", L.T($"Obciążenie {ups.LoadPercent:0}%"));
         }
 
+        // 3.21: firewall VPN tunnels (FortiGate) — one alert per tunnel that is down, resolved when it is up again or gone.
+        if (result?.Live is { } fw)
+        {
+            const string vpnKey = "Tunel VPN · ";
+            var down = DeviceProbe.TunnelsDown(fw).ToHashSet();
+            foreach (var name in down)
+                Alerts.Raise(db, d, StatusKind.Down, vpnKey + name, L.T($"Tunel VPN rozłączony: {name}"), L.T($"Zapora {d.Host} zgłasza tunel {name} jako rozłączony"));
+            foreach (var a in db.Alerts.Where(a => a.Host == d.Host && !a.IsResolved && a.Key is { } k && k.StartsWith(vpnKey, StringComparison.Ordinal)).ToList())
+                if (!down.Contains(a.Key![vpnKey.Length..]))
+                    Alerts.Resolve(db, d, a.Key!, fw.Hardware.Any(h => h.Kind == "vpn" && h.Name == a.Key![vpnKey.Length..]) ? L.T("Tunel VPN połączony ponownie") : L.T("Tunelu nie ma już na zaporze"));
+        }
+
         // Reachability
         if (reachable)
             Alerts.Resolve(db, d, "Urządzenie nie odpowiada", L.T("Urządzenie ponownie odpowiada"));

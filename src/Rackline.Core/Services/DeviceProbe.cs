@@ -57,6 +57,8 @@ public static partial class DeviceProbe
         ReadCpu(snmp, live, ent);
         ReadMemory(snmp, live, ent);
         ReadTemperature(snmp, live, ent, bmc);
+        if (ent == Fortinet) ReadFortiGate(snmp, live, ref descr);
+        if (ent == Begemot || IsPfFirewall(descr)) ReadPfStates(snmp, live);
         if (ent == Ent.Dell) ReadIdrac(snmp, live, previous);
         if (ent == Ent.Hp) ReadIlo(snmp, live, previous);
         if (descr.Length == 0 && live.HardwareModel != null) descr = (ent == Ent.Dell ? "Dell iDRAC · " : ent == Ent.Hp ? "HPE iLO · " : "") + live.HardwareModel;

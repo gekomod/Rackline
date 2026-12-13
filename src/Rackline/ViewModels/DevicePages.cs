@@ -870,7 +870,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
     public bool IsFirmware => Tab == ServerFirmwareViewModel.TabName;
     public bool IsHardware => Tab == HwTab;
     /// <summary>Name of the tab with components: hardware, UPS, disks of a NAS, virtualisation.</summary>
-    public string HwTab => Device.Access == "hv" ? "Wirtualizacja" : Device.Type == DeviceType.Ups ? "UPS" : Device.Type == DeviceType.Storage ? "Dyski i RAID" : "Sprzęt";
+    public string HwTab => Device.Live?.Hardware.Any(h => h.Kind is "vpn" or "ha") == true && Device.Type == DeviceType.Router ? "Zapora i VPN" : Device.Access == "hv" ? "Wirtualizacja" : Device.Type == DeviceType.Ups ? "UPS" : Device.Type == DeviceType.Storage ? "Dyski i RAID" : "Sprzęt";
     public static string IconKey(DeviceType t) => t switch
     {
         DeviceType.Server => "IcServer", DeviceType.Router => "IcRouter", DeviceType.AccessPoint => "IcWifi", DeviceType.Ups => "IcBattery",
@@ -1604,6 +1604,9 @@ public sealed class DeviceDetailViewModel : PageViewModel
             if (d.Check?.SlowMs is > 0 and var slow) info.Add(new(L.T("Próg wolnej odp."), $"{slow} ms"));
         }
         if (d.WarrantyUntil is { } wu) info.Add(new(L.T("Gwarancja do"), wu.ToString("dd.MM.yyyy")));
+        if (live?.Sessions is { } sessions) info.Add(new(L.T("Sesje zapory"), sessions.ToString("N0")));
+        if (live?.Hardware.Where(h => h.Kind == "vpn").ToList() is { Count: > 0 } tunnels)
+            info.Add(new(L.T("Tunele VPN"), L.T($"{tunnels.Count(t => t.Status == "ok")} z {tunnels.Count} połączonych")));
         if (d.Access != "check" && live?.CertExpires is { } dce)
             info.Add(new(L.T("Certyfikat HTTPS"), L.T($"do {dce:dd.MM.yyyy}") + (live.CertPort is { } cp and not 443 ? $" · :{cp}" : "")));
         info.Add(new(L.T("Typ"), DeviceProfiles.For(d)));
@@ -1727,6 +1730,8 @@ public sealed class DeviceDetailViewModel : PageViewModel
                     nic && i.Status is "ok" or "unknown" ? (i.Number == 1 ? "Link" : i.Number == 0 ? L.T("Brak linku") : "—")
                     : i.Status switch { "ok" => "OK", "warn" => L.T("Ostrzeżenie"), "critical" => L.T("Krytyczny"), _ => L.T("Nieznany") })).ToList()));
         }
+        Group("vpn", L.T("Tunele VPN"));
+        Group("ha", L.T("Klaster HA"));
         Group("battery", L.T("Bateria"));
         Group("ups", L.T("Wejście i wyjście"));
         Group("node", Device.Access == "hv" ? L.T("Hosty / węzły") : L.T("Węzły"));

@@ -44,6 +44,10 @@ public static class Vendors
     {
         var s = $"{d.SysDescr} {d.Model} {d.System}".ToLowerInvariant();
         if (s.Contains("routeros") || s.Contains("mikrotik")) return "MikroTik";
+        // 3.21: before Cisco — "fortios" contains "ios"; pfSense / OPNsense run on FreeBSD.
+        if (s.Contains("fortigate") || s.Contains("fortios") || s.Contains("fortinet") || System.Text.RegularExpressions.Regex.IsMatch(s, @"\bfgt[-_ ]?\d")) return "FortiGate";
+        if (s.Contains("pfsense")) return "pfSense";
+        if (s.Contains("opnsense")) return "OPNsense";
         if (s.Contains("junos") || s.Contains("juniper")) return "Juniper";
         if (s.Contains("aruba") || s.Contains("procurve") || s.Contains("aos-cx") || s.Contains("hpe")) return "Aruba";
         if (s.Contains("cisco") || s.Contains("ios")) return "Cisco";
@@ -57,6 +61,8 @@ public static class Vendors
     {
         "MikroTik" => "/export terse",
         "Juniper" => "show configuration | display set | no-more",
+        "FortiGate" => "show",
+        "pfSense" or "OPNsense" => "cat /conf/config.xml",
         "Aruba" => "show running-config",
         "Linux" => LinuxBackup,
         _ => "show running-config",
@@ -75,6 +81,8 @@ public static class Vendors
     {
         "MikroTik" => L.T("pełna konfiguracja RouterOS w formie poleceń (/export terse) — bez haseł użytkowników"),
         "Juniper" => L.T("pełna konfiguracja JunOS (show configuration | display set)"),
+        "FortiGate" => L.T("konfiguracja FortiOS (show) — jak kopia z panelu; hasła i klucze są w niej zaszyfrowane przez FortiGate"),
+        "pfSense" or "OPNsense" => L.T("plik /conf/config.xml — cała konfiguracja zapory, do przywrócenia w panelu (Diagnostyka → Kopia); zawiera klucze VPN, przechowuj kopie bezpiecznie"),
         "Aruba" or "Cisco" => L.T("konfiguracja bieżąca (show running-config)"),
         "Linux" => L.T("pliki konfiguracyjne z /etc (hostname, hosts, fstab, sieć, sshd, cron, sysctl), crontab, włączone usługi i lista pakietów"),
         _ => L.T("konfiguracja bieżąca urządzenia"),
@@ -84,7 +92,7 @@ public static class Vendors
     public static string SnippetGroup(Device d) => Detect(d) switch
     {
         "MikroTik" => "MikroTik",
-        "Linux" or "Windows" => "Linux",
+        "Linux" or "Windows" or "pfSense" or "OPNsense" => "Linux",
         _ => "Cisco",
     };
 }

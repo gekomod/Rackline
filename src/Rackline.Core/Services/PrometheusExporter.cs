@@ -57,6 +57,9 @@ public static class PrometheusExporter
             if (l.HttpStatus is { } code) Add("rackline_check_http_status", "gauge", "HTTP status of the service check.", id, code);
             if (l.CertExpires is { } ce) Add("rackline_certificate_expiry_timestamp_seconds", "gauge", "HTTPS certificate expiry (Unix seconds).",
                 id.Append(("subject", l.CertSubject ?? "")), new DateTimeOffset(ce).ToUnixTimeSeconds());
+            if (l.Sessions is { } sessions) Add("rackline_firewall_sessions", "gauge", "Firewall sessions (FortiGate) / pf states (pfSense, OPNsense).", id, sessions);
+            foreach (var t in l.Hardware.Where(h => h.Kind == "vpn"))
+                Add("rackline_vpn_tunnel_up", "gauge", "1 when the VPN tunnel is up (FortiGate).", id.Append(("tunnel", t.Name)), t.Status == "ok" ? 1 : 0);
             Add("rackline_ups_battery_percent", "gauge", "UPS battery charge.", id, l.BatteryPercent);
             Add("rackline_ups_runtime_seconds", "gauge", "UPS runtime left.", id, l.RuntimeMin * 60);
             Add("rackline_ups_load_percent", "gauge", "UPS output load.", id, l.LoadPercent);

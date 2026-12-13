@@ -24,7 +24,7 @@ public static class ConfigBackup
 
     // Lines that change on every export and would make every backup look different.
     private static readonly Regex Volatile = new(
-        @"^(! Last configuration change|! NVRAM config last updated|ntp clock-period|# \w{3}/\d{2}/\d{4} \d{2}:\d{2}:\d{2} by RouterOS|# [a-z]{3}/\d{2}/\d{4}|## Last commit:|Current configuration : \d+ bytes|Building configuration)",
+        @"^(! Last configuration change|! NVRAM config last updated|ntp clock-period|# \w{3}/\d{2}/\d{4} \d{2}:\d{2}:\d{2} by RouterOS|# [a-z]{3}/\d{2}/\d{4}|## Last commit:|#conf_file_ver=|Current configuration : \d+ bytes|Building configuration)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex Ansi = new(@"\x1b\[[0-9;?]*[A-Za-z]", RegexOptions.Compiled);
 

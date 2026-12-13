@@ -661,6 +661,8 @@ public sealed class DeviceLive
     public double? InputVoltage { get; set; }
     /// <summary>Firmware inventory (Redfish): read every 6 h.</summary>
     public DateTime? FirmwareTime { get; set; }
+    /// <summary>3.21: firewall sessions (FortiGate) / pf states (pfSense, OPNsense).</summary>
+    public long? Sessions { get; set; }
     /// <summary>Hypervisor: running / all virtual machines.</summary>
     public int? VmRunning { get; set; }
     public int? VmTotal { get; set; }
