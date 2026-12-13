@@ -531,16 +531,22 @@ public sealed partial class SettingsViewModel : PageViewModel
     // ── Clients: edit / delete ──
 
     private void EditClient(Client c) => Shell.ShowDialog(new FormDialogViewModel(Shell, L.T($"Edytuj klienta · {c.Name}"), L.T("Zmiana nazwy obejmie też urządzenia, alerty i kopie tego klienta."), L.T("Zapisz"),
-        new[] { new FormField { Key = "name", Label = L.T("Nazwa klienta"), Value = c.Name }, new FormField { Key = "sla", Label = L.T("SLA (30 dni)"), Value = c.Sla } },
+        new[]
+        {
+            new FormField { Key = "name", Label = L.T("Nazwa klienta"), Value = c.Name }, new FormField { Key = "sla", Label = L.T("SLA (30 dni)"), Value = c.Sla },
+            new FormField { Key = "ticket", Label = L.T("Adres helpdesku dla zgłoszeń (puste = wspólny)"), Value = c.TicketEmail, Placeholder = L.T("np. hotel@firma.halopsa.com") },
+        },
         v =>
         {
             if (v["name"].Length < 2) return L.T("Podaj nazwę klienta.");
+            if (v["ticket"].Trim() is { Length: > 0 } te && (!te.Contains('@') || te.Contains(' '))) return L.T("Nieprawidłowy adres e-mail helpdesku.");
             if (Db.Clients.Any(x => x != c && x.Name.Equals(v["name"], StringComparison.OrdinalIgnoreCase))) return L.T("Taki klient już istnieje.");
             var old = c.Name;
             RenameClient(old, v["name"]);
             c.Name = v["name"];
             c.Initials = Fmt.Initials(v["name"]);
             c.Sla = v["sla"];
+            c.TicketEmail = v["ticket"].Trim();
             if (Shell.ClientFilter == old) Shell.ClientFilter = c.Name;
             Shell.Save();
             Refresh();

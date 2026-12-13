@@ -17,6 +17,8 @@ public sealed class Client
     public int AvatarIndex { get; set; }
     /// <summary>Alert thresholds for all devices of this client (null fields = global).</summary>
     public AlertThresholds? Thresholds { get; set; }
+    /// <summary>3.21: helpdesk address for this client's tickets (empty = the address from the ticket settings).</summary>
+    public string TicketEmail { get; set; } = "";
 }
 
 public sealed class Device : ObservableObject
@@ -220,6 +222,12 @@ public sealed class Alert : ObservableObject
     public string State { get => _state; set => Set(ref _state, value); }
     public bool Muted { get => _muted; set => Set(ref _muted, value); }
     public string? Location { get; set; }
+    /// <summary>3.21: when the alert was opened (older alerts: null — they never open a ticket).</summary>
+    public DateTime? Raised { get; set; }
+    /// <summary>3.21: ticket in the helpdesk — sent at, closed at (the close message went out), last error.</summary>
+    public DateTime? TicketOpened { get; set; }
+    public DateTime? TicketClosed { get; set; }
+    public string? TicketError { get; set; }
     public string? Duration { get; set; }
     public string? Impact { get; set; }
     public System.Collections.ObjectModel.ObservableCollection<TimelineEntry> Timeline { get; set; } = new();
@@ -407,6 +415,8 @@ public sealed class AppSettings
     [ServerOwned] public string? LastFullBackupError { get; set; }
     // Notifications and alert thresholds
     public NotificationSettings Notify { get; set; } = new();
+    /// <summary>3.21: tickets in a helpdesk / PSA for lasting problems.</summary>
+    public TicketSettings Tickets { get; set; } = new();
     // Events pushed by devices
     public bool SyslogEnabled { get; set; } = true;
     public int SyslogPort { get; set; } = 514;
@@ -494,6 +504,21 @@ public sealed class NotificationSettings
     /// <summary>rackline | text | custom (<see cref="Rackline.Services.NotifyFormats"/>).</summary>
     public string WebhookFormat { get; set; } = "rackline";
     public string WebhookTemplate { get; set; } = "";
+}
+
+/// <summary>3.21: a ticket per lasting problem, by e-mail to the helpdesk (and / or a webhook), closed when it is resolved.</summary>
+public sealed class TicketSettings
+{
+    public bool Enabled { get; set; }
+    /// <summary>Helpdesk intake address (clients may have their own: <see cref="Client.TicketEmail"/>).</summary>
+    public string Email { get; set; } = "";
+    /// <summary>Optional: the same events as JSON (event ticket_open / ticket_close).</summary>
+    public string? WebhookUrlEnc { get; set; }
+    public string MinSeverity { get; set; } = "Down";   // Down | Warn
+    /// <summary>A ticket opens only when the problem lasts this long (flapping links do not flood the helpdesk).</summary>
+    public int DelayMinutes { get; set; } = 5;
+    /// <summary>Send the closing message when the alert is resolved.</summary>
+    public bool CloseOnResolve { get; set; } = true;
 }
 
 /// <summary>Network range scanned by automatic discovery (in addition to the local subnets).</summary>

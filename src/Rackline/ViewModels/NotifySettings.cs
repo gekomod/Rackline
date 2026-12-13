@@ -43,8 +43,25 @@ public sealed partial class SettingsViewModel
         new ChannelRow("Discord", N.DiscordEnabled, N.DiscordWebhookEnc != null ? L.T("webhook kanału zapisany") : L.T("webhook nieskonfigurowany"), N.DiscordWebhookEnc != null),
         new ChannelRow("Slack", N.SlackEnabled, N.SlackWebhookEnc != null ? L.T("webhook kanału zapisany") : L.T("webhook nieskonfigurowany"), N.SlackWebhookEnc != null),
         new ChannelRow("Microsoft Teams", N.TeamsEnabled, N.TeamsWebhookEnc != null ? L.T("webhook kanału zapisany (Workflows)") : L.T("webhook nieskonfigurowany"), N.TeamsWebhookEnc != null),
+        new ChannelRow(TicketsChannel, T.Enabled, TicketSummary, T.Email.Contains('@') || T.WebhookUrlEnc != null || Db.Clients.Any(c => c.TicketEmail.Contains('@'))),
         new ChannelRow("Webhook", N.WebhookEnabled, N.WebhookUrlEnc != null ? L.T($"każde zdarzenie osobno · {WebhookFormatLabel(N.WebhookFormat)}") : L.T("adres nieskonfigurowany"), N.WebhookUrlEnc != null),
     };
+
+    private TicketSettings T => Db.Settings.Tickets;
+    private const string TicketsChannel = "Zgłoszenia (helpdesk)";
+    private string TicketSummary
+    {
+        get
+        {
+            var target = new List<string>();
+            if (T.Email.Contains('@')) target.Add(T.Email);
+            if (T.WebhookUrlEnc != null) target.Add(L.T("webhook"));
+            var own = Db.Clients.Count(c => c.TicketEmail.Contains('@'));
+            if (own > 0) target.Add(L.T($"własny adres: {own} {Fmt.Pl(own, "klient", "klientów", "klientów")}"));
+            if (target.Count == 0) return L.T("adres helpdesku nieskonfigurowany");
+            return string.Join(", ", target) + " · " + (T.MinSeverity == "Warn" ? L.T("ostrzeżenia i awarie") : L.T("awarie")) + L.T($" trwające ≥ {T.DelayMinutes} min");
+        }
+    }
 
     private const string FmtRackline = "Rackline (JSON, wszystkie pola)", FmtText = "Tekst — {\"text\": …} (Mattermost, Rocket.Chat, Google Chat)", FmtCustom = "Własny szablon";
     private static string WebhookFormatLabel(string f) => f switch { NotifyFormats.FormatText => L.T("format tekstowy"), NotifyFormats.FormatCustom => L.T("własny szablon"), _ => L.T("JSON Rackline") };
@@ -82,6 +99,7 @@ public sealed partial class SettingsViewModel
             case "Slack": N.SlackEnabled = !N.SlackEnabled; break;
             case "Microsoft Teams": N.TeamsEnabled = !N.TeamsEnabled; break;
             case "Webhook": N.WebhookEnabled = !N.WebhookEnabled; break;
+            case TicketsChannel: T.Enabled = !T.Enabled; break;
         }
         Store.Save();
         RaiseNotify();
@@ -90,7 +108,7 @@ public sealed partial class SettingsViewModel
     private async Task Test(string name)
     {
         Shell.ShowToast(L.T($"Wysyłanie testu: {name}…"));
-        var error = await Hub.Notifier.TestAsync(name);
+        var error = name == TicketsChannel ? await Hub.Tickets.TestAsync() : await Hub.Notifier.TestAsync(name);
         Shell.ShowToast(error == null ? L.T($"{name}: wiadomość testowa wysłana") : $"{name}: {error}", error != null);
         RaiseNotify();
     }
@@ -185,10 +203,49 @@ public sealed partial class SettingsViewModel
             case "Webhook":
                 ConfigureWebhook();
                 break;
+            case TicketsChannel:
+                ConfigureTickets();
+                break;
             default:
                 Toggle(name);
                 break;
         }
+    }
+
+    private void ConfigureTickets()
+    {
+        const string sevDown = "Tylko awarie", sevWarn = "Ostrzeżenia i awarie", yes = "Tak", no = "Nie";
+        Shell.ShowDialog(new FormDialogViewModel(Shell, L.T("Zgłoszenia w helpdesku"),
+            L.T("Problem trwający dłużej niż podany czas otwiera zgłoszenie: e-mail na adres, z którego helpdesk tworzy zgłoszenia (HaloPSA, Freshdesk, Zendesk, Jira Service Management, osTicket, Autotask, ConnectWise…). Po rozwiązaniu Rackline wysyła odpowiedź w tym samym wątku. Wysyłka przez serwer SMTP z kanału E-mail. Klient może mieć własny adres (Klienci → Edytuj)."), L.T("Zapisz i włącz"),
+            new[]
+            {
+                new FormField { Key = "email", Label = L.T("Adres helpdesku"), Value = T.Email, Placeholder = L.T("np. support@firma.halopsa.com") },
+                new FormField { Key = "sev", Label = L.T("Zgłaszaj"), Options = (T.MinSeverity == "Warn" ? new[] { sevWarn, sevDown } : new[] { sevDown, sevWarn }) },
+                new FormField { Key = "delay", Label = L.T("Gdy problem trwa co najmniej (min)"), Value = T.DelayMinutes.ToString() },
+                new FormField { Key = "close", Label = L.T("Wysyłaj zamknięcie po rozwiązaniu"), Options = T.CloseOnResolve ? new[] { yes, no } : new[] { no, yes } },
+                new FormField { Key = "hook", Label = L.T("Webhook zgłoszeń (opcjonalnie, JSON: ticket_open / ticket_close)"), IsSecret = true,
+                    Placeholder = T.WebhookUrlEnc != null ? L.T("zapisany — wpisz „-”, aby usunąć") : "https://…" },
+            },
+            v =>
+            {
+                var email = v["email"].Trim();
+                if (email.Length > 0 && (!email.Contains('@') || email.Contains(' '))) return L.T("Nieprawidłowy adres e-mail helpdesku.");
+                if (!int.TryParse(v["delay"], out var delay) || delay is < 0 or > 1440) return L.T("Czas podaj w minutach (0–1440).");
+                var hook = v["hook"].Trim();
+                if (hook.Length > 0 && hook != "-" && (!Uri.TryCreate(hook, UriKind.Absolute, out var u) || u.Scheme is not ("https" or "http"))) return L.T("Adres musi zaczynać się od https:// (albo http:// w sieci lokalnej).");
+                var hasHook = hook == "-" ? false : hook.Length > 0 || T.WebhookUrlEnc != null;
+                if (email.Length == 0 && !hasHook && !Db.Clients.Any(c => c.TicketEmail.Contains('@'))) return L.T("Podaj adres helpdesku albo webhook.");
+                if (email.Length > 0 && N.SmtpHost.Length == 0) return L.T("Najpierw skonfiguruj serwer SMTP w kanale E-mail.");
+                T.Email = email;
+                T.MinSeverity = v["sev"] == sevWarn ? "Warn" : "Down";
+                T.DelayMinutes = delay;
+                T.CloseOnResolve = v["close"] == yes;
+                if (hook == "-") T.WebhookUrlEnc = null;
+                else if (hook.Length > 0) T.WebhookUrlEnc = Secrets.Protect(hook);
+                T.Enabled = true;
+                Store.Save(); RaiseNotify();
+                return null;
+            }));
     }
 
     private void ConfigureWebhook()

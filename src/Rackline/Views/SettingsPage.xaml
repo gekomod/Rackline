@@ -447,7 +447,7 @@
                                                 <ColumnDefinition Width="110"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
                                             <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                                <TextBlock Text="{Binding Name, Converter={StaticResource Tr}}" FontWeight="SemiBold"/>
                                                 <c:StatusPill Kind="{Binding Kind}" Text="{Binding State}" HorizontalAlignment="Left" Margin="0,4,0,0"/>
                                             </StackPanel>
                                             <TextBlock Grid.Column="1" Text="{Binding Summary}" Foreground="{DynamicResource Text3}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>

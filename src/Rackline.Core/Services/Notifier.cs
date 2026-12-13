@@ -162,7 +162,8 @@ public sealed class Notifier
         return (subject, sb.ToString());
     }
 
-    private void AddLog(string channel, bool ok, string text)
+    /// <summary>Adds a line to the delivery log (Ustawienia → Powiadomienia), also for tickets.</summary>
+    public void AddLog(string channel, bool ok, string text)
     {
         lock (_log)
         {
@@ -188,7 +189,7 @@ public sealed class Notifier
     private Task SendEmailAsync(string subject, string body) => SendMailAsync(S.EmailTo, subject, body, null);
 
     /// <summary>E-mail through the SMTP server from the notification settings (also used for scheduled reports).</summary>
-    public async Task SendMailAsync(string recipients, string subject, string body, string? attachment)
+    public async Task SendMailAsync(string recipients, string subject, string body, string? attachment, Action<MimeMessage>? customize = null)
     {
         var s = S;
         var to = recipients.Split(',', ';', ' ').Where(x => x.Contains('@')).ToList();
@@ -208,6 +209,7 @@ public sealed class Notifier
             await builder.Attachments.AddAsync(attachment);
             msg.Body = builder.ToMessageBody();
         }
+        customize?.Invoke(msg);
         using var smtp = new SmtpClient { Timeout = 20000 };
         var security = s.SmtpSecurity switch { "SSL" => SecureSocketOptions.SslOnConnect, "Brak" => SecureSocketOptions.None, _ => SecureSocketOptions.StartTls };
         await smtp.ConnectAsync(s.SmtpHost, s.SmtpPort, security);
@@ -266,6 +268,8 @@ public sealed class Notifier
     }
 
     /// <summary>One event through the webhook, rendered with the chosen template.</summary>
+    public static Task PostAsync(string what, string url, string json) => PostJsonAsync(what, url, json);
+
     public async Task SendWebhookAsync(NotifyEvent e)
     {
         var url = Secrets.Unprotect(S.WebhookUrlEnc);

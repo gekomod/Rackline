@@ -24,11 +24,12 @@ public sealed class ServiceHub : IDisposable
         Poller = new PollingService(store, Metrics, Backups, ui);
         Discovery = new Discovery(store, ui);
         Notifier = new Notifier(store, ui);
+        Tickets = new TicketService(store, ui, Notifier);
         Receiver = new EventReceiver(store, Metrics, ui);
         Scheduler = new Scheduler(store, Metrics, ui);
         _fullBackupTimer = ui.CreateTimer(TimeSpan.FromMinutes(20), () => FullBackupIfDueAsync());
         if (_fullBackups) _fullBackupTimer.Start();
-        if (!engine) Notifier.Detach();   // Rackline Server sends e-mail / webhook notifications; the app shows its toasts
+        if (!engine) { Notifier.Detach(); Tickets.Stop(); }   // Rackline Server sends e-mail / webhook notifications and tickets; the app shows its toasts
         _onAlert = (db, alert, device, detail, resolved) =>
         {
             if (!ReferenceEquals(db, Store.Db)) return;   // another company's database (cloud)
@@ -51,6 +52,8 @@ public sealed class ServiceHub : IDisposable
     private readonly bool _fullBackups;
     public Discovery Discovery { get; }
     public Notifier Notifier { get; }
+    /// <summary>3.21: helpdesk tickets for lasting problems.</summary>
+    public TicketService Tickets { get; }
     private readonly IUiTimer _fullBackupTimer;
     private bool _fullBackupRunning;
 
@@ -108,6 +111,7 @@ public sealed class ServiceHub : IDisposable
     {
         _fullBackupTimer.Stop();
         Notifier.Detach();
+        Tickets.Stop();
         Alerts.Changed -= _onAlert;   // a new hub replaces this one when the app connects to / leaves Rackline Server
         Poller.Dispose();
         Receiver.Dispose();
@@ -137,7 +141,7 @@ public static class Alerts
         if (db.Alerts.Any(a => a.Host == d.Host && !a.IsResolved && Matches(a, key))) return false;
         var alert = new Alert
         {
-            Time = Now, Severity = severity, Host = d.Host, Client = d.Client, Message = message, Key = key, State = "Nowy",
+            Time = Now, Raised = DateTime.Now, Severity = severity, Host = d.Host, Client = d.Client, Message = message, Key = key, State = "Nowy",
             Location = d.Location.Length > 0 ? $"{d.Client} · {d.Location}" : d.Client,
         };
         alert.Timeline.Add(new TimelineEntry { Time = Now, Message = detail, Kind = severity });
