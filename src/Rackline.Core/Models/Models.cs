@@ -438,6 +438,10 @@ public sealed class AppSettings
     public int SyslogPort { get; set; } = 514;
     public bool TrapsEnabled { get; set; } = true;
     public int TrapPort { get; set; } = 162;
+    /// <summary>3.21: NetFlow v5 / v9 / IPFIX and sFlow v5 collector (top talkers on the device page).</summary>
+    public bool FlowEnabled { get; set; } = true;
+    public int FlowPort { get; set; } = 2055;
+    public int SflowPort { get; set; } = 6343;
     /// <summary>Store syslog messages up to this severity (0 emerg … 7 debug).</summary>
     public int SyslogStoreLevel { get; set; } = 6;
     /// <summary>Raise an alert for syslog messages up to this severity (2 = crit).</summary>

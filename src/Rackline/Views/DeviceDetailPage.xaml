@@ -327,6 +327,11 @@
                 <v:ClientTrafficView DataContext="{Binding Traffic}"/>
             </ScrollViewer>
 
+            <!-- NetFlow / sFlow top talkers (3.21) -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,0,-14,0" Padding="0,0,14,0" Visibility="{Binding IsFlows, Converter={StaticResource BoolVis}}">
+                <v:FlowsView DataContext="{Binding Flows}"/>
+            </ScrollViewer>
+
             <!-- MikroTik firewall / NAT, DHCP, WireGuard (3.13) -->
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,0,-14,0" Padding="0,0,14,0" Visibility="{Binding IsNet, Converter={StaticResource BoolVis}}">
                 <v:MikroTikNetworkView DataContext="{Binding Net}"/>

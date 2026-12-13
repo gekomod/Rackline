@@ -26,6 +26,8 @@ public sealed class ServiceHub : IDisposable
         Notifier = new Notifier(store, ui);
         Tickets = new TicketService(store, ui, Notifier);
         Receiver = new EventReceiver(store, Metrics, ui);
+        Flows = new FlowCollector(store, Metrics, ui);
+        Receiver.Restarted += Flows.Restart;   // every place that (re)starts Syslog / traps also starts the flow collector
         Scheduler = new Scheduler(store, Metrics, ui);
         _fullBackupTimer = ui.CreateTimer(TimeSpan.FromMinutes(20), () => FullBackupIfDueAsync());
         if (_fullBackups) _fullBackupTimer.Start();
@@ -88,6 +90,8 @@ public sealed class ServiceHub : IDisposable
         finally { _fullBackupRunning = false; }
     }
     public EventReceiver Receiver { get; }
+    /// <summary>3.21: NetFlow / sFlow collector.</summary>
+    public FlowCollector Flows { get; }
     /// <summary>Deadlines (Inwentarz → Terminy) and scheduled e-mail reports.</summary>
     public Scheduler Scheduler { get; }
 
@@ -115,6 +119,8 @@ public sealed class ServiceHub : IDisposable
         Alerts.Changed -= _onAlert;   // a new hub replaces this one when the app connects to / leaves Rackline Server
         Poller.Dispose();
         Receiver.Dispose();
+        try { Flows.Flush(); } catch { /* best effort on exit */ }
+        Flows.Dispose();
         try { Metrics.Flush(); } catch { /* best effort on exit */ }
         Metrics.Dispose();
     }

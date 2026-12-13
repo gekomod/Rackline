@@ -51,6 +51,7 @@ public interface IHistorySource
     List<UsageRow> Usage(string host, DateTime from, DateTime to);
     List<QualitySample> Quality(string target, TimeSpan window, int maxPoints);
     List<SpeedResult> SpeedTests(TimeSpan window);
+    FlowReport Flows(string host, DateTime from, DateTime to);
 }
 
 public sealed class HistoryStore : IDisposable
@@ -59,6 +60,8 @@ public sealed class HistoryStore : IDisposable
     private static readonly TimeSpan RawKeep = TimeSpan.FromHours(48);
     private static readonly TimeSpan AggKeep = TimeSpan.FromDays(400);
     private static readonly TimeSpan EventKeep = TimeSpan.FromDays(400);
+    /// <summary>3.21: NetFlow / sFlow conversations.</summary>
+    public static readonly TimeSpan FlowKeep = TimeSpan.FromDays(7);
     private readonly object _gate = new();
     private readonly SqliteConnection _db;
     private DateTime _lastCompact = DateTime.MinValue;
@@ -90,6 +93,8 @@ public sealed class HistoryStore : IDisposable
                                               name TEXT, PRIMARY KEY (host, mac, day));
             CREATE TABLE IF NOT EXISTS speedtest (t INTEGER PRIMARY KEY, down REAL, up REAL, ping REAL, source TEXT NOT NULL DEFAULT '', error TEXT);
             CREATE TABLE IF NOT EXISTS quality (target TEXT NOT NULL, t INTEGER NOT NULL, rtt REAL, jitter REAL, loss REAL NOT NULL, PRIMARY KEY (target, t));
+            CREATE TABLE IF NOT EXISTS flows (host TEXT NOT NULL, t INTEGER NOT NULL, src TEXT NOT NULL, dst TEXT NOT NULL, proto INTEGER NOT NULL, port INTEGER NOT NULL,
+                                              bytes INTEGER NOT NULL, packets INTEGER NOT NULL, PRIMARY KEY (host, t, src, dst, proto, port));
             """);
         // 3.8: server power draw (W) from iLO / iDRAC
         foreach (var table in new[] { "samples", "agg" })
@@ -171,12 +176,14 @@ public sealed class HistoryStore : IDisposable
                     DELETE FROM events WHERE t < $evcut;
                     DELETE FROM quality WHERE t < $qcut;
                     DELETE FROM usage WHERE day < $ucut;
+                    DELETE FROM flows WHERE t < $fcut;
                     """;
                 cmd.Parameters.AddWithValue("$cut", cutoff);
                 cmd.Parameters.AddWithValue("$aggcut", DateTimeOffset.Now.Add(-AggKeep).ToUnixTimeSeconds());
                 cmd.Parameters.AddWithValue("$evcut", DateTimeOffset.Now.Add(-EventKeep).ToUnixTimeSeconds());
                 cmd.Parameters.AddWithValue("$qcut", DateTimeOffset.Now.AddDays(-90).ToUnixTimeSeconds());
                 cmd.Parameters.AddWithValue("$ucut", DateTime.Today.AddDays(-400).ToString("yyyy-MM-dd"));
+                cmd.Parameters.AddWithValue("$fcut", DateTimeOffset.Now.Add(-FlowKeep).ToUnixTimeSeconds());
                 cmd.ExecuteNonQuery();
             }
             tx.Commit();
@@ -304,7 +311,7 @@ public sealed class HistoryStore : IDisposable
     public void Delete(string host)
     {
         if (Remote != null) return;
-        Exec("DELETE FROM samples WHERE host = $h OR substr(host, 1, length($p)) = $p; DELETE FROM agg WHERE host = $h OR substr(host, 1, length($p)) = $p; DELETE FROM usage WHERE host = $h;", ("$h", host), ("$p", host + ClientSep));
+        Exec("DELETE FROM samples WHERE host = $h OR substr(host, 1, length($p)) = $p; DELETE FROM agg WHERE host = $h OR substr(host, 1, length($p)) = $p; DELETE FROM usage WHERE host = $h; DELETE FROM flows WHERE host = $h;", ("$h", host), ("$p", host + ClientSep));
     }
 
     /// <summary>Kept for compatibility: SQLite writes immediately; this compacts old samples.</summary>
@@ -422,6 +429,60 @@ public sealed class HistoryStore : IDisposable
                     DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(6)).LocalDateTime, DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(7)).LocalDateTime, r.GetInt32(8)));
         }
         return list;
+    }
+
+    // ── NetFlow / sFlow (3.21) ─────────────────────────────────
+
+    /// <summary>Adds one minute of conversations of an exporter (rows of the same minute are summed).</summary>
+    public void AddFlows(string host, long t, IReadOnlyList<(string Src, string Dst, int Proto, int Port, long Bytes, long Packets)> rows)
+    {
+        if (Remote != null || rows.Count == 0) return;
+        lock (_gate)
+        {
+            using var tx = _db.BeginTransaction();
+            using var cmd = _db.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT INTO flows(host, t, src, dst, proto, port, bytes, packets) VALUES ($h, $t, $s, $d, $p, $o, $b, $k)
+                ON CONFLICT(host, t, src, dst, proto, port) DO UPDATE SET bytes = bytes + excluded.bytes, packets = packets + excluded.packets;
+                """;
+            var ps = new[] { "$h", "$t", "$s", "$d", "$p", "$o", "$b", "$k" }.Select(n => cmd.Parameters.Add(new SqliteParameter(n, null))).ToArray();
+            ps[0].Value = host; ps[1].Value = t;
+            foreach (var r in rows)
+            {
+                ps[2].Value = r.Src; ps[3].Value = r.Dst; ps[4].Value = r.Proto; ps[5].Value = r.Port; ps[6].Value = r.Bytes; ps[7].Value = r.Packets;
+                cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
+        }
+    }
+
+    /// <summary>Top hosts, conversations and services seen by one exporter in a period.</summary>
+    public FlowReport Flows(string host, DateTime from, DateTime to)
+    {
+        if (Remote != null) return Remote.Flows(host, from, to);
+        var rows = new List<(string, string, int, int, long, long)>();
+        long? first = null, last = null;
+        lock (_gate)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = """
+                SELECT src, dst, proto, port, SUM(bytes), SUM(packets), MIN(t), MAX(t) FROM flows WHERE host = $h AND t >= $f AND t <= $t
+                GROUP BY src, dst, proto, port;
+                """;
+            cmd.Parameters.AddWithValue("$h", host);
+            cmd.Parameters.AddWithValue("$f", new DateTimeOffset(from).ToUnixTimeSeconds());
+            cmd.Parameters.AddWithValue("$t", new DateTimeOffset(to).ToUnixTimeSeconds());
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                rows.Add((r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3), r.GetInt64(4), r.GetInt64(5)));
+                first = Math.Min(first ?? long.MaxValue, r.GetInt64(6));
+                last = Math.Max(last ?? 0, r.GetInt64(7));
+            }
+        }
+        static DateTime? Local(long? s) => s is { } v ? DateTimeOffset.FromUnixTimeSeconds(v).LocalDateTime : null;
+        return FlowReport.Build(rows, Local(first), Local(last));
     }
 
     // ── Data usage of router clients (3.20) ────────────────────

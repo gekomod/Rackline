@@ -97,6 +97,7 @@ public static partial class DataApi
         api.MapGet("/history/sightings", (string? mac, string? ip, string? name, int? limit, Engine e) =>
             Results.Ok(e.Hub.History.FindSightings(mac, ip, name, Math.Clamp(limit ?? 300, 1, 5000))));
         api.MapGet("/history/usage", (string host, DateTime from, DateTime to, Engine e) => Results.Ok(e.Hub.History.Usage(host, from, to)));
+        api.MapGet("/history/flows", (string host, DateTime from, DateTime to, Engine e) => Results.Ok(e.Hub.History.Flows(host, from, to)));
         api.MapGet("/history/speedtests", (int minutes, Engine e) => Results.Ok(e.Hub.History.SpeedTests(TimeSpan.FromMinutes(Math.Clamp(minutes, 1, 60 * 24 * 400)))));
         // "Testuj teraz" in the app: an own server measures its link now. The cloud has no company link of its own: it asks
         // the company's collector (next round, ~1 min) or, without a working collector, answers "nocollector" and the

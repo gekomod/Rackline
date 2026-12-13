@@ -599,6 +599,8 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
         Get($"/api/history/sightings?limit={limit}{Opt("mac", mac)}{Opt("ip", ip)}{Opt("name", name)}", new List<HistoryStore.Sighting>());
     public List<UsageRow> Usage(string host, DateTime from, DateTime to) =>
         Get($"/api/history/usage?host={Q(host)}&from={Q(from)}&to={Q(to)}", new List<UsageRow>());
+    public FlowReport Flows(string host, DateTime from, DateTime to) =>
+        Get($"/api/history/flows?host={Q(host)}&from={Q(from)}&to={Q(to)}", FlowReport.Empty);
     public List<SpeedResult> SpeedTests(TimeSpan window) =>
         Get($"/api/history/speedtests?minutes={(int)Math.Ceiling(window.TotalMinutes)}", new List<SpeedResult>());
     public List<QualitySample> Quality(string target, TimeSpan window, int maxPoints) =>

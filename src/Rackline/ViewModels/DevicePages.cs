@@ -829,8 +829,9 @@ public sealed class DeviceDetailViewModel : PageViewModel
     public string Headline { get; private set; } = "";
     public Geometry TypeIcon => Res.Geo(DeviceDetailViewModel.IconKey(Device.Type));
     public IReadOnlyList<string> Tabs { get; private set; } = new[] { "Przegląd", "Interfejsy", "Sąsiedzi", "Zdarzenia" };
-    public string Tab { get => _tab; set { if (Set(ref _tab, value)) { OnPropertyChanged(nameof(IsOverview)); OnPropertyChanged(nameof(IsInterfaces)); OnPropertyChanged(nameof(IsEvents)); OnPropertyChanged(nameof(IsNeighbors)); OnPropertyChanged(nameof(IsHardware)); OnPropertyChanged(nameof(IsClients)); OnPropertyChanged(nameof(IsUpdates)); OnPropertyChanged(nameof(IsNet)); OnPropertyChanged(nameof(IsFirmware)); OnPropertyChanged(nameof(IsMtTools)); OnPropertyChanged(nameof(IsMtSystem));
+    public string Tab { get => _tab; set { if (Set(ref _tab, value)) { OnPropertyChanged(nameof(IsOverview)); OnPropertyChanged(nameof(IsInterfaces)); OnPropertyChanged(nameof(IsEvents)); OnPropertyChanged(nameof(IsNeighbors)); OnPropertyChanged(nameof(IsHardware)); OnPropertyChanged(nameof(IsClients)); OnPropertyChanged(nameof(IsUpdates)); OnPropertyChanged(nameof(IsNet)); OnPropertyChanged(nameof(IsFirmware)); OnPropertyChanged(nameof(IsMtTools)); OnPropertyChanged(nameof(IsMtSystem)); OnPropertyChanged(nameof(IsFlows));
                 Traffic.Active = value == "Klienci";
+                if (IsFlows) Flows.Show();
                 if (IsFirmware) Firmware?.Show();
                 if (value == "Aktualizacje" && _upd == null && _lin == null && !UpdBusy) _ = CheckUpdatesAsync(true);
                 if (IsNet) Net?.Show(value);
@@ -888,6 +889,11 @@ public sealed class DeviceDetailViewModel : PageViewModel
     private RelayCommand? _web;
     public RelayCommand OpenWebCommand => _web ??= new RelayCommand(() => { if (WebUrl is { } u) ShellViewModel.OpenUrl(u); });
     public bool IsClients => Tab == "Klienci";
+
+    // ── NetFlow / sFlow top talkers (3.21) ──
+    private FlowsViewModel? _flows;
+    public FlowsViewModel Flows => _flows ??= new FlowsViewModel(Device, () => Db.Devices, () => Db.Settings, SettingsViewModel.LocalAddress);
+    public bool IsFlows => Tab == "Przepływy";
 
     // ── Maintenance mode ──
     public bool InMaintenance => Device.InMaintenance;
@@ -1657,6 +1663,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
         if (MikroTikSystemViewModel.Supported(Device) && Shell.CanChange) tabs.AddRange(MikroTikSystemViewModel.TabNames);
         if (ServerFirmwareViewModel.Supported(Device, Hub.CredentialFor(Device))) tabs.Add(ServerFirmwareViewModel.TabName);
         if (IsNetworkDevice || live?.Interfaces.Count > 0) tabs.Add("Interfejsy");
+        if (Device.Type is DeviceType.Router or DeviceType.Switch or DeviceType.AccessPoint && Device.Access is not ("check" or "hv") && Db.Settings.FlowEnabled) tabs.Add("Przepływy");
         if (IsNetworkDevice || live?.Neighbors.Count > 0) tabs.Add("Sąsiedzi");
         tabs.Add("Zdarzenia");
         if (!tabs.SequenceEqual(Tabs)) Tabs = tabs;

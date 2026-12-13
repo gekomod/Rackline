@@ -26,6 +26,11 @@ public partial class InternetPage : UserControl
 }
 
 /// <summary>"Klienci" tab of a router: traffic per client, live (3.19.3).</summary>
+public partial class FlowsView : UserControl
+{
+    public FlowsView() => InitializeComponent();
+}
+
 public partial class ClientTrafficView : UserControl
 {
     public ClientTrafficView() => InitializeComponent();

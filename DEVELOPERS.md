@@ -364,7 +364,7 @@ pobiera bazę, wysyła zmienione wiersze i słucha powiadomień SignalR.
 
 | System | Plik | Uwagi |
 | --- | --- | --- |
-| Windows | `Rackline-Server-Setup-<wersja>.exe` | kreator jak instalator aplikacji; usługa `RacklineServer` (konto wirtualne `NT SERVICE\RacklineServer`), zapora 8743/tcp, 514 i 162/udp |
+| Windows | `Rackline-Server-Setup-<wersja>.exe` | kreator jak instalator aplikacji; usługa `RacklineServer` (konto wirtualne `NT SERVICE\RacklineServer`), zapora 8743/tcp, 514, 162, 2055 i 6343/udp |
 | Windows (GPO / Intune) | `RacklineServer-<wersja>-x64-<kultura>.msi` | to samo bez kreatora; konto: `rackline-server init-admin` w konsoli administratora |
 | Windows (skrypt) | `Rackline-Server-Setup.exe /quiet /log=plik [/nofirewall] [/admin-email=… /admin-name=… /admin-password-file=…]` | plik hasła jest usuwany po odczytaniu; klucz odzyskiwania trafia do `/log` |
 | Debian / Ubuntu | `rackline-server_<wersja>_amd64.deb` (`arm64`) | `apt install ./rackline-server_….deb`; usługa systemd `rackline-server` |

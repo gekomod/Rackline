@@ -319,7 +319,7 @@ namespace RacklineSetup
                 catch (Exception) { }
             }
             Netsh("advfirewall firewall delete rule name=\"Rackline - Syslog i trapy SNMP\"");
-            if (add) Netsh($"advfirewall firewall add rule name=\"Rackline - Syslog i trapy SNMP\" dir=in action=allow protocol=UDP localport=514,162 program=\"{exe}\" profile=private,domain");
+            if (add) Netsh($"advfirewall firewall add rule name=\"Rackline - Syslog i trapy SNMP\" dir=in action=allow protocol=UDP localport=514,162,2055,6343 program=\"{exe}\" profile=private,domain");
         }
 
         private static void TryDelete(string path)

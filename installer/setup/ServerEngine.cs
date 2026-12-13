@@ -25,7 +25,7 @@ namespace RacklineSetup
         public const string ExeName = "rackline-server.exe";
         public const string ServiceName = "RacklineServer";
         private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RacklineServer";
-        private static readonly string[] FirewallRules = { "Rackline Server (HTTPS 8743)", "Rackline Server (Syslog 514)", "Rackline Server (SNMP traps 162)" };
+        private static readonly string[] FirewallRules = { "Rackline Server (HTTPS 8743)", "Rackline Server (Syslog 514)", "Rackline Server (SNMP traps 162)", "Rackline Server (NetFlow 2055, sFlow 6343)" };
 
         public static string DefaultFolder =>
             ExistingInstallFolder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), FolderName);
@@ -325,6 +325,7 @@ namespace RacklineSetup
             Run("netsh", $"advfirewall firewall add rule name=\"{FirewallRules[0]}\" dir=in action=allow protocol=TCP localport=8743 program=\"{exe}\" profile=any", null, 15000);
             Run("netsh", $"advfirewall firewall add rule name=\"{FirewallRules[1]}\" dir=in action=allow protocol=UDP localport=514 program=\"{exe}\" profile=any", null, 15000);
             Run("netsh", $"advfirewall firewall add rule name=\"{FirewallRules[2]}\" dir=in action=allow protocol=UDP localport=162 program=\"{exe}\" profile=any", null, 15000);
+            Run("netsh", $"advfirewall firewall add rule name=\"{FirewallRules[3]}\" dir=in action=allow protocol=UDP localport=2055,6343 program=\"{exe}\" profile=any", null, 15000);
         }
 
         /// <summary>Event log source of the service's log (the service account may not create it). Best effort: logging is not worth a failed install.</summary>

@@ -22,6 +22,6 @@ ENV RACKLINE_DATA=/var/lib/rackline \
 USER rackline
 WORKDIR /var/lib/rackline
 VOLUME ["/var/lib/rackline", "/etc/rackline"]
-EXPOSE 8743 514/udp 162/udp
+EXPOSE 8743 514/udp 162/udp 2055/udp 6343/udp
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["/opt/rackline-server/rackline-server", "health"]
 ENTRYPOINT ["/opt/rackline-server/rackline-server"]

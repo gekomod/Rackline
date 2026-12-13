@@ -144,8 +144,8 @@
                     <StackPanel>
                         <Grid>
                             <StackPanel Margin="0,0,120,0">
-                                <TextBlock Text="Syslog i trapy SNMP" Style="{StaticResource CardTitle}"/>
-                                <TextBlock Text="Urządzenia same wysyłają zdarzenia do tego komputera — od razu, bez czekania na odczyt. Trafiają do Zdarzenia; ważne tworzą alerty." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                <TextBlock Text="Syslog, trapy SNMP i przepływy" Style="{StaticResource CardTitle}"/>
+                                <TextBlock Text="Urządzenia same wysyłają zdarzenia do tego komputera — od razu, bez czekania na odczyt. Trafiają do Zdarzenia; ważne tworzą alerty. NetFlow / sFlow z routerów i zapór pokazuje najaktywniejsze hosty na karcie urządzenia (Przepływy)." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                             </StackPanel>
                             <Button Style="{StaticResource BtnBase}" Content="Ustawienia" HorizontalAlignment="Right" VerticalAlignment="Top" Command="{Binding ReceiverSettingsCommand}"/>
                         </Grid>

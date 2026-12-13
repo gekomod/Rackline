@@ -33,6 +33,8 @@ public sealed class EventReceiver : IDisposable
     public event Action? StatusChanged;
     /// <summary>A trap or syslog message raised or resolved an alert (on the owner thread).</summary>
     public event Action? AlertsChanged;
+    /// <summary>3.21: after <see cref="Restart"/> — the flow collector follows the same lifecycle.</summary>
+    public event Action? Restarted;
 
     public EventReceiver(LocalStore store, HistoryStore history, IUiContext ui)
     {
@@ -52,6 +54,7 @@ public sealed class EventReceiver : IDisposable
         else SyslogStatus = L.T("wyłączony");
         if (S.TrapsEnabled) _traps = Listen(S.TrapPort, "Trapy", ReceiveTraps, s => TrapStatus = s);
         else TrapStatus = L.T("wyłączony");
+        Restarted?.Invoke();
         StatusChanged?.Invoke();
     }
 
