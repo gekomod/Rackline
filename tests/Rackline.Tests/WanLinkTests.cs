@@ -63,6 +63,58 @@ public sealed class WanLinkTests : IDisposable
     }
 
     [Fact]
+    public void A_DHCP_WAN_that_lost_its_lease_is_down_not_gone_even_next_to_a_disabled_PPPoE()
+    {
+        var pppoe = J("""[{"name":"pppoe-out1","interface":"ether1","disabled":"true"}]""");
+        var dhcp = J("""[{"interface":"ether1","status":"searching...","disabled":"false"}]""");
+        var w = MikroTikWan.Build(pppoe, dhcp, J("[]"), J("[]"), new List<IfStat>(), Now)!;
+        Assert.Equal("DHCP", w.Kind);
+        Assert.False(w.Up);
+        Assert.Null(w.PublicIp);
+    }
+
+    [Fact]
+    public void PPPoE_over_a_VLAN_watches_the_physical_port_and_finds_the_ONT_there()
+    {
+        var pppoe = J("""[{"name":"pppoe-out1","interface":"vlan35","disabled":"false","running":"true"}]""");
+        var vlans = J("""[{"name":"vlan35","interface":"ether1","vlan-id":"35"}]""");
+        var ifaces = J("""[{"name":"ether1","running":"true","link-downs":"1"},{"name":"vlan35","running":"true","link-downs":"0"},{"name":"pppoe-out1","running":"true","link-downs":"2"}]""");
+        var addresses = J("""[{"address":"192.168.100.2/24","network":"192.168.100.0","interface":"ether1"}]""");
+        var w = MikroTikWan.Build(pppoe, J("[]"), addresses, ifaces, new List<IfStat> { new() { Name = "ether1", SpeedMbps = 1000, OperUp = true } }, Now, vlans)!;
+        Assert.Equal("ether1", w.Port);
+        Assert.Equal(1000, w.PortSpeedMbps);
+        Assert.Equal(1, w.PortLinkDowns);
+        Assert.Equal("192.168.100.1", w.OntIp);
+    }
+
+    [Fact]
+    public void A_gateway_that_never_answers_ping_and_a_new_port_raise_no_lasting_alerts()
+    {
+        var db = new AppDatabase();
+        var d = new Device { Host = "gw", Client = "Biuro" };
+        db.Devices.Add(d);
+        var watch = new WanWatch();
+        void Read(WanStatus? old, WanStatus now, DateTime at) => watch.Check(db, d, old, now, false, (_, _, _) => { }, at);
+        bool Open(string key) => db.Alerts.Any(a => !a.IsResolved && a.Key == key);
+        var t = Now;
+        // Concentrator filters ICMP: 100% from the start is not a fault.
+        var a = Pppoe(1, 100, loss: 100); var b = Pppoe(1, 160, loss: 100);
+        Read(null, a, t); Read(a, b, t.AddMinutes(1)); Read(b, Pppoe(1, 220, loss: 100), t.AddMinutes(2));
+        Assert.False(Open(WanWatch.GatewayLoss));
+
+        // The port moved (ether1 1000 → ether2 100): a new baseline, no "slower port" alert.
+        var p1 = Pppoe(1, 280); var p2 = Pppoe(1, 340, speed: 100); p2.Port = "ether2";
+        Read(b, p1, t.AddMinutes(3)); Read(p1, p2, t.AddMinutes(4));
+        Assert.False(Open(WanWatch.SlowPort));
+        // A lower speed on the same port alerts — and after a day it is the new normal.
+        var p3 = Pppoe(1, 400, speed: 10); p3.Port = "ether2";
+        Read(p2, p3, t.AddMinutes(5));
+        Assert.True(Open(WanWatch.SlowPort));
+        Read(p3, p3, t.AddHours(25)); Read(p3, p3, t.AddHours(26));
+        Assert.False(Open(WanWatch.SlowPort));
+    }
+
+    [Fact]
     public void A_router_without_PPPoE_or_DHCP_client_has_no_WAN_card()
     {
         Assert.Null(MikroTikWan.Build(J("[]"), J("[]"), J("[]"), J("[]"), new List<IfStat>(), Now));

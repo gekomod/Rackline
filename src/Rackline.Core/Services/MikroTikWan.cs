@@ -16,7 +16,8 @@ public static class MikroTikWan
     private static long? N(JsonElement e, string name) => long.TryParse(S(e, name), out var v) ? v : null;
 
     /// <summary>The WAN from the router's menus (null: no enabled PPPoE client and no bound DHCP client).</summary>
-    public static WanStatus? Build(List<JsonElement> pppoe, List<JsonElement> dhcp, List<JsonElement> addresses, List<JsonElement> interfaces, IReadOnlyList<IfStat> stats, DateTime now)
+    public static WanStatus? Build(List<JsonElement> pppoe, List<JsonElement> dhcp, List<JsonElement> addresses, List<JsonElement> interfaces, IReadOnlyList<IfStat> stats, DateTime now,
+        List<JsonElement>? vlans = null)
     {
         JsonElement? If(string? name) => name == null ? null : interfaces.Cast<JsonElement?>().FirstOrDefault(i => S(i!.Value, "name") == name);
         WanStatus? w = null;
@@ -36,13 +37,18 @@ public static class MikroTikWan
                 w.Gateway = S(addr, "network") is { Length: > 0 } peer ? peer : null;
             }
         }
-        else if (dhcp.FirstOrDefault(c => S(c, "disabled") != "true" && S(c, "status") == "bound") is { ValueKind: JsonValueKind.Object } lease)
+        // The enabled DHCP client whatever its state: "searching…" is a WAN that went down, not a router without WAN.
+        else if (dhcp.FirstOrDefault(c => S(c, "disabled") != "true" && S(c, "interface").Length > 0) is { ValueKind: JsonValueKind.Object } lease)
         {
             var port = S(lease, "interface");
-            w = new WanStatus { Kind = "DHCP", Interface = port, Up = true, Port = port.Length > 0 ? port : null,
+            w = new WanStatus { Kind = "DHCP", Interface = port, Up = S(lease, "status") == "bound", Port = port,
                 PublicIp = S(lease, "address").Split('/')[0] is { Length: > 0 } ip ? ip : null, Gateway = S(lease, "gateway") is { Length: > 0 } gw ? gw : null };
         }
         if (w == null) return null;
+
+        // PPPoE / DHCP over a VLAN (common at Polish operators, e.g. vlan35 on ether1): the physical port is the VLAN's parent.
+        for (var hop = 0; hop < 3 && w.Port != null && vlans?.FirstOrDefault(v => S(v, "name") == w.Port) is { ValueKind: JsonValueKind.Object } vlan; hop++)
+            w.Port = S(vlan, "interface") is { Length: > 0 } parent ? parent : w.Port;
 
         if (w.Port != null)
         {
@@ -103,9 +109,10 @@ public static class MikroTikWan
     public static async Task<WanStatus?> CollectAsync(MikroTikRest api, IReadOnlyList<IfStat> stats, CancellationToken ct)
     {
         var pppoe = await api.ListAsync("interface/pppoe-client", ct);
-        var dhcp = pppoe.Count == 0 ? await api.ListAsync("ip/dhcp-client", ct) : new List<JsonElement>();
-        if (pppoe.Count == 0 && dhcp.Count == 0) return null;
-        var w = Build(pppoe, dhcp, await api.ListAsync("ip/address", ct), await api.ListAsync("interface", ct), stats, DateTime.Now);
+        var hasPppoe = pppoe.Any(p => S(p, "disabled") != "true");
+        var dhcp = hasPppoe ? new List<JsonElement>() : await api.ListAsync("ip/dhcp-client", ct);
+        if (!hasPppoe && dhcp.Count == 0) return null;
+        var w = Build(pppoe, dhcp, await api.ListAsync("ip/address", ct), await api.ListAsync("interface", ct), stats, DateTime.Now, await api.ListAsync("interface/vlan", ct));
         if (w == null) return null;
         if (w.Kind == "PPPoE" && w.Up)
             try
@@ -121,7 +128,7 @@ public static class MikroTikWan
             if (host == null || !IPAddress.TryParse(host, out _)) return (null, null);
             try
             {
-                var r = await api.PostAsync("ping", new Dictionary<string, string> { ["address"] = host, ["count"] = "3", ["interval"] = "0.2" }, ct);
+                var r = await api.PostAsync("ping", new Dictionary<string, string> { ["address"] = host, ["count"] = "3", ["interval"] = "200ms" }, ct);
                 return ParsePing(r.ValueKind == JsonValueKind.Array ? r.EnumerateArray().ToList() : new List<JsonElement>());
             }
             catch (RestException) { return (null, null); }

@@ -829,7 +829,7 @@ public sealed class DeviceDetailViewModel : PageViewModel
     public string Headline { get; private set; } = "";
     public Geometry TypeIcon => Res.Geo(DeviceDetailViewModel.IconKey(Device.Type));
     public IReadOnlyList<string> Tabs { get; private set; } = new[] { "Przegląd", "Interfejsy", "Sąsiedzi", "Zdarzenia" };
-    public string Tab { get => _tab; set { if (Set(ref _tab, value)) { OnPropertyChanged(nameof(IsOverview)); OnPropertyChanged(nameof(IsInterfaces)); OnPropertyChanged(nameof(IsEvents)); OnPropertyChanged(nameof(IsNeighbors)); OnPropertyChanged(nameof(IsHardware)); OnPropertyChanged(nameof(IsClients)); OnPropertyChanged(nameof(IsUpdates)); OnPropertyChanged(nameof(IsNet)); OnPropertyChanged(nameof(IsFirmware)); OnPropertyChanged(nameof(IsMtTools)); OnPropertyChanged(nameof(IsMtSystem)); OnPropertyChanged(nameof(IsFlows));
+    public string Tab { get => _tab; set { if (Set(ref _tab, value)) { OnPropertyChanged(nameof(IsOverview)); OnPropertyChanged(nameof(IsInterfaces)); OnPropertyChanged(nameof(IsEvents)); OnPropertyChanged(nameof(IsNeighbors)); OnPropertyChanged(nameof(IsHardware)); OnPropertyChanged(nameof(IsClients)); OnPropertyChanged(nameof(IsUpdates)); OnPropertyChanged(nameof(IsNet)); OnPropertyChanged(nameof(IsFirmware)); OnPropertyChanged(nameof(IsMtTools)); OnPropertyChanged(nameof(IsMtSystem)); OnPropertyChanged(nameof(IsFlows)); if (value == "Zdarzenia") _ = LoadLogsAsync();
                 Traffic.Active = value == "Klienci";
                 if (IsFlows) Flows.Show();
                 if (IsFirmware) Firmware?.Show();
@@ -1401,6 +1401,25 @@ public sealed class DeviceDetailViewModel : PageViewModel
     public bool IsEvents => Tab == "Zdarzenia";
     /// <summary>3.23: Syslog from this device arrived in the last 7 days.</summary>
     public bool HasLogs { get; private set; }
+    private List<EventEntry> _logs = new();
+    private DateTime? _logsAt;
+
+    private async Task LoadLogsAsync()
+    {
+        _logsAt = DateTime.Now;
+        var host = Device.Host;
+        var history = Hub.History;
+        var logs = await Task.Run(() =>
+        {
+            var list = new List<EventEntry>();
+            foreach (var kind in new[] { "syslog", "trap", "wan" })
+                try { list.AddRange(history.Events(DateTime.Now.AddDays(-7), DateTime.Now.AddMinutes(1), host, kind, limit: 40)); }
+                catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException or InvalidOperationException or System.Net.Http.HttpRequestException or TaskCanceledException) { }
+            return list.OrderByDescending(e => e.Time).Take(40).ToList();
+        });
+        _logs = logs;
+        Rebuild();
+    }
     public bool CanLogExport => CanChange && !Device.IsDemo && LogExport.Kind(Device) != null;
     public string LogsNote => HasLogs ? "" : CanLogExport
         ? L.T("Brak logów z tego urządzenia w ostatnich 7 dniach. „Włącz wysyłanie logów” ustawi zdalny Syslog na routerze.")
@@ -1676,9 +1695,9 @@ public sealed class DeviceDetailViewModel : PageViewModel
 
         BuildWan(live);
         // 3.23: the device's own logs (Syslog, traps, WAN link) from the timeline, with the alerts.
-        List<EventEntry> logs;
-        try { logs = Hub.History.Events(DateTime.Now.AddDays(-7), DateTime.Now.AddMinutes(1), d.Host, limit: 200).Where(e => e.Kind is "syslog" or "trap" or "wan").Take(40).ToList(); }
-        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException or InvalidOperationException) { logs = new(); }
+        // Loaded in the background when the tab is open (in remote mode the history is an HTTP call — never on the UI thread).
+        if (IsEvents && (_logsAt is not { } at || DateTime.Now - at > TimeSpan.FromSeconds(30))) _ = LoadLogsAsync();
+        var logs = _logs;
         HasLogs = logs.Any(e => e.Kind == "syslog");
         Events = logs.Select(e => (When: e.Time, Ev: new DeviceEvent { Time = e.Time.ToString("dd.MM HH:mm:ss"), Message = $"{EventKind(e.Kind)} · {e.Message}" }))
             .Concat(Db.Alerts.Where(a => a.Host == d.Host).Take(12)

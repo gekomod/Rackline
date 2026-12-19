@@ -64,5 +64,6 @@
  "Port {0}: {1} Mb/s": "Port {0}: {1} Mb/s",
  "Straty do bramy operatora ({0}%)": "Loss to the operator gateway ({0}%)",
  "Ping z routera do {0}: strata {1}% w dwóch kolejnych odczytach — problem po stronie linii lub operatora": "Ping from the router to {0}: {1}% loss in two readings in a row — a problem on the line or at the operator",
- "Strata do bramy {0}%": "Loss to the gateway {0}%"
+ "Strata do bramy {0}%": "Loss to the gateway {0}%",
+ "Sesja {0} zerwana{1}": "{0} session dropped{1}"
 }

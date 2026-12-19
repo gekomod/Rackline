@@ -438,6 +438,12 @@ public sealed class CollectorClient
             using var rr = await _http.PostAsJsonAsync("api/collector/report", report, CollectorApi.Json, ct);
             rr.EnsureSuccessStatusCode();
         }
+        catch (HttpRequestException ex) when (ex.StatusCode is { } code && (int)code is >= 400 and < 500 && code != System.Net.HttpStatusCode.Unauthorized)
+        {
+            // Refused for good (too large, malformed): sending the same events again would block every next report.
+            if (captured.Count > 0) _log.WriteLine($"{DateTime.Now:HH:mm:ss} report refused ({(int)code}) — {captured.Count} Syslog / trap events dropped");
+            throw;
+        }
         catch { Events.Return(captured); throw; }   // the logs wait for the next report
         var ok = report.Readings.Count(x => x.Live != null || x.PingOk);
         _log.WriteLine($"{DateTime.Now:HH:mm:ss} {config.Company}: {ok}/{report.Readings.Count} devices answered" + (speed is { Ok: true } ? $", speed ↓{speed.DownBps / 1e6:0} ↑{speed.UpBps / 1e6:0} Mb/s" : ""));

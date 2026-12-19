@@ -33,7 +33,8 @@ public static class LogExport
     /// </summary>
     public static IReadOnlyList<string> MikroTik(string target, int port) => new[]
     {
-        $"/system logging remove [find action=\"{ActionName}\"]",
+        // "find action=…" fails while no action of that name exists yet (first run) — check each rule instead.
+        $":foreach i in=[/system logging find] do={{:if ([/system logging get $i action]=\"{ActionName}\") do={{/system logging remove $i}}}}",
         $"/system logging action remove [find name=\"{ActionName}\"]",
         $"/system logging action add name={ActionName} target=remote remote={target} remote-port={port} bsd-syslog=yes syslog-severity=auto",
         $"/system logging add topics=critical action={ActionName}",
@@ -63,7 +64,8 @@ public static class LogExport
         }
         var action = Exec($"/system logging action print terse where name=\"{ActionName}\"");
         var rules = Exec($"/system logging print terse where action=\"{ActionName}\"");
-        var ok = action.Contains($"remote={target}", StringComparison.Ordinal) && action.Contains($"remote-port={port}", StringComparison.Ordinal)
+        var ok = action.Contains($"remote={target}", StringComparison.Ordinal)
+                 && (action.Contains($"remote-port={port}", StringComparison.Ordinal) || port == 514 && !action.Contains("remote-port=", StringComparison.Ordinal))
                  && Regex.Matches(rules, $@"action={ActionName}\b").Count >= 4;
         return ok
             ? new FlowExport.Result(true, L.T($"Wysyłanie logów włączone: {target}:{port} (RouterOS {version.Trim()})."), log.ToString())

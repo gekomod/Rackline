@@ -37,10 +37,11 @@ public sealed class EventCapture : IDisposable
         if (_listening == want) return;
         _syslog?.Dispose(); _traps?.Dispose();
         _syslog = _traps = null;
-        _listening = want;
         var parts = new List<string>();
         if (syslog) _syslog = Open(syslogPort, "Syslog", parts, Syslog);
         if (traps) _traps = Open(trapPort, L.T("trapy"), parts, Traps);
+        // A port that could not be opened (busy at start) is tried again with the next round.
+        _listening = (!syslog || _syslog != null) && (!traps || _traps != null) ? want : null;
         Status = parts.Count > 0 ? string.Join(" · ", parts) : L.T("wyłączony");
     }
 
@@ -126,12 +127,18 @@ public sealed class EventCapture : IDisposable
     }
 
     /// <summary>Takes up to <paramref name="max"/> waiting events, the oldest first.</summary>
-    public List<CapturedEvent> Take(int max = 2000)
+    /// <param name="maxChars">Size limit of one report (base64 characters) — a report the server cannot accept would block the next ones.</param>
+    public List<CapturedEvent> Take(int max = 2000, int maxChars = 4_000_000)
     {
         lock (_gate)
         {
             var list = new List<CapturedEvent>(Math.Min(max, _pending.Count));
-            while (list.Count < max && _pending.First is { } first) { list.Add(first.Value); _pending.RemoveFirst(); }
+            var chars = 0;
+            while (list.Count < max && _pending.First is { } first && (list.Count == 0 || chars + first.Value.Data.Length <= maxChars))
+            {
+                chars += first.Value.Data.Length;
+                list.Add(first.Value); _pending.RemoveFirst();
+            }
             return list;
         }
     }

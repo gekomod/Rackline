@@ -19,6 +19,10 @@ public sealed class WanWatch
     {
         public readonly List<DateTime> Drops = new();
         public long MaxSpeed;
+        public string? SpeedPort;
+        public DateTime? SlowSince;
+        /// <summary>The gateway answered ping at least once — many concentrators never do (100% loss is then not a fault).</summary>
+        public bool GatewayAnswers;
     }
     private readonly Dictionary<string, State> _state = new();
 
@@ -27,7 +31,12 @@ public sealed class WanWatch
     {
         if (now == null) return;
         var time = at ?? DateTime.Now;
-        if (!_state.TryGetValue(d.Host, out var st)) _state[d.Host] = st = new State();
+        if (!_state.TryGetValue(d.Host, out var st))
+        {
+            if (_state.Count > db.Devices.Count + 20)
+                foreach (var gone in _state.Keys.Where(h => !db.Devices.Any(x => x.Host == h)).ToList()) _state.Remove(gone);
+            _state[d.Host] = st = new State();
+        }
         st.Drops.RemoveAll(t => time - t > TimeSpan.FromHours(1));
         var name = now.Kind == "PPPoE" ? "PPPoE" : "WAN";
 
@@ -40,7 +49,7 @@ public sealed class WanWatch
             {
                 for (var i = 0; i < Math.Min(drops, 10); i++) st.Drops.Add(time);
                 var lasted = old.SessionSeconds is { } ls ? L.T($" — trwała {Format.Minutes(ls / 60.0)}") : "";
-                evt(StatusKind.Warn, drops == 1 ? L.T($"Sesja {name} zerwana i wznowiona{lasted}") : L.T($"Sesja {name} zerwana {drops}×"),
+                evt(StatusKind.Warn, drops > 1 ? L.T($"Sesja {name} zerwana {drops}×") : now.Up ? L.T($"Sesja {name} zerwana i wznowiona{lasted}") : L.T($"Sesja {name} zerwana{lasted}"),
                     now.Reconnects is { } total ? L.T($"{now.Interface}: zerwań od uruchomienia routera {total}") : now.Interface);
             }
             if (old.Up && !now.Up) evt(StatusKind.Down, L.T($"Brak sesji {name} ({now.Interface})"), null);
@@ -67,16 +76,23 @@ public sealed class WanWatch
 
         if (now.PortSpeedMbps is { } speed && speed > 0)
         {
+            // The baseline belongs to one port; a lower speed that stays for a day (new ONT, port set on purpose) becomes the new normal.
+            if (st.SpeedPort != now.Port) { st.SpeedPort = now.Port; st.MaxSpeed = 0; st.SlowSince = null; }
             if (speed > st.MaxSpeed) st.MaxSpeed = speed;
+            if (speed < st.MaxSpeed && st.SlowSince is { } since && time - since > TimeSpan.FromHours(24)) { st.MaxSpeed = speed; st.SlowSince = null; }
             if (speed < st.MaxSpeed)
+            {
+                st.SlowSince ??= time;
                 Alerts.Raise(db, d, StatusKind.Warn, SlowPort, L.T($"Port {now.Port} pracuje z prędkością {speed} Mb/s (było {st.MaxSpeed})"),
                     L.T("Spadek prędkości portu do ONT / modemu: zwykle kabel, wtyczka albo port w ONT"));
-            else Alerts.Resolve(db, d, SlowPort, L.T($"Port {now.Port}: {speed} Mb/s"));
+            }
+            else { st.SlowSince = null; Alerts.Resolve(db, d, SlowPort, L.T($"Port {now.Port}: {speed} Mb/s")); }
         }
 
         if (now.GatewayLoss is { } loss)
         {
-            if (loss >= 30 && old?.GatewayLoss is >= 30)
+            if (loss < 100) st.GatewayAnswers = true;
+            if (loss >= 30 && old?.GatewayLoss is >= 30 && st.GatewayAnswers)
                 Alerts.Raise(db, d, StatusKind.Warn, GatewayLoss, L.T($"Straty do bramy operatora ({loss:0}%)"),
                     L.T($"Ping z routera do {now.Gateway}: strata {loss:0}% w dwóch kolejnych odczytach — problem po stronie linii lub operatora"));
             else if (loss < 10) Alerts.Resolve(db, d, GatewayLoss, L.T($"Strata do bramy {loss:0}%"));

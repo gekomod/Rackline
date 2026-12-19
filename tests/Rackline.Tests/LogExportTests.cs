@@ -20,6 +20,9 @@ public sealed class LogExportTests
         {
             Commands.Add(c);
             if (Refuse != null && c.StartsWith(Refuse)) return "failure: not enough permissions";
+            // Real RouterOS: an action name that does not exist (yet) is refused inside "find action=…".
+            if (c.Contains("find action=\"rackline\"") && !Actions.Any(a => a.Contains("name=rackline "))) return "input does not match any value of action";
+            if (c.StartsWith(":foreach i in=[/system logging find]") && c.Contains("=\"rackline\"")) { Rules.RemoveAll(r => r.EndsWith("action=rackline")); return ""; }
             if (c.StartsWith(":put [/system resource get version]")) return Version + "\n";
             if (c.StartsWith("/system logging action remove")) { Actions.RemoveAll(a => a.Contains("name=rackline ")); return ""; }
             if (c.StartsWith("/system logging action add")) { Actions.Add(c["/system logging action add ".Length..] + " "); return ""; }
@@ -87,5 +90,30 @@ public sealed class LogExportTests
         var cisco = new Device { Host = "sw", Ip = "10.0.0.2", Type = DeviceType.Switch, SysDescr = "Cisco IOS Software" };
         Assert.Null(LogExport.Kind(cisco));
         Assert.NotNull(LogExport.WhyNot(cisco, cred));
+    }
+}
+
+/// <summary>3.23: the collector's Syslog / trap buffer.</summary>
+public sealed class EventCaptureTests
+{
+    [Fact]
+    public void A_busy_port_is_tried_again_and_a_report_is_cut_by_size()
+    {
+        using var busy = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Any, 0));
+        var port = ((System.Net.IPEndPoint)busy.Client.LocalEndPoint!).Port;
+        using var c = new EventCapture();
+        c.Listen(true, port, false, 162);
+        Assert.Contains("zajęty", c.Status);
+        busy.Dispose();
+        c.Listen(true, port, false, 162);   // same settings: opened now that the port is free
+        Assert.Contains($"UDP {port}", c.Status);
+        Assert.DoesNotContain("zajęty", c.Status);
+
+        var big = new string('A', 3000);
+        c.Return(Enumerable.Range(0, 10).Select(i => new CapturedEvent("syslog", "10.0.0.1", i, big)).ToList());
+        var first = c.Take(maxChars: 7000);
+        Assert.Equal(2, first.Count);
+        Assert.Equal(new long[] { 0, 1 }, first.Select(e => e.T));
+        Assert.Equal(8, c.Pending);
     }
 }
