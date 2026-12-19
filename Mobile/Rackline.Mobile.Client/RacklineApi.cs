@@ -40,7 +40,8 @@ public sealed class RacklineApi(HttpClient http)
     public Task PollAsync(CancellationToken ct = default) =>
         SendAsync<object>(HttpMethod.Post, "/api/poll", null, ct);
 
-    private static string Stamp(DateTime t) => Uri.EscapeDataString(t.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture));
+    // "O" carries the offset (or Z), so a server in another time zone (the cloud in UTC) reads the same instant.
+    private static string Stamp(DateTime t) => Uri.EscapeDataString(t.ToString("O", CultureInfo.InvariantCulture));
 
     private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken ct, bool authorized = true)
     {

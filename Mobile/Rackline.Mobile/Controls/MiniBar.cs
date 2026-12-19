@@ -17,12 +17,12 @@ public sealed class MiniBar : GraphicsView, IDrawable
         Drawable = this;
         HeightRequest = 5;
         BackgroundColor = Colors.Transparent;
-        if (Application.Current != null) Application.Current.RequestedThemeChanged += (_, _) => Invalidate();
+        ThemeWatch.WhileLoaded(this, Invalidate);
     }
 
     public void Draw(ICanvas canvas, RectF rect)
     {
-        var dark = Application.Current?.RequestedTheme == AppTheme.Dark;
+        var dark = ThemeWatch.Dark;
         var r = rect.Height / 2;
         canvas.FillColor = Color.FromArgb(dark ? "#2B313C" : "#EEF0F4");
         canvas.FillRoundedRectangle(rect, r);

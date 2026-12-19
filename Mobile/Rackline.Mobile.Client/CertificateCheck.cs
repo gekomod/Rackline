@@ -23,6 +23,16 @@ public static class CertificateCheck
         return CryptographicOperations.FixedTimeEquals(actual, expected);
     }
 
+    /// <summary>
+    /// What to offer when <paramref name="server"/> presents a certificate the phone rejects: the cloud has a public certificate,
+    /// so never trust another one; a pin that differs means the certificate changed (a reinstall — or an interception).
+    /// </summary>
+    public static TrustOffer Offer(string server, string? pinned, string fingerprint)
+    {
+        if (ServerAddress.IsCloud(new Uri(server))) return TrustOffer.Never;
+        return string.IsNullOrWhiteSpace(pinned) ? TrustOffer.FirstUse : TrustOffer.Changed;
+    }
+
     /// <summary>"ABCDEF…" → "AB:CD:EF:…" for comparing by eye.</summary>
     public static string Display(string fingerprint) =>
         string.Join(":", fingerprint.ToUpperInvariant().Chunk(2).Select(c => new string(c)));
@@ -48,3 +58,5 @@ public sealed class UntrustedCertificateException(string message, string fingerp
 {
     public string Fingerprint { get; } = fingerprint;
 }
+
+public enum TrustOffer { FirstUse, Changed, Never }

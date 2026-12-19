@@ -52,11 +52,15 @@ public sealed partial class AlertsViewModel : ObservableObject
         {
             List<EventEntry>? list = null;
             var now = DateTime.Now;
-            error = await _session.RunAsync(async () => list = await _session.Api.EventsAsync(now.AddHours(-24), now, 200));
-            if (list != null)
+            error = await _session.RunAsync(async () =>
+            {
+                if (_session.Last == null) await _session.RefreshAsync();   // the summary says which devices this user may see
+                list = await _session.Api.EventsAsync(now.AddHours(-24), now, 200);
+            });
+            if (list != null && _session.Last is { } seen)
             {
                 Events.Clear();
-                foreach (var e in list.OrderByDescending(e => e.Time)) Events.Add(e);
+                foreach (var e in DeviceFilter.Events(list, seen.DeviceList).OrderByDescending(e => e.Time)) Events.Add(e);
                 EventsEmpty = Events.Count == 0;
             }
         }

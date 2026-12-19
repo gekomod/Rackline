@@ -47,8 +47,13 @@ public sealed partial class LoginViewModel(Session session) : ObservableObject
         catch (UntrustedCertificateException ex)
         {
             Busy = false;
-            var trust = await Shell.Current.DisplayAlertAsync(Strings.Get("TrustTitle"),
-                Strings.Get("TrustBody", CertificateCheck.Display(ex.Fingerprint)), Strings.Get("Trust"), Strings.Get("Cancel"));
+            var server = ServerAddress.Normalize(Server);
+            var offer = CertificateCheck.Offer(server, Session.PinFor(new Uri(server)), ex.Fingerprint);
+            if (offer == TrustOffer.Never) { Error = ex.Message; return; }
+            var fingerprint = CertificateCheck.Display(ex.Fingerprint);
+            var trust = offer == TrustOffer.Changed
+                ? await Shell.Current.DisplayAlertAsync(Strings.Get("ChangedTitle"), Strings.Get("ChangedBody", fingerprint), Strings.Get("TrustNew"), Strings.Get("Cancel"))
+                : await Shell.Current.DisplayAlertAsync(Strings.Get("TrustTitle"), Strings.Get("TrustBody", fingerprint), Strings.Get("Trust"), Strings.Get("Cancel"));
             if (!trust) { Error = ex.Message; return; }
             Session.Trust(Server, ex.Fingerprint);
             await SignInAsync();

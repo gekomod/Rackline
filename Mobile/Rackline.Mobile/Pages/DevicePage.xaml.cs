@@ -17,13 +17,13 @@ public partial class DevicePage : RefreshingPage
         {
             if (e.PropertyName == nameof(DeviceViewModel.Samples)) Redraw();
         };
-        if (Application.Current != null) Application.Current.RequestedThemeChanged += (_, _) => Redraw();
+        Controls.ThemeWatch.WhileLoaded(this, Redraw);
     }
 
     private void Redraw()
     {
         _chart.Samples = _vm.Samples;
-        _chart.Dark = Application.Current?.RequestedTheme == AppTheme.Dark;
+        _chart.Dark = Controls.ThemeWatch.Dark;
         Chart.Invalidate();
     }
 

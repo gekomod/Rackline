@@ -17,6 +17,7 @@ public class ApiException(string message, int? status = null, string? reason = n
         ["format"] = ("Nieoczekiwana odpowiedź serwera. Czy to na pewno adres Rackline Server?", "Unexpected server response. Is this a Rackline Server address?"),
         ["expired"] = ("Sesja wygasła — zaloguj się ponownie.", "Your session has expired — please sign in again."),
         ["certificate"] = ("Serwer przedstawił certyfikat, którego telefon nie zna. Porównaj odcisk z wynikiem polecenia rackline-server id.", "The server presented a certificate the phone does not know. Compare the fingerprint with the output of rackline-server id."),
+        ["cleartext"] = ("Bez szyfrowania (http://) można łączyć się tylko z serwerem w sieci lokalnej. Użyj https://.", "Unencrypted (http://) connections are allowed only to a server in the local network. Use https://."),
         ["address"] = ("Podaj poprawny adres serwera, np. https://cloud.rackline.pl.", "Enter a valid server address, e.g. https://cloud.rackline.pl."),
     };
 

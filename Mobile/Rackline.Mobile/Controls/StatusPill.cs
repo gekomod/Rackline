@@ -27,7 +27,7 @@ public sealed class StatusPill : Border
         VerticalOptions = LayoutOptions.Center;
         HorizontalOptions = LayoutOptions.Start;
         BuildContent();
-        if (Application.Current != null) Application.Current.RequestedThemeChanged += (_, _) => Dispatcher.Dispatch(Update);
+        ThemeWatch.WhileLoaded(this, Update);
     }
 
     private void BuildContent()

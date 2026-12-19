@@ -19,4 +19,13 @@ public static class DeviceFilter
 
     public static IReadOnlyList<string> Clients(IEnumerable<WebDevice> devices) =>
         devices.Select(d => d.Client).Where(c => c.Length > 0).Distinct().Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+    /// <summary>
+    /// Only events of devices the summary shows: /api/history/events is not scoped to the user's clients on the server,
+    /// the summary is.
+    /// </summary>
+    public static List<EventEntry> Events(IEnumerable<EventEntry> events, IEnumerable<WebDevice> devices)
+    {
+        var hosts = devices.Select(d => d.Host).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return events.Where(e => hosts.Contains(e.Host)).ToList();
+    }
 }
