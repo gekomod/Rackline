@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:RefreshingPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Rackline.Mobile.ViewModels"
+             xmlns:c="clr-namespace:Rackline.Mobile.Client;assembly=Rackline.Mobile.Client"
+             xmlns:loc="clr-namespace:Rackline.Mobile.Services"
+             xmlns:pages="clr-namespace:Rackline.Mobile.Pages"
+             x:Class="Rackline.Mobile.Pages.DashboardPage"
+             x:DataType="vm:DashboardViewModel"
+             Title="{loc:Tr Devices}">
+    <pages:RefreshingPage.ToolbarItems>
+        <ToolbarItem Text="{loc:Tr SignOut}" Order="Secondary" Command="{Binding SignOutCommand}" />
+    </pages:RefreshingPage.ToolbarItems>
+
+    <Grid RowDefinitions="Auto,Auto,Auto,*" Padding="16,8,16,0" RowSpacing="8">
+        <!-- Counters -->
+        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+            <Border Style="{StaticResource Card}">
+                <VerticalStackLayout>
+                    <Label Text="{Binding Ok}" FontSize="26" FontFamily="OpenSansSemibold" TextColor="#12B76A" />
+                    <Label Text="{loc:Tr Ok}" Style="{StaticResource Caption}" />
+                </VerticalStackLayout>
+            </Border>
+            <Border Grid.Column="1" Style="{StaticResource Card}">
+                <VerticalStackLayout>
+                    <Label Text="{Binding Warn}" FontSize="26" FontFamily="OpenSansSemibold" TextColor="#F79009" />
+                    <Label Text="{loc:Tr Warn}" Style="{StaticResource Caption}" />
+                </VerticalStackLayout>
+            </Border>
+            <Border Grid.Column="2" Style="{StaticResource Card}">
+                <VerticalStackLayout>
+                    <Label Text="{Binding Down}" FontSize="26" FontFamily="OpenSansSemibold" TextColor="#F04438" />
+                    <Label Text="{loc:Tr Down}" Style="{StaticResource Caption}" />
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
+
+        <!-- Filters -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <SearchBar Text="{Binding Search}" Placeholder="{loc:Tr Search}" />
+            <Picker Grid.Column="1" ItemsSource="{Binding Clients}" SelectedItem="{Binding SelectedClient}" MinimumWidthRequest="130" />
+        </Grid>
+
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
+            <Label Text="{Binding Error}" TextColor="#F04438" IsVisible="{Binding Error, Converter={StaticResource HasText}}" />
+            <Label Grid.Column="1" Text="{Binding Updated}" Style="{StaticResource Caption}" />
+        </Grid>
+
+        <!-- Devices: down first (the server's order) -->
+        <RefreshView Grid.Row="3" IsRefreshing="{Binding Refreshing}" Command="{Binding RefreshCommand}">
+            <CollectionView ItemsSource="{Binding Devices}" SelectionMode="None">
+                <CollectionView.EmptyView>
+                    <Label Text="{loc:Tr NoDevices}" Style="{StaticResource Caption}" HorizontalOptions="Center" Margin="0,40" />
+                </CollectionView.EmptyView>
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="c:WebDevice">
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,8">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:DashboardViewModel}}, Path=OpenCommand, x:DataType=vm:DashboardViewModel}" CommandParameter="{Binding .}" />
+                            </Border.GestureRecognizers>
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                <Ellipse WidthRequest="12" HeightRequest="12" VerticalOptions="Center" Fill="{Binding Status, Converter={StaticResource StatusColor}}" />
+                                <VerticalStackLayout Grid.Column="1">
+                                    <Label Text="{Binding Host}" FontFamily="OpenSansSemibold" LineBreakMode="TailTruncation" />
+                                    <Label Style="{StaticResource Caption}" LineBreakMode="TailTruncation">
+                                        <Label.FormattedText>
+                                            <FormattedString>
+                                                <Span Text="{Binding Client}" />
+                                                <Span Text=" · " />
+                                                <Span Text="{Binding Ip}" />
+                                            </FormattedString>
+                                        </Label.FormattedText>
+                                    </Label>
+                                </VerticalStackLayout>
+                                <VerticalStackLayout Grid.Column="2" VerticalOptions="Center">
+                                    <Label HorizontalTextAlignment="End" Style="{StaticResource Caption}">
+                                        <Label.FormattedText>
+                                            <FormattedString>
+                                                <Span Text="CPU " />
+                                                <Span Text="{Binding Cpu, Converter={StaticResource Fmt}, ConverterParameter=percent}" />
+                                            </FormattedString>
+                                        </Label.FormattedText>
+                                    </Label>
+                                    <Label HorizontalTextAlignment="End" Style="{StaticResource Caption}">
+                                        <Label.FormattedText>
+                                            <FormattedString>
+                                                <Span Text="RAM " />
+                                                <Span Text="{Binding Mem, Converter={StaticResource Fmt}, ConverterParameter=percent}" />
+                                            </FormattedString>
+                                        </Label.FormattedText>
+                                    </Label>
+                                </VerticalStackLayout>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </RefreshView>
+    </Grid>
+</pages:RefreshingPage>

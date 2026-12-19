@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:RefreshingPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Rackline.Mobile.ViewModels"
+             xmlns:c="clr-namespace:Rackline.Mobile.Client;assembly=Rackline.Mobile.Client"
+             xmlns:loc="clr-namespace:Rackline.Mobile.Services"
+             xmlns:pages="clr-namespace:Rackline.Mobile.Pages"
+             x:Class="Rackline.Mobile.Pages.AlertsPage"
+             x:DataType="vm:AlertsViewModel"
+             Title="{loc:Tr Alerts}">
+    <Grid RowDefinitions="Auto,Auto,*" Padding="16,8,16,0" RowSpacing="8">
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+            <Button Text="{loc:Tr Open}" Command="{Binding TabCommand}" CommandParameter="open">
+                <Button.Triggers>
+                    <DataTrigger TargetType="Button" Binding="{Binding ShowOpen}" Value="False">
+                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=#EAECF0, Dark=#344054}" />
+                        <Setter Property="TextColor" Value="{AppThemeBinding Light=#344054, Dark=#EAECF0}" />
+                    </DataTrigger>
+                </Button.Triggers>
+            </Button>
+            <Button Grid.Column="1" Text="{loc:Tr Events}" Command="{Binding TabCommand}" CommandParameter="events">
+                <Button.Triggers>
+                    <DataTrigger TargetType="Button" Binding="{Binding ShowEvents}" Value="False">
+                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=#EAECF0, Dark=#344054}" />
+                        <Setter Property="TextColor" Value="{AppThemeBinding Light=#344054, Dark=#EAECF0}" />
+                    </DataTrigger>
+                </Button.Triggers>
+            </Button>
+        </Grid>
+
+        <Label Grid.Row="1" Text="{Binding Error}" TextColor="#F04438" IsVisible="{Binding Error, Converter={StaticResource HasText}}" />
+
+        <RefreshView Grid.Row="2" IsRefreshing="{Binding Refreshing}" Command="{Binding RefreshCommand}">
+            <Grid>
+                <CollectionView ItemsSource="{Binding Open}" IsVisible="{Binding ShowOpen}" SelectionMode="None">
+                    <CollectionView.EmptyView>
+                        <Label Text="{loc:Tr NoAlerts}" Style="{StaticResource Caption}" HorizontalOptions="Center" Margin="0,40" />
+                    </CollectionView.EmptyView>
+                    <CollectionView.ItemTemplate>
+                        <DataTemplate x:DataType="c:WebAlert">
+                            <Border Style="{StaticResource Card}" Margin="0,0,0,8">
+                                <Grid ColumnDefinitions="4,*" ColumnSpacing="12">
+                                    <BoxView Color="{Binding Severity, Converter={StaticResource StatusColor}}" CornerRadius="2" />
+                                    <VerticalStackLayout Grid.Column="1" Spacing="2">
+                                        <Label Text="{Binding Message}" FontFamily="OpenSansSemibold" />
+                                        <Label Style="{StaticResource Caption}">
+                                            <Label.FormattedText>
+                                                <FormattedString>
+                                                    <Span Text="{Binding Host}" />
+                                                    <Span Text=" · " />
+                                                    <Span Text="{Binding Client}" />
+                                                    <Span Text=" · " />
+                                                    <Span Text="{Binding Time}" />
+                                                </FormattedString>
+                                            </Label.FormattedText>
+                                        </Label>
+                                    </VerticalStackLayout>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </CollectionView.ItemTemplate>
+                </CollectionView>
+
+                <CollectionView ItemsSource="{Binding Events}" IsVisible="{Binding ShowEvents}" SelectionMode="None">
+                    <CollectionView.EmptyView>
+                        <Label Text="{loc:Tr NoEvents}" Style="{StaticResource Caption}" HorizontalOptions="Center" Margin="0,40" />
+                    </CollectionView.EmptyView>
+                    <CollectionView.ItemTemplate>
+                        <DataTemplate x:DataType="c:EventEntry">
+                            <Border Style="{StaticResource Card}" Margin="0,0,0,8">
+                                <Grid ColumnDefinitions="4,*" ColumnSpacing="12">
+                                    <BoxView Color="{Binding Severity, Converter={StaticResource StatusColor}}" CornerRadius="2" />
+                                    <VerticalStackLayout Grid.Column="1" Spacing="2">
+                                        <Label Text="{Binding Message}" />
+                                        <Label Style="{StaticResource Caption}">
+                                            <Label.FormattedText>
+                                                <FormattedString>
+                                                    <Span Text="{Binding Time, StringFormat='{0:dd.MM HH:mm}'}" />
+                                                    <Span Text=" · " />
+                                                    <Span Text="{Binding Host}" />
+                                                    <Span Text=" · " />
+                                                    <Span Text="{Binding Kind}" />
+                                                </FormattedString>
+                                            </Label.FormattedText>
+                                        </Label>
+                                    </VerticalStackLayout>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </CollectionView.ItemTemplate>
+                </CollectionView>
+            </Grid>
+        </RefreshView>
+    </Grid>
+</pages:RefreshingPage>

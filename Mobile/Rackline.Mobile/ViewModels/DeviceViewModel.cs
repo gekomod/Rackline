@@ -1,0 +1,88 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Rackline.Mobile.Client;
+using Rackline.Mobile.Services;
+
+namespace Rackline.Mobile.ViewModels;
+
+public sealed partial class DeviceViewModel(Session session) : ObservableObject, IQueryAttributable
+{
+    [ObservableProperty] private string _host = "";
+    [ObservableProperty] private WebDevice? _device;
+    [ObservableProperty] private int _minutes = 60;
+    [ObservableProperty] private IReadOnlyList<MetricSample> _samples = [];
+    [ObservableProperty] private string _message = "";
+    [ObservableProperty] private bool _messageIsError;
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(PollCommand))] private bool _busy;
+
+    public bool HasTop => Device?.Top.Count > 0;
+    public bool IsHour => Minutes == 60;
+    public bool IsDay => Minutes == 1440;
+
+    partial void OnDeviceChanged(WebDevice? value) => OnPropertyChanged(nameof(HasTop));
+    partial void OnMinutesChanged(int value) { OnPropertyChanged(nameof(IsHour)); OnPropertyChanged(nameof(IsDay)); }
+
+    public void ApplyQueryAttributes(IDictionary<string, object> query)
+    {
+        if (query.TryGetValue("host", out var h)) Host = h as string ?? "";
+        Pick();
+    }
+
+    public async Task AppearAsync() => await LoadHistoryAsync();
+
+    public async Task RefreshAsync()
+    {
+        var error = await session.RunAsync(session.RefreshAsync);
+        Pick();
+        await LoadHistoryAsync(error);
+    }
+
+    [RelayCommand]
+    private async Task RangeAsync(string minutes)
+    {
+        Minutes = int.Parse(minutes, System.Globalization.CultureInfo.InvariantCulture);
+        await LoadHistoryAsync();
+    }
+
+    private bool CanPoll() => !Busy;
+
+    [RelayCommand(CanExecute = nameof(CanPoll))]
+    private async Task PollAsync()
+    {
+        Busy = true;
+        try
+        {
+            var error = await session.RunAsync(() => session.Api.PollAsync());
+            Show(error ?? Strings.Get("PollStarted"), error != null);
+            if (error == null)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5));
+                await RefreshAsync();
+            }
+        }
+        finally { Busy = false; }
+    }
+
+    private void Pick()
+    {
+        Device = session.Last?.DeviceList.FirstOrDefault(d => d.Host == Host);
+        if (Device == null && session.Last != null) Show(Strings.Get("DeviceGone"), true);
+    }
+
+    private async Task LoadHistoryAsync(string? earlierError = null)
+    {
+        if (Host.Length == 0) return;
+        var minutes = Minutes;
+        List<MetricSample>? list = null;
+        var error = await session.RunAsync(async () => list = await session.Api.HistoryAsync(Host, minutes)) ?? earlierError;
+        if (list != null && minutes == Minutes) Samples = list;   // a failed request keeps the chart; a late answer for the other range is dropped
+        if (error != null) Show(error, true);
+        else if (MessageIsError) Show("", false);
+    }
+
+    private void Show(string text, bool error)
+    {
+        Message = text;
+        MessageIsError = error;
+    }
+}

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Rackline.Mobile.ViewModels"
+             xmlns:loc="clr-namespace:Rackline.Mobile.Services"
+             x:Class="Rackline.Mobile.Pages.LoginPage"
+             x:DataType="vm:LoginViewModel">
+    <ScrollView>
+        <VerticalStackLayout Padding="28,64,28,28" Spacing="14" MaximumWidthRequest="460">
+            <Border WidthRequest="64" HeightRequest="64" StrokeShape="RoundRectangle 16" BackgroundColor="#4F46E5" StrokeThickness="0" HorizontalOptions="Center">
+                <Border WidthRequest="22" HeightRequest="22" StrokeShape="RoundRectangle 5" Stroke="White" StrokeThickness="4" BackgroundColor="Transparent" />
+            </Border>
+            <Label Text="Rackline" FontSize="28" FontFamily="OpenSansSemibold" HorizontalOptions="Center" />
+            <Label Text="{loc:Tr SignInHint}" HorizontalTextAlignment="Center" TextColor="{AppThemeBinding Light=#667085, Dark=#98A2B3}" Margin="0,0,0,12" />
+
+            <Label Text="{loc:Tr Server}" FontFamily="OpenSansSemibold" />
+            <Entry Text="{Binding Server}" Keyboard="Url" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" ReturnType="Next" />
+            <Label Text="{loc:Tr Email}" FontFamily="OpenSansSemibold" />
+            <Entry Text="{Binding Email}" Keyboard="Email" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" ReturnType="Next" />
+            <Label Text="{loc:Tr Password}" FontFamily="OpenSansSemibold" />
+            <Entry Text="{Binding Password}" IsPassword="True" ReturnType="Go" ReturnCommand="{Binding SignInCommand}" />
+
+            <Label Text="{Binding Error}" TextColor="#F04438" IsVisible="{Binding Error, Converter={StaticResource HasText}}" />
+            <Button Text="{loc:Tr SignIn}" Command="{Binding SignInCommand}" Margin="0,8,0,0" />
+            <ActivityIndicator IsRunning="{Binding Busy}" IsVisible="{Binding Busy}" Color="#4F46E5" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

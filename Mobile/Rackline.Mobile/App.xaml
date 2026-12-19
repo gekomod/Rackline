@@ -1,0 +1,37 @@
+﻿<?xml version = "1.0" encoding = "UTF-8" ?>
+<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:conv="clr-namespace:Rackline.Mobile.Converters"
+             x:Class="Rackline.Mobile.App">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Resources/Styles/Colors.xaml" />
+                <ResourceDictionary Source="Resources/Styles/Styles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <conv:StatusColorConverter x:Key="StatusColor" />
+            <conv:StatusTextConverter x:Key="StatusText" />
+            <conv:FormatConverter x:Key="Fmt" />
+            <conv:HasTextConverter x:Key="HasText" />
+
+            <Color x:Key="Muted">#667085</Color>
+            <Style x:Key="Card" TargetType="Border">
+                <Setter Property="StrokeShape" Value="RoundRectangle 12" />
+                <Setter Property="StrokeThickness" Value="1" />
+                <Setter Property="Stroke" Value="{AppThemeBinding Light=#EAECF0, Dark=#344054}" />
+                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=White, Dark=#1D2939}" />
+                <Setter Property="Padding" Value="14,12" />
+            </Style>
+            <Style x:Key="Caption" TargetType="Label">
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="TextColor" Value="{AppThemeBinding Light=#667085, Dark=#98A2B3}" />
+            </Style>
+            <Style x:Key="Section" TargetType="Label">
+                <Setter Property="FontFamily" Value="OpenSansSemibold" />
+                <Setter Property="FontSize" Value="15" />
+                <Setter Property="Margin" Value="0,10,0,2" />
+            </Style>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

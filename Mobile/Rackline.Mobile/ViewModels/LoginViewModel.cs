@@ -1,0 +1,60 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Rackline.Mobile.Client;
+using Rackline.Mobile.Services;
+
+namespace Rackline.Mobile.ViewModels;
+
+public sealed partial class LoginViewModel(Session session) : ObservableObject
+{
+    [ObservableProperty] private string _server = session.SavedServer;
+    [ObservableProperty] private string _email = session.SavedEmail;
+    [ObservableProperty] private string _password = "";
+    [ObservableProperty] private string _error = "";
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(SignInCommand))] private bool _busy;
+
+    private bool _started;
+
+    /// <summary>First appearance: a saved session goes straight to the devices.</summary>
+    public async Task StartAsync()
+    {
+        if (session.Notice is { } notice) { Error = notice; session.Notice = null; }
+        if (_started) return;
+        _started = true;
+        Busy = true;
+        try
+        {
+            if (await session.RestoreAsync()) await Shell.Current.GoToAsync("//main/devices");
+        }
+        finally { Busy = false; }
+    }
+
+    private bool CanSignIn() => !Busy;
+
+    [RelayCommand(CanExecute = nameof(CanSignIn))]
+    private async Task SignInAsync()
+    {
+        Error = "";
+        if (string.IsNullOrWhiteSpace(Email) || string.IsNullOrEmpty(Password)) { Error = Strings.Get("FillIn"); return; }
+        Busy = true;
+        try
+        {
+            await session.SignInAsync(Server, Email, Password);
+            Password = "";
+            Server = session.SavedServer;
+            await Shell.Current.GoToAsync("//main/devices");
+        }
+        catch (UntrustedCertificateException ex)
+        {
+            Busy = false;
+            var trust = await Shell.Current.DisplayAlertAsync(Strings.Get("TrustTitle"),
+                Strings.Get("TrustBody", CertificateCheck.Display(ex.Fingerprint)), Strings.Get("Trust"), Strings.Get("Cancel"));
+            if (!trust) { Error = ex.Message; return; }
+            Session.Trust(Server, ex.Fingerprint);
+            await SignInAsync();
+        }
+        catch (ArgumentException ex) { Error = ex.Message; }
+        catch (ApiException ex) { Error = ex.Reason == "unverified" ? Strings.Get("Unverified") : ex.Message; }
+        finally { Busy = false; }
+    }
+}
