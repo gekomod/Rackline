@@ -168,6 +168,67 @@ public class RemoteBackendTests : IAsyncLifetime
         Assert.Empty(conflicts);
     }
 
+    /// <summary>The server no longer knows the app's token (12 h unused, or a server older than 3.22 restarted).</summary>
+    private void ExpireSession() => _s.Host.Sessions.Now = () => DateTime.UtcNow + SessionStore.Lifetime + TimeSpan.FromMinutes(1);
+
+    [Fact]
+    public async Task An_expired_session_is_told_apart_from_a_lost_connection()
+    {
+        ExpireSession();
+        await _client.RetryAsync();
+        _s.Host.Sessions.Now = () => DateTime.UtcNow;
+        Assert.False(_client.IsConnected);
+        Assert.True(_client.SessionExpired);
+    }
+
+    [Fact]
+    public async Task Edits_made_after_the_session_expired_wait_and_are_not_thrown_away()
+    {
+        var conflicts = new List<RowChange>();
+        _client.Conflicts += c => conflicts.AddRange(c);
+        ExpireSession();
+        await _ui.InvokeAsync(() => { _client.Db.Devices.Single(d => d.Host == "sw-02").Location = "edit after expiry"; _client.Save(_client.Db); });
+        await _client.FlushAsync();
+        _s.Host.Sessions.Now = () => DateTime.UtcNow;
+        Assert.True(_client.SessionExpired);
+        Assert.Empty(conflicts);
+        Assert.Equal(1, _client.PendingCount);
+        Assert.Equal("edit after expiry", OnClient(db => db.Devices.Single(d => d.Host == "sw-02").Location));
+    }
+
+    [Fact]
+    public async Task Signing_in_again_reconnects_and_sends_what_waited()
+    {
+        ExpireSession();
+        await _ui.InvokeAsync(() => { _client.Db.Devices.Single(d => d.Host == "sw-02").Location = "edit after expiry"; _client.Save(_client.Db); });
+        await _client.FlushAsync();
+        _s.Host.Sessions.Now = () => DateTime.UtcNow;
+
+        Assert.NotNull(await _client.ReloginAsync("zle-haslo-123"));
+        Assert.True(_client.SessionExpired);
+
+        Assert.Null(await _client.ReloginAsync("haslo-12345"));
+        Assert.False(_client.SessionExpired);
+        Assert.True(_client.IsConnected);
+        await _client.FlushAsync();
+        Assert.Equal(0, _client.PendingCount);
+        Assert.Equal("edit after expiry", OnServer(db => db.Devices.Single(d => d.Host == "sw-02").Location));
+    }
+
+    [Fact]
+    public async Task A_manual_retry_answers_and_sets_the_next_automatic_one_15_s_ahead()
+    {
+        _net.Down = true;
+        await _client.RetryNowAsync();
+        Assert.False(_client.IsConnected);
+        Assert.False(_client.Retrying);
+        Assert.InRange((_client.NextRetryAt!.Value - DateTime.UtcNow).TotalSeconds, 13, 15.5);
+        _net.Down = false;
+        await _client.RetryNowAsync();
+        Assert.True(_client.IsConnected);
+        Assert.Null(_client.NextRetryAt);
+    }
+
     [Fact]
     public async Task Reads_for_the_screens_return_empty_at_once_while_the_server_is_unreachable()
     {

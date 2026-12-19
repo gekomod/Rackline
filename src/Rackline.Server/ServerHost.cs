@@ -23,9 +23,10 @@ public sealed class ServerHost : IDisposable
     public X509Certificate2 Certificate { get; }
     public string Fingerprint { get; }
     public bool Cloud { get; }
-    public SessionStore Sessions { get; } = new();
+    /// <summary>Kept in the data folder (token hashes only), so an update or a reboot does not sign the apps out.</summary>
+    public SessionStore Sessions { get; }
     /// <summary>Sessions of the cloud owner (separate: an owner's token never opens a company's API, nor the reverse).</summary>
-    public SessionStore OwnerSessions { get; } = new();
+    public SessionStore OwnerSessions { get; }
     public HubConnections Connections { get; } = new();
     /// <summary>The recovery key made on the first start: shown once (log, administrator's security page), never stored.</summary>
     public string? PendingRecoveryKey { get; private set; }
@@ -50,6 +51,8 @@ public sealed class ServerHost : IDisposable
         _secretLog = secretLog ?? log;
         Paths = ServerPaths.From(config);
         Directory.CreateDirectory(Paths.DataDir);
+        Sessions = new SessionStore(Path.Combine(Paths.DataDir, "sessions.json"));
+        OwnerSessions = new SessionStore(Path.Combine(Paths.DataDir, "owner-sessions.json"));
         var keys = Paths.Keys();
         Cloud = config.GetValue("Rackline:Cloud:Enabled", false);
         var opened = keys.OpenOrCreate(File.Exists(Cloud ? Paths.CloudFile : Paths.DatabaseFile));
@@ -158,6 +161,8 @@ public sealed class ServerHost : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
         _idleTimer?.Dispose();
         _janitorTimer?.Dispose();
+        Sessions.Flush();
+        OwnerSessions.Flush();
         Default?.Dispose();
         Engines?.Dispose();
         Registry?.Dispose();

@@ -51,15 +51,77 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
         _ui = ui;
         _transport = transport ?? new RemoteTransport(PinnedHandler, PinnedHandler);
         _http = new HttpClient(_transport.Http(), disposeHandler: false) { BaseAddress = server, Timeout = TimeSpan.FromSeconds(30) };
-        _retry = ui.CreateTimer(TimeSpan.FromSeconds(15), RetryAsync);
+        _retry = ui.CreateTimer(RetryInterval, () => { NextRetryAt = DateTime.UtcNow + RetryInterval; return RetryAsync(); });
     }
 
     /// <summary>The HTTP client while the connection is open; afterwards a request fails like a lost connection
     /// (callers already handle <see cref="HttpRequestException"/>) instead of "object disposed".</summary>
     private HttpClient Http => _disposed ? throw new HttpRequestException(L.T("Połączenie z serwerem Rackline zostało zamknięte.")) : _http;
 
-    /// <summary>Starts the retry timer after a lost connection — never after the connection was closed.</summary>
-    private void ScheduleRetry() { if (!_disposed && !_retry.IsEnabled) _retry.Start(); }
+    public static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(15);
+
+    /// <summary>When the retry timer tries next (UTC); null while connected, or when only signing in again helps.</summary>
+    public DateTime? NextRetryAt { get; private set; }
+
+    /// <summary>A retry the user asked for is running (the button shows it instead of doing nothing for up to 30 s).</summary>
+    public bool Retrying { get; private set; }
+
+    /// <summary>
+    /// The server no longer knows this app's token (12 h unused, or a server older than 3.22 restarted): retrying cannot
+    /// help, only <see cref="ReloginAsync"/>. Edits wait meanwhile, as when offline.
+    /// </summary>
+    public bool SessionExpired { get; private set; }
+
+    private static bool Unauthorized(Exception ex) => ex is HttpRequestException { StatusCode: HttpStatusCode.Unauthorized };
+
+    /// <summary>Starts the retry timer after a lost connection — never after the connection was closed, nor for an expired session.</summary>
+    private void ScheduleRetry()
+    {
+        if (_disposed || SessionExpired || _retry.IsEnabled) return;
+        NextRetryAt = DateTime.UtcNow + RetryInterval;
+        _retry.Start();
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>On the UI thread: the token was refused — stop retrying and ask for the password.</summary>
+    private void Expired()
+    {
+        _retry.Stop();
+        NextRetryAt = null;
+        _connected = false;
+        SessionExpired = true;
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>"Połącz teraz": one attempt now; when it fails, the next automatic one is a full interval away.</summary>
+    public async Task RetryNowAsync()
+    {
+        if (Retrying || SessionExpired) return;
+        await _ui.InvokeAsync(() => { Retrying = true; _retry.Stop(); StateChanged?.Invoke(); }).ConfigureAwait(false);
+        try { await RetryAsync().ConfigureAwait(false); }
+        finally
+        {
+            await _ui.InvokeAsync(() =>
+            {
+                Retrying = false;
+                if (!_connected) ScheduleRetry();
+                StateChanged?.Invoke();
+            }).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Signs in again after <see cref="SessionExpired"/>, then catches up and sends what waited. Null on success, else the server's message.</summary>
+    public async Task<string?> ReloginAsync(string password)
+    {
+        if (Email is not { Length: > 0 } email) return L.T("Brak adresu e-mail sesji — zaloguj się od nowa.");
+        string? error;
+        try { error = await LoginAsync(email, password).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) { return L.T($"Brak połączenia z serwerem Rackline: {ex.Message}"); }
+        if (error != null) return error;
+        await _ui.InvokeAsync(() => { SessionExpired = false; StateChanged?.Invoke(); }).ConfigureAwait(false);
+        await RetryAsync().ConfigureAwait(false);
+        return null;
+    }
 
     public Uri Server { get; }
     /// <summary>SHA-256 of the server certificate the user confirmed (hex); a different certificate is refused.</summary>
@@ -350,6 +412,12 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
                 }
                 using (r)
                 {
+                    if (r.StatusCode == HttpStatusCode.Unauthorized)
+                    {
+                        // The session is gone, not the edit: it waits for the user to sign in again.
+                        await _ui.InvokeAsync(Expired).ConfigureAwait(false);
+                        return;
+                    }
                     if (!r.IsSuccessStatusCode)
                     {
                         // Refused (permissions, bad data): the server's state wins, the app's edit is dropped and reported.
@@ -390,6 +458,7 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
     public async Task RetryAsync()
     {
         if (_disposed) { _ui.Post(() => _retry.Stop()); return; }
+        if (SessionExpired) return;
         try
         {
             await SyncAsync().ConfigureAwait(false);
@@ -398,7 +467,7 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
         await StartHubIfClosedAsync().ConfigureAwait(false);
         await _ui.InvokeAsync(() =>
         {
-            if (_connected && _hub?.State != HubConnectionState.Disconnected) _retry.Stop();
+            if (_connected && _hub?.State != HubConnectionState.Disconnected) { _retry.Stop(); NextRetryAt = null; StateChanged?.Invoke(); }
             if (!_sending && Pending().Count > 0) { _sending = true; _send = SendLoopAsync(); }
         }).ConfigureAwait(false);
         await FlushAsync().ConfigureAwait(false);
@@ -433,7 +502,7 @@ public sealed class RemoteBackend : IStoreBackend, IHistorySource, IAsyncDisposa
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            await _ui.InvokeAsync(() => { SetConnected(false); ScheduleRetry(); }).ConfigureAwait(false);
+            await _ui.InvokeAsync(() => { if (Unauthorized(ex)) Expired(); else { SetConnected(false); ScheduleRetry(); } }).ConfigureAwait(false);
             throw;
         }
         finally { _syncGate.Release(); }

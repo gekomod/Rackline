@@ -256,5 +256,18 @@
  "Kopiuj": "Copy",
  "Zapisz .conf…": "Save .conf…",
  "Przygotowujemy Twoje środowisko…": "Preparing your environment…",
- "Anuluj": "Cancel"
+ "Anuluj": "Cancel",
+ "Utracono połączenie z chmurą Rackline": "Connection to Rackline Cloud lost",
+ "Utracono połączenie z serwerem Rackline": "Connection to Rackline Server lost",
+ "Ponowne połączenie za chwilę": "Reconnecting in a moment",
+ "{0} {1} na wysłanie — nic nie zginie.": "{0} {1} to send — nothing will be lost.",
+ "Po połączeniu dane odświeżą się same.": "The data refreshes by itself once connected.",
+ "Serwer nie zna już tej sesji (dłuższa przerwa albo ponowne uruchomienie serwera). Wpisz hasło do konta {0}, żeby wrócić do pracy — niewysłane zmiany zostaną wysłane.": "The server no longer knows this session (a long break or a server restart). Enter the password of {0} to get back to work — unsent changes will be sent.",
+ "Wpisz hasło.": "Enter the password.",
+ "Brak adresu e-mail sesji — zaloguj się od nowa.": "The session has no e-mail address — sign in again.",
+ "Połącz teraz": "Connect now",
+ "Sesja wygasła": "Session expired",
+ "Zaloguj ponownie": "Sign in again",
+ "Ponowne połączenie za {0} s": "Reconnecting in {0} s",
+ "Automatycznie — albo naciśnij przycisk poniżej.": "Automatically — or press the button below."
 }

@@ -276,6 +276,57 @@
             </StackPanel>
         </Border>
 
+        <!-- ── Connection overlay (3.22): the server or the cloud is unreachable, or forgot the session ── -->
+        <Grid Grid.Row="1" Grid.ColumnSpan="2" Background="#B3000000"
+              Visibility="{Binding ShowOfflineOverlay, Converter={StaticResource BoolVis}}">
+            <Border Style="{StaticResource Card}" Effect="{StaticResource PopShadow}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Padding="32,28" Width="440">
+                <StackPanel>
+                    <Border Width="56" Height="56" CornerRadius="28" Background="{DynamicResource DangerBg}" HorizontalAlignment="Center">
+                        <c:Icon Data="{StaticResource IcWifiOff}" Size="26" Foreground="{DynamicResource RedText}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Text="{Binding OfflineTitle}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Text}"
+                               HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,16,0,0"/>
+                    <TextBlock Text="{Binding RetryCountdown}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Text2}"
+                               HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                    <TextBlock Text="Automatycznie — albo naciśnij przycisk poniżej." FontSize="13" Foreground="{DynamicResource Muted}"
+                               HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                    <TextBlock Text="{Binding OfflinePending}" FontSize="12" Foreground="{DynamicResource Muted}"
+                               HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                    <Button Style="{StaticResource BtnPrimary}" Height="40" Padding="20,0" Margin="0,22,0,0" HorizontalAlignment="Center"
+                            Content="Połącz teraz" Command="{Binding ReconnectCommand}"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+        <Grid Grid.Row="1" Grid.ColumnSpan="2" Background="#B3000000"
+              Visibility="{Binding ShowExpiredOverlay, Converter={StaticResource BoolVis}}">
+            <Border Style="{StaticResource Card}" Effect="{StaticResource PopShadow}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Padding="32,28" Width="440">
+                <StackPanel>
+                    <Border Width="56" Height="56" CornerRadius="28" Background="{DynamicResource PrimarySoft}" HorizontalAlignment="Center">
+                        <c:Icon Data="{StaticResource IcLock}" Size="24" Foreground="{DynamicResource Primary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Text="Sesja wygasła" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Text}"
+                               HorizontalAlignment="Center" Margin="0,16,0,0"/>
+                    <TextBlock Text="{Binding ExpiredText}" FontSize="13" Foreground="{DynamicResource Muted}"
+                               TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,18"/>
+                    <PasswordBox x:Name="ReloginBox" Style="{StaticResource PasswordInput}" Padding="12,0" PasswordChanged="Relogin_PasswordChanged"
+                                 IsVisibleChanged="ReloginBox_IsVisibleChanged">
+                        <PasswordBox.InputBindings>
+                            <KeyBinding Key="Enter" Command="{Binding ReloginCommand}"/>
+                        </PasswordBox.InputBindings>
+                    </PasswordBox>
+                    <TextBlock Text="{Binding ReloginError}" Foreground="{DynamicResource RedText}" FontSize="12" TextWrapping="Wrap" Margin="2,8,0,0"
+                               Visibility="{Binding ReloginError, Converter={StaticResource NullVis}}"/>
+                    <DockPanel Margin="0,20,0,0" LastChildFill="False">
+                        <Button DockPanel.Dock="Left" Style="{StaticResource BtnLink}" Content="Wyloguj" Command="{Binding LogoutCommand}" VerticalAlignment="Center"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" Height="40" Padding="20,0" Content="Zaloguj ponownie"
+                                Command="{Binding ReloginCommand}"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+
         <!-- ── Dialog host ── -->
         <Grid Grid.RowSpan="2" Grid.ColumnSpan="2" Background="{DynamicResource Scrim}" Visibility="{Binding Dialog, Converter={StaticResource NullVis}}">
             <Grid.InputBindings>

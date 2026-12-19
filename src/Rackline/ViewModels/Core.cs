@@ -856,7 +856,8 @@ public sealed class ShellViewModel : ObservableObject
     // ── Rackline Server (3.18) ──
     public bool IsRemote => _main.IsRemote;
     public RemoteBackend? Remote => _main.Remote;
-    public bool ShowConnectionBanner => _main.Remote is { } r && (!r.IsConnected || r.PendingCount > 0);
+    /// <summary>Only "sending changes" now: a lost connection or an expired session is the overlay over the page.</summary>
+    public bool ShowConnectionBanner => _main.Remote is { IsConnected: true, PendingCount: > 0 };
     public bool ConnectionLost => _main.Remote is { IsConnected: false };
     public string ConnectionBannerText => _main.Remote is not { } r ? ""
         : !r.IsConnected
@@ -869,15 +870,75 @@ public sealed class ShellViewModel : ObservableObject
                 : L.T("Brak połączenia z serwerem Rackline — widzisz ostatni stan. Ponawiam co 15 s."))
             : App.Client.IsCloud ? L.T($"Wysyłanie zmian do chmury Rackline ({r.PendingCount})…")
             : L.T($"Wysyłanie zmian na serwer Rackline ({r.PendingCount})…");
-    public RelayCommand? ReconnectCommand => _reconnect ??= new RelayCommand(async () => { if (_main.Remote is { } r) await r.RetryAsync(); });
+    public RelayCommand? ReconnectCommand => _reconnect ??= new RelayCommand(async () => { if (_main.Remote is { } r) await r.RetryNowAsync(); },
+        () => _main.Remote is { Retrying: false });
     private RelayCommand? _reconnect;
+
+    // ── Connection overlay (3.22): dark over the page, centred, with the countdown to the next attempt ──
+    public bool ShowOfflineOverlay => _main.Remote is { IsConnected: false, SessionExpired: false };
+    public bool ShowExpiredOverlay => _main.Remote is { SessionExpired: true };
+    public string OfflineTitle => App.Client.IsCloud ? L.T("Utracono połączenie z chmurą Rackline") : L.T("Utracono połączenie z serwerem Rackline");
+    public string RetryCountdown
+    {
+        get
+        {
+            if (_main.Remote is not { } r) return "";
+            if (r.Retrying) return L.T("Łączenie…");
+            if (r.NextRetryAt is not { } at) return L.T("Ponowne połączenie za chwilę");
+            var left = Math.Max(0, (int)Math.Ceiling((at - DateTime.UtcNow).TotalSeconds));
+            return left == 0 ? L.T("Łączenie…") : L.T($"Ponowne połączenie za {left} s");
+        }
+    }
+    public string OfflinePending => _main.Remote is { PendingCount: > 0 } r
+        ? L.T($"{r.PendingCount} {Fmt.Pl(r.PendingCount, "zmiana czeka", "zmiany czekają", "zmian czeka")} na wysłanie — nic nie zginie.")
+        : L.T("Po połączeniu dane odświeżą się same.");
+    public string ExpiredText => L.T($"Serwer nie zna już tej sesji (dłuższa przerwa albo ponowne uruchomienie serwera). Wpisz hasło do konta {_main.Remote?.Email}, żeby wrócić do pracy — niewysłane zmiany zostaną wysłane.");
+    private string? _reloginError;
+    public string? ReloginError { get => _reloginError; private set => Set(ref _reloginError, value); }
+    private bool _reloginBusy;
+    public bool ReloginBusy { get => _reloginBusy; private set => Set(ref _reloginBusy, value); }
+    /// <summary>The PasswordBox of the overlay (code-behind): never stored, cleared after each attempt.</summary>
+    public string ReloginPassword { get; set; } = "";
+    public event Action? ReloginPasswordClear;
+    public RelayCommand ReloginCommand => _relogin ??= new RelayCommand(async () =>
+    {
+        if (_main.Remote is not { } r || ReloginBusy) return;
+        if (ReloginPassword.Length == 0) { ReloginError = L.T("Wpisz hasło."); return; }
+        ReloginBusy = true;
+        ReloginError = null;
+        try { ReloginError = await r.ReloginAsync(ReloginPassword); }
+        finally
+        {
+            ReloginBusy = false;
+            ReloginPassword = "";
+            ReloginPasswordClear?.Invoke();
+        }
+    });
+    private RelayCommand? _relogin;
+    private DispatcherTimer? _countdown;
 
     private void OnRemoteState()
     {
+        OnPropertyChanged(nameof(ShowOfflineOverlay));
+        OnPropertyChanged(nameof(ShowExpiredOverlay));
+        OnPropertyChanged(nameof(RetryCountdown));
+        OnPropertyChanged(nameof(OfflinePending));
+        OnPropertyChanged(nameof(ExpiredText));
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        // The countdown ticks once a second only while the overlay shows.
+        _countdown ??= NewCountdown();
+        if (ShowOfflineOverlay) _countdown.Start(); else _countdown.Stop();
         OnPropertyChanged(nameof(ShowConnectionBanner));
         OnPropertyChanged(nameof(ConnectionLost));
         OnPropertyChanged(nameof(ConnectionBannerText));
         OnPropertyChanged(nameof(MonitorStatus));
+    }
+
+    private DispatcherTimer NewCountdown()
+    {
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        t.Tick += (_, _) => OnPropertyChanged(nameof(RetryCountdown));
+        return t;
     }
 
     private void OnRemoteConflicts(IReadOnlyList<RowChange> lost)
@@ -920,6 +981,7 @@ public sealed class ShellViewModel : ObservableObject
         if (_main.Remote is { } remote)
         {
             remote.StateChanged -= OnRemoteState;
+            _countdown?.Stop();
             remote.DataChanged -= OnPolled;
             remote.LiveChanged -= OnPolled;
             remote.Conflicts -= OnRemoteConflicts;

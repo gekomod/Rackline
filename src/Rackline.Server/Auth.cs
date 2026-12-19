@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Rackline.Data;
@@ -16,12 +18,36 @@ public sealed class SessionStore
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(12);
     public static readonly TimeSpan LockFor = TimeSpan.FromMinutes(5);
     public const int MaxFailures = 5;
+    /// <summary>How stale the saved expiry of a used session may get: Touch runs on every request, the disk need not.</summary>
+    private static readonly TimeSpan SaveEvery = TimeSpan.FromMinutes(1);
 
+    // Keyed by the SHA-256 of the token: the file (and a memory dump) never holds a token that opens the API.
     private readonly ConcurrentDictionary<string, (string Tenant, string Email, DateTime Expires)> _sessions = new();
     private readonly ConcurrentDictionary<string, (int Count, DateTime Since)> _failures = new(StringComparer.OrdinalIgnoreCase);
+    private readonly string? _file;
+    private readonly object _saveLock = new();
+    private DateTime _saved = DateTime.MinValue;
+    private int _dirty;
 
     /// <summary>Clock (UTC); replaceable in tests.</summary>
     public Func<DateTime> Now { get; set; } = () => DateTime.UtcNow;
+
+    /// <param name="file">Where sessions outlive a restart (an update, a reboot); null keeps them in memory only.</param>
+    public SessionStore(string? file = null)
+    {
+        _file = file;
+        if (file == null || !File.Exists(file)) return;
+        try
+        {
+            foreach (var s in JsonSerializer.Deserialize<List<Saved>>(File.ReadAllText(file)) ?? [])
+                if (s.Hash is { Length: > 0 } && s.Tenant != null && s.Email != null) _sessions[s.Hash] = (s.Tenant, s.Email, s.Expires);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { /* a damaged file: everyone signs in again */ }
+    }
+
+    private sealed record Saved(string Hash, string Tenant, string Email, DateTime Expires);
+
+    private static string Hash(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
     public bool IsLocked(string email) =>
         _failures.TryGetValue(email, out var f) && f.Count >= MaxFailures && Now() - f.Since < LockFor;
@@ -34,26 +60,58 @@ public sealed class SessionStore
         _failures.TryRemove(email, out _);
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var expires = Now() + Lifetime;
-        _sessions[token] = (tenantId, email, expires);
+        _sessions[Hash(token)] = (tenantId, email, expires);
+        Save();
         return (token, expires);
     }
 
     /// <summary>The company and e-mail of a live session (and extends it), or null.</summary>
     public (string TenantId, string Email)? Touch(string token)
     {
-        if (!_sessions.TryGetValue(token, out var s)) return null;
-        if (Now() >= s.Expires) { _sessions.TryRemove(token, out _); return null; }
-        _sessions[token] = (s.Tenant, s.Email, Now() + Lifetime);
+        var key = Hash(token);
+        if (!_sessions.TryGetValue(key, out var s)) return null;
+        if (Now() >= s.Expires) { _sessions.TryRemove(key, out _); Save(); return null; }
+        _sessions[key] = (s.Tenant, s.Email, Now() + Lifetime);
+        Interlocked.Exchange(ref _dirty, 1);
+        if (Now() - _saved >= SaveEvery) Flush();
         return (s.Tenant, s.Email);
     }
 
-    public void Close(string token) => _sessions.TryRemove(token, out _);
+    public void Close(string token)
+    {
+        if (_sessions.TryRemove(Hash(token), out _)) Save();
+    }
 
     /// <summary>Ends every session of a company (blocked, deleted).</summary>
     public void CloseTenant(string tenantId)
     {
-        foreach (var (token, s) in _sessions)
-            if (s.Tenant == tenantId) _sessions.TryRemove(token, out _);
+        foreach (var (key, s) in _sessions)
+            if (s.Tenant == tenantId) _sessions.TryRemove(key, out _);
+        Save();
+    }
+
+    /// <summary>Writes extended expiries that are not on disk yet (the host calls it when stopping).</summary>
+    public void Flush()
+    {
+        if (Interlocked.Exchange(ref _dirty, 0) == 1) Save();
+    }
+
+    private void Save()
+    {
+        if (_file == null) return;
+        lock (_saveLock)
+        {
+            var now = Now();
+            var list = _sessions.Where(kv => kv.Value.Expires > now).Select(kv => new Saved(kv.Key, kv.Value.Tenant, kv.Value.Email, kv.Value.Expires)).ToList();
+            try
+            {
+                var tmp = _file + ".tmp";
+                File.WriteAllText(tmp, JsonSerializer.Serialize(list));
+                File.Move(tmp, _file, overwrite: true);
+                _saved = now;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Interlocked.Exchange(ref _dirty, 1); /* next change retries */ }
+        }
     }
 }
 
