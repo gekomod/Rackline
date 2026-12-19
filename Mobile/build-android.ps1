@@ -5,7 +5,8 @@
   (default "rackline"). Without them the APK is signed with the debug key — fine for testing, not for distribution.
   The keystore never goes into the repository.
 
-  Android SDK / JDK: by default %LOCALAPPDATA%\Android\Sdk and %LOCALAPPDATA%\Android\openjdk; the first run installs them:
+  Android SDK / JDK 21: by default %LOCALAPPDATA%\Android\Sdk and %LOCALAPPDATA%\Android\openjdk (override with ANDROID_HOME
+  and RACKLINE_JDK); the first run installs them:
     .\build-android.ps1 -InstallDependencies
 #>
 param(
@@ -16,7 +17,9 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $PSScriptRoot "Rackline.Mobile\Rackline.Mobile.csproj"
 $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALAPPDATA "Android\Sdk" }
-$jdk = if ($env:JAVA_HOME) { $env:JAVA_HOME } else { Join-Path $env:LOCALAPPDATA "Android\openjdk" }
+# The Android build needs JDK 21: prefer the one InstallAndroidDependencies puts next to the SDK, since JAVA_HOME is often newer.
+$localJdk = Join-Path $env:LOCALAPPDATA "Android\openjdk"
+$jdk = if ($env:RACKLINE_JDK) { $env:RACKLINE_JDK } elseif ((Test-Path $localJdk) -or -not $env:JAVA_HOME) { $localJdk } else { $env:JAVA_HOME }
 $common = @("-f", "net10.0-android", "-p:AndroidSdkDirectory=$sdk", "-p:JavaSdkDirectory=$jdk")
 
 if ($InstallDependencies) {
