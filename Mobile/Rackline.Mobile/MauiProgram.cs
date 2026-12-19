@@ -14,9 +14,21 @@ public static class MauiProgram
 			.UseMauiApp<App>()
 			.ConfigureFonts(fonts =>
 			{
-				fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
-				fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
+				// The desktop app's fonts (src/Rackline/Assets/Fonts).
+				fonts.AddFont("PlusJakartaSans-Regular.ttf", "Jakarta");
+				fonts.AddFont("PlusJakartaSans-Medium.ttf", "JakartaMedium");
+				fonts.AddFont("PlusJakartaSans-SemiBold.ttf", "JakartaSemiBold");
+				fonts.AddFont("PlusJakartaSans-Bold.ttf", "JakartaBold");
+				fonts.AddFont("JetBrainsMono-Regular.ttf", "Mono");
 			});
+
+		// Inputs sit in bordered boxes (Style "Input"), as in the desktop app: no Android underline.
+		Microsoft.Maui.Handlers.EntryHandler.Mapper.AppendToMapping("RacklineNoUnderline", (handler, _) =>
+		{
+#if ANDROID
+			handler.PlatformView.BackgroundTintList = Android.Content.Res.ColorStateList.ValueOf(Android.Graphics.Color.Transparent);
+#endif
+		});
 
 		var s = builder.Services;
 		// TLS: a chain the phone trusts, or the certificate fingerprint the user confirmed for this server (like the desktop app).

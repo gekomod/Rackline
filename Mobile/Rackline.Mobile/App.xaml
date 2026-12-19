@@ -2,6 +2,7 @@
 <Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:conv="clr-namespace:Rackline.Mobile.Converters"
+             xmlns:vm="clr-namespace:Rackline.Mobile.ViewModels"
              x:Class="Rackline.Mobile.App">
     <Application.Resources>
         <ResourceDictionary>
@@ -12,26 +13,41 @@
 
             <conv:StatusColorConverter x:Key="StatusColor" />
             <conv:StatusTextConverter x:Key="StatusText" />
+            <conv:TypeIconConverter x:Key="TypeIcon" />
             <conv:FormatConverter x:Key="Fmt" />
             <conv:HasTextConverter x:Key="HasText" />
+            <conv:DashConverter x:Key="Dash" />
+            <conv:SeenConverter x:Key="Seen" />
+            <conv:DeviceHasConverter x:Key="DeviceHas" />
 
-            <Color x:Key="Muted">#667085</Color>
-            <Style x:Key="Card" TargetType="Border">
-                <Setter Property="StrokeShape" Value="RoundRectangle 12" />
-                <Setter Property="StrokeThickness" Value="1" />
-                <Setter Property="Stroke" Value="{AppThemeBinding Light=#EAECF0, Dark=#344054}" />
-                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=White, Dark=#1D2939}" />
-                <Setter Property="Padding" Value="14,12" />
-            </Style>
-            <Style x:Key="Caption" TargetType="Label">
-                <Setter Property="FontSize" Value="13" />
-                <Setter Property="TextColor" Value="{AppThemeBinding Light=#667085, Dark=#98A2B3}" />
-            </Style>
-            <Style x:Key="Section" TargetType="Label">
-                <Setter Property="FontFamily" Value="OpenSansSemibold" />
-                <Setter Property="FontSize" Value="15" />
-                <Setter Property="Margin" Value="0,10,0,2" />
-            </Style>
+            <!-- A segment of a segmented control (Wszystkie 11 | Serwery 3 …), as in the desktop app. -->
+            <DataTemplate x:Key="SegmentTemplate" x:DataType="vm:SegmentItem">
+                <Border StrokeShape="RoundRectangle 8" StrokeThickness="0" Padding="12,7" BackgroundColor="Transparent">
+                    <Border.Triggers>
+                        <DataTrigger TargetType="Border" Binding="{Binding Selected}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource SurfaceLight}, Dark={StaticResource SurfaceDark}}" />
+                            <Setter Property="Shadow">
+                                <Shadow Brush="#101828" Opacity="0.08" Radius="3" Offset="0,1" />
+                            </Setter>
+                        </DataTrigger>
+                    </Border.Triggers>
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding SelectCommand}" />
+                    </Border.GestureRecognizers>
+                    <HorizontalStackLayout Spacing="5">
+                        <Label Text="{Binding Title}" FontSize="14" TextColor="{AppThemeBinding Light={StaticResource MutedLight}, Dark={StaticResource MutedDark}}">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding Selected}" Value="True">
+                                    <Setter Property="FontFamily" Value="JakartaSemiBold" />
+                                    <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TextLight}, Dark={StaticResource TextDark}}" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                        <Label Text="{Binding Count}" FontSize="13" IsVisible="{Binding Count, Converter={StaticResource HasText}}"
+                               TextColor="{AppThemeBinding Light={StaticResource SubtleLight}, Dark={StaticResource SubtleDark}}" />
+                    </HorizontalStackLayout>
+                </Border>
+            </DataTemplate>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

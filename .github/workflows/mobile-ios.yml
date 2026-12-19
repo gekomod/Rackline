@@ -1,0 +1,37 @@
+# Rackline Mobile: builds the iOS app on macOS (an iPhone app can only be compiled there) and runs the client tests.
+# The build is for the simulator, so it needs no Apple certificate; signing for iPhones and TestFlight: Mobile/README.md.
+name: Mobile (iOS)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "Mobile/**"
+      - "Directory.Build.props"
+      - ".github/workflows/mobile-ios.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install the MAUI iOS workload
+        run: dotnet workload install maui-ios
+
+      - name: Client tests
+        run: dotnet test Mobile/Rackline.Mobile.Tests
+
+      - name: Build the iOS app (simulator, unsigned)
+        run: dotnet build Mobile/Rackline.Mobile/Rackline.Mobile.csproj -f net10.0-ios -c Release -p:RuntimeIdentifier=iossimulator-arm64

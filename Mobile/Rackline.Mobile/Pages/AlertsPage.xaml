@@ -4,92 +4,89 @@
              xmlns:vm="clr-namespace:Rackline.Mobile.ViewModels"
              xmlns:c="clr-namespace:Rackline.Mobile.Client;assembly=Rackline.Mobile.Client"
              xmlns:loc="clr-namespace:Rackline.Mobile.Services"
+             xmlns:ctl="clr-namespace:Rackline.Mobile.Controls"
              xmlns:pages="clr-namespace:Rackline.Mobile.Pages"
              x:Class="Rackline.Mobile.Pages.AlertsPage"
              x:DataType="vm:AlertsViewModel"
-             Title="{loc:Tr Alerts}">
-    <Grid RowDefinitions="Auto,Auto,*" Padding="16,8,16,0" RowSpacing="8">
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-            <Button Text="{loc:Tr Open}" Command="{Binding TabCommand}" CommandParameter="open">
-                <Button.Triggers>
-                    <DataTrigger TargetType="Button" Binding="{Binding ShowOpen}" Value="False">
-                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=#EAECF0, Dark=#344054}" />
-                        <Setter Property="TextColor" Value="{AppThemeBinding Light=#344054, Dark=#EAECF0}" />
-                    </DataTrigger>
-                </Button.Triggers>
-            </Button>
-            <Button Grid.Column="1" Text="{loc:Tr Events}" Command="{Binding TabCommand}" CommandParameter="events">
-                <Button.Triggers>
-                    <DataTrigger TargetType="Button" Binding="{Binding ShowEvents}" Value="False">
-                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=#EAECF0, Dark=#344054}" />
-                        <Setter Property="TextColor" Value="{AppThemeBinding Light=#344054, Dark=#EAECF0}" />
-                    </DataTrigger>
-                </Button.Triggers>
-            </Button>
-        </Grid>
+             Shell.NavBarIsVisible="False">
+    <Grid RowDefinitions="Auto,*">
+        <ctl:AppHeader Crumb="{Binding Crumb}" Initials="{Binding Initials}" AccountCommand="{Binding AccountCommand}" />
 
-        <Label Grid.Row="1" Text="{Binding Error}" TextColor="#F04438" IsVisible="{Binding Error, Converter={StaticResource HasText}}" />
+        <RefreshView Grid.Row="1" IsRefreshing="{Binding Refreshing}" Command="{Binding RefreshCommand}">
+            <ScrollView>
+                <VerticalStackLayout Padding="20,8,20,24" Spacing="14">
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="{loc:Tr Alerts}" Style="{StaticResource H1}" />
+                        <Label Text="{Binding Subtitle}" Style="{StaticResource Caption}" FontSize="14" />
+                    </VerticalStackLayout>
 
-        <RefreshView Grid.Row="2" IsRefreshing="{Binding Refreshing}" Command="{Binding RefreshCommand}">
-            <Grid>
-                <CollectionView ItemsSource="{Binding Open}" IsVisible="{Binding ShowOpen}" SelectionMode="None">
-                    <CollectionView.EmptyView>
-                        <Label Text="{loc:Tr NoAlerts}" Style="{StaticResource Caption}" HorizontalOptions="Center" Margin="0,40" />
-                    </CollectionView.EmptyView>
-                    <CollectionView.ItemTemplate>
-                        <DataTemplate x:DataType="c:WebAlert">
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,8">
-                                <Grid ColumnDefinitions="4,*" ColumnSpacing="12">
-                                    <BoxView Color="{Binding Severity, Converter={StaticResource StatusColor}}" CornerRadius="2" />
-                                    <VerticalStackLayout Grid.Column="1" Spacing="2">
-                                        <Label Text="{Binding Message}" FontFamily="OpenSansSemibold" />
-                                        <Label Style="{StaticResource Caption}">
-                                            <Label.FormattedText>
-                                                <FormattedString>
-                                                    <Span Text="{Binding Host}" />
-                                                    <Span Text=" · " />
-                                                    <Span Text="{Binding Client}" />
-                                                    <Span Text=" · " />
-                                                    <Span Text="{Binding Time}" />
-                                                </FormattedString>
-                                            </Label.FormattedText>
-                                        </Label>
-                                    </VerticalStackLayout>
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </CollectionView.ItemTemplate>
-                </CollectionView>
+                    <Border StrokeShape="RoundRectangle 10" StrokeThickness="0" Padding="3" HorizontalOptions="Start"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SegBgLight}, Dark={StaticResource SegBgDark}}">
+                        <HorizontalStackLayout BindableLayout.ItemsSource="{Binding Tabs}" BindableLayout.ItemTemplate="{StaticResource SegmentTemplate}" Spacing="2" />
+                    </Border>
 
-                <CollectionView ItemsSource="{Binding Events}" IsVisible="{Binding ShowEvents}" SelectionMode="None">
-                    <CollectionView.EmptyView>
-                        <Label Text="{loc:Tr NoEvents}" Style="{StaticResource Caption}" HorizontalOptions="Center" Margin="0,40" />
-                    </CollectionView.EmptyView>
-                    <CollectionView.ItemTemplate>
-                        <DataTemplate x:DataType="c:EventEntry">
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,8">
-                                <Grid ColumnDefinitions="4,*" ColumnSpacing="12">
-                                    <BoxView Color="{Binding Severity, Converter={StaticResource StatusColor}}" CornerRadius="2" />
-                                    <VerticalStackLayout Grid.Column="1" Spacing="2">
-                                        <Label Text="{Binding Message}" />
-                                        <Label Style="{StaticResource Caption}">
-                                            <Label.FormattedText>
-                                                <FormattedString>
-                                                    <Span Text="{Binding Time, StringFormat='{0:dd.MM HH:mm}'}" />
-                                                    <Span Text=" · " />
-                                                    <Span Text="{Binding Host}" />
-                                                    <Span Text=" · " />
-                                                    <Span Text="{Binding Kind}" />
-                                                </FormattedString>
-                                            </Label.FormattedText>
-                                        </Label>
-                                    </VerticalStackLayout>
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </CollectionView.ItemTemplate>
-                </CollectionView>
-            </Grid>
+                    <Label Text="{Binding Error}" TextColor="{StaticResource Red}" IsVisible="{Binding Error, Converter={StaticResource HasText}}" />
+
+                    <!-- Active alerts -->
+                    <Border Style="{StaticResource Card}" Padding="0" IsVisible="{Binding ShowOpen}">
+                        <VerticalStackLayout>
+                            <Label Text="{loc:Tr NoAlerts}" Style="{StaticResource Caption}" HorizontalOptions="Center" Margin="0,28" IsVisible="{Binding OpenEmpty}" />
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Open}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="c:WebAlert">
+                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Padding="16,14">
+                                            <ctl:StatusPill Status="{Binding Severity}" DotOnly="True" VerticalOptions="Start" />
+                                            <VerticalStackLayout Grid.Column="1" Spacing="2">
+                                                <Label Text="{Binding Message}" Style="{StaticResource Strong}" FontSize="14" />
+                                                <Label Style="{StaticResource Caption}" FontSize="12">
+                                                    <Label.FormattedText>
+                                                        <FormattedString>
+                                                            <Span Text="{Binding Host}" />
+                                                            <Span Text=" · " />
+                                                            <Span Text="{Binding Client}" />
+                                                        </FormattedString>
+                                                    </Label.FormattedText>
+                                                </Label>
+                                            </VerticalStackLayout>
+                                            <Label Grid.Column="2" Text="{Binding Time}" Style="{StaticResource Caption}" FontSize="12" VerticalOptions="Start" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <!-- Events of the last 24 h -->
+                    <Border Style="{StaticResource Card}" Padding="0" IsVisible="{Binding ShowEvents}">
+                        <VerticalStackLayout>
+                            <Label Text="{loc:Tr NoEvents}" Style="{StaticResource Caption}" HorizontalOptions="Center" Margin="0,28" IsVisible="{Binding EventsEmpty}" />
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Events}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="c:EventEntry">
+                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Padding="16,12">
+                                            <Ellipse WidthRequest="8" HeightRequest="8" VerticalOptions="Start" Margin="0,6,0,0"
+                                                     Fill="{Binding Severity, Converter={StaticResource StatusColor}}" />
+                                            <VerticalStackLayout Grid.Column="1" Spacing="2">
+                                                <Label Text="{Binding Message}" FontSize="14" />
+                                                <Label Style="{StaticResource Caption}" FontSize="12">
+                                                    <Label.FormattedText>
+                                                        <FormattedString>
+                                                            <Span Text="{Binding Host}" />
+                                                            <Span Text=" · " />
+                                                            <Span Text="{Binding Kind}" />
+                                                        </FormattedString>
+                                                    </Label.FormattedText>
+                                                </Label>
+                                            </VerticalStackLayout>
+                                            <Label Grid.Column="2" Text="{Binding Time, StringFormat='{0:HH:mm}'}" Style="{StaticResource Caption}" FontSize="12" VerticalOptions="Start" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
+                    </Border>
+                </VerticalStackLayout>
+            </ScrollView>
         </RefreshView>
     </Grid>
 </pages:RefreshingPage>

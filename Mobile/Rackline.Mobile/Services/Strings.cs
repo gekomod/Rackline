@@ -20,13 +20,37 @@ public static class Strings
             "The server uses its own certificate. Compare its SHA-256 fingerprint with the output of \"rackline-server id\" on the server (or the connection window of the desktop app):\n\n{0}\n\nTrust this server?"),
         ["Trust"] = ("Zaufaj", "Trust"),
         ["Cancel"] = ("Anuluj", "Cancel"),
+        ["Overview"] = ("Przegląd", "Overview"),
+        ["Online"] = ("Online", "Online"),
+        ["Offline"] = ("Offline", "Offline"),
+        ["Muted"] = ("Wyciszone", "Muted"),
+        ["Morning"] = ("Dzień dobry, {0}", "Good morning, {0}"),
+        ["Afternoon"] = ("Dzień dobry, {0}", "Good afternoon, {0}"),
+        ["Evening"] = ("Dobry wieczór, {0}", "Good evening, {0}"),
+        ["StateAt"] = ("stan na {0}", "as of {0}"),
+        ["NeedAttention"] = ("{0} {1} uwagi", "{0} need attention"),
+        ["AllGood"] = ("wszystko działa", "all good"),
+        ["ClientsDevices"] = ("{0} · {1}", "{0} · {1}"),
+        ["ActiveAlerts"] = ("Aktywne alerty", "Active alerts"),
+        ["Attention"] = ("Wymaga uwagi", "Needs attention"),
+        ["CritWarn"] = ("{0} krytyczne · {1} ostrzeżenia", "{0} critical · {1} warnings"),
+        ["OfflineWarn"] = ("{0} offline · {1} z ostrzeżeniem", "{0} offline · {1} with warning"),
+        ["Availability"] = ("{0} offline", "{0} offline"),
+        ["All"] = ("Wszystkie", "All"),
+        ["ChooseClient"] = ("Wybierz klienta", "Choose client"),
+        ["Account"] = ("Konto", "Account"),
+        ["DeviceInfo"] = ("Informacje", "Details"),
+        ["Severity"] = ("Ważność", "Severity"),
+        ["AlertsSub"] = ("{0} aktywnych · {1} krytyczne", "{0} active · {1} critical"),
+        ["Active"] = ("Aktywne", "Active"),
+        ["Events24"] = ("Zdarzenia 24 h", "Events 24 h"),
         ["Devices"] = ("Urządzenia", "Devices"),
         ["Alerts"] = ("Alerty", "Alerts"),
         ["Ok"] = ("OK", "OK"),
         ["Warn"] = ("Ostrzeżenie", "Warning"),
         ["Down"] = ("Awaria", "Down"),
         ["AllClients"] = ("Wszyscy klienci", "All clients"),
-        ["Search"] = ("Szukaj: nazwa, IP, model", "Search: name, IP, model"),
+        ["Search"] = ("Szukaj urządzenia, IP, modelu…", "Search device, IP, model…"),
         ["Updated"] = ("Zaktualizowano {0}", "Updated {0}"),
         ["NoDevices"] = ("Brak urządzeń", "No devices"),
         ["State"] = ("Stan", "State"),
@@ -57,6 +81,50 @@ public static class Strings
         ["Events"] = ("Zdarzenia (24 h)", "Events (24 h)"),
         ["NoAlerts"] = ("Brak otwartych alertów", "No open alerts"),
         ["NoEvents"] = ("Brak zdarzeń", "No events"),
+    };
+
+    /// <summary>"3 serwery", "1 switch", "5 routerów" (Polish) or "3 servers" (English).</summary>
+    public static string Count(int n, string type)
+    {
+        (string One, string Few, string Many, string En) w = type switch
+        {
+            "Server" => ("serwer", "serwery", "serwerów", "servers"),
+            "Switch" => ("switch", "switche", "switchy", "switches"),
+            "Router" => ("router", "routery", "routerów", "routers"),
+            "AccessPoint" => ("access point", "access pointy", "access pointów", "access points"),
+            "Ups" => ("UPS", "UPS-y", "UPS-ów", "UPS units"),
+            "Storage" => ("macierz", "macierze", "macierzy", "storage"),
+            "Hypervisor" => ("hypervisor", "hypervisory", "hypervisorów", "hypervisors"),
+            "Service" => ("usługa", "usługi", "usług", "services"),
+            "client" => ("klient", "klientów", "klientów", "clients"),
+            "device" => ("urządzenie", "urządzenia", "urządzeń", "devices"),
+            "issue" => ("sprawa wymaga", "sprawy wymagają", "spraw wymaga", "issues need"),
+            _ => (type, type, type, type),
+        };
+        if (type == "client" && Polish) return $"{n} {(n == 1 ? "klient" : Rackline.Mobile.Client.Format.PluralPl(n, "klient", "klientów", "klientów"))}";
+        return Polish ? $"{n} {Rackline.Mobile.Client.Format.PluralPl(n, w.One, w.Few, w.Many)}" : $"{n} {(n == 1 ? w.En.TrimEnd('s') : w.En)}";
+    }
+
+    /// <summary>The segment title of a device type: "Serwery", "Switche"…</summary>
+    public static string TypeTitle(string type) => (type, Polish) switch
+    {
+        ("Server", true) => "Serwery",
+        ("Switch", true) => "Switche",
+        ("Router", true) => "Routery",
+        ("AccessPoint", true) => "Access pointy",
+        ("Ups", true) => "UPS",
+        ("Storage", true) => "Macierze",
+        ("Hypervisor", true) => "Hypervisory",
+        ("Service", true) => "Usługi",
+        ("Server", false) => "Servers",
+        ("Switch", false) => "Switches",
+        ("Router", false) => "Routers",
+        ("AccessPoint", false) => "Access points",
+        ("Ups", false) => "UPS",
+        ("Storage", false) => "Storage",
+        ("Hypervisor", false) => "Hypervisors",
+        ("Service", false) => "Services",
+        _ => type,
     };
 
     public static bool Polish => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "pl";

@@ -577,6 +577,25 @@ Testy: `CloudTests`, `SignupTests`, `CloudMigrationTests`, `OwnerTests`, `CloudC
 Testy: `NotifyChannelsTests`, `TicketTests`, `DeviceCertificatesTests`, `FirewallVendorTests`, `FlowTests`,
 `PrometheusExporterTests`, `StatusPageTests` (Rackline.Tests); `MetricsTests`, `StatusPageServerTests` (Rackline.Server.Tests).
 
+## Aplikacja mobilna (3.22)
+
+Katalog `Mobile/` — osobne rozwiązanie `Mobile/Rackline.Mobile.sln` (.NET 10), poza `build.ps1` i instalatorami Windows.
+Szczegóły budowy, podpisu Androida i iPhone'a: `Mobile/README.md`.
+
+- `Rackline.Mobile.Client` (net10.0, bez UI): `RacklineApi` — `POST /api/login`, `GET /api/web/summary`, `/api/history/query`,
+  `/api/history/events`, `POST /api/poll`, `/api/logout`; rekordy DTO 1:1 z `WebPanel.WebSummary` (statusy jako stringi).
+  Błędy jako `ApiException` z tekstem dla użytkownika (pole `error` serwera albo komunikat ogólny dla 502/HTML, braku sieci,
+  limitu czasu); 401 na żądaniu z tokenem → `SessionExpiredException` (powrót do logowania).
+- Certyfikat: `CertificateCheck` = reguła z `RemoteBackend.AcceptCertificate` — łańcuch zaufany przez telefon albo
+  potwierdzony odcisk SHA-256 (`UntrustedCertificateException` z odciskiem przy pierwszym połączeniu). Adres bez portu
+  → 8743, poza `cloud.rackline.pl` (`ServerAddress.Normalize`).
+- `Rackline.Mobile` (MAUI, `net10.0-android;net10.0-ios`): token w `SecureStorage`, adres / e-mail / odciski w `Preferences`,
+  odświeżanie co 60 s tylko na widocznej stronie (`RefreshingPage`), teksty PL/EN w `Services/Strings.cs`.
+  Wersja = `RacklineVersion`, numer kompilacji MAJOR·10000 + MINOR·100 + PATCH.
+- iOS budowany w `.github/workflows/mobile-ios.yml` (macOS, symulator, bez podpisu).
+
+Testy: `dotnet test Mobile/Rackline.Mobile.Tests`.
+
 ## Firmware serwerów Dell / HPE (3.14)
 
 Zakładka **Firmware** serwera z loginem kontrolera Redfish (iDRAC, iLO, Lenovo XCC, Supermicro). Lista komponentów z

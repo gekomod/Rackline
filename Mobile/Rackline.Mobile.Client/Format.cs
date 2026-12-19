@@ -21,6 +21,14 @@ public static class Format
         return (i == 0 ? x.ToString("0", CultureInfo.CurrentCulture) : x.ToString("0.0", CultureInfo.CurrentCulture)) + " " + units[i];
     }
 
+    /// <summary>Polish plural: 1 serwer, 2–4 (22–24…) serwery, otherwise serwerów.</summary>
+    public static string PluralPl(int n, string one, string few, string many)
+    {
+        if (n == 1) return one;
+        var (d, h) = (n % 10, n % 100);
+        return d is >= 2 and <= 4 && h is < 12 or > 14 ? few : many;
+    }
+
     /// <summary>The color key of a status: "ok", "warn", "down" or "other".</summary>
     public static string Status(string status) => status switch
     {

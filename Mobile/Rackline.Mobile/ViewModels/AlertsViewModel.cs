@@ -6,48 +6,73 @@ using Rackline.Mobile.Services;
 
 namespace Rackline.Mobile.ViewModels;
 
-public sealed partial class AlertsViewModel(Session session) : ObservableObject
+public sealed partial class AlertsViewModel : ObservableObject
 {
+    private readonly Session _session;
+
     public ObservableCollection<WebAlert> Open { get; } = new();
     public ObservableCollection<EventEntry> Events { get; } = new();
+    public ObservableCollection<SegmentItem> Tabs { get; } = new();
 
     [ObservableProperty] private bool _showEvents;
+    [ObservableProperty] private string _subtitle = "";
+    [ObservableProperty] private string _initials = "";
     [ObservableProperty] private string _error = "";
     [ObservableProperty] private bool _refreshing;
+    [ObservableProperty] private bool _openEmpty;
+    [ObservableProperty] private bool _eventsEmpty;
 
+    public string Crumb => Strings.Get("Alerts");
     public bool ShowOpen => !ShowEvents;
     partial void OnShowEventsChanged(bool value) => OnPropertyChanged(nameof(ShowOpen));
 
-    [RelayCommand]
-    private async Task TabAsync(string tab)
+    public AlertsViewModel(Session session)
     {
-        ShowEvents = tab == "events";
+        _session = session;
+        Tabs.Add(new SegmentItem("open", Strings.Get("Active"), "", SelectTab) { Selected = true });
+        Tabs.Add(new SegmentItem("events", Strings.Get("Events24"), "", SelectTab));
+    }
+
+    private async void SelectTab(SegmentItem item)
+    {
+        SegmentItem.Mark(Tabs, item.Key);
+        ShowEvents = item.Key == "events";
         await RefreshAsync();
     }
 
     [RelayCommand]
+    private Task AccountAsync() => _session.AccountAsync();
+
+    [RelayCommand]
     public async Task RefreshAsync()
     {
+        Initials = _session.Initials;
         string? error;
         if (ShowEvents)
         {
             List<EventEntry>? list = null;
             var now = DateTime.Now;
-            error = await session.RunAsync(async () => list = await session.Api.EventsAsync(now.AddHours(-24), now, 200));
+            error = await _session.RunAsync(async () => list = await _session.Api.EventsAsync(now.AddHours(-24), now, 200));
             if (list != null)
             {
                 Events.Clear();
                 foreach (var e in list.OrderByDescending(e => e.Time)) Events.Add(e);
+                EventsEmpty = Events.Count == 0;
             }
         }
         else
         {
-            error = await session.RunAsync(session.RefreshAsync);
-            if (session.Last is { } s)
+            error = await _session.RunAsync(_session.RefreshAsync);
+        }
+        if (_session.Last is { } s)
+        {
+            if (!ShowEvents)
             {
                 Open.Clear();
                 foreach (var a in s.Alerts) Open.Add(a);
+                OpenEmpty = Open.Count == 0;
             }
+            Subtitle = Strings.Get("AlertsSub", s.Alerts.Count, s.Alerts.Count(a => a.Severity == "Down"));
         }
         Error = error ?? "";
         Refreshing = false;

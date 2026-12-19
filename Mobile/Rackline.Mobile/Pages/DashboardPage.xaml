@@ -4,97 +4,179 @@
              xmlns:vm="clr-namespace:Rackline.Mobile.ViewModels"
              xmlns:c="clr-namespace:Rackline.Mobile.Client;assembly=Rackline.Mobile.Client"
              xmlns:loc="clr-namespace:Rackline.Mobile.Services"
+             xmlns:ctl="clr-namespace:Rackline.Mobile.Controls"
              xmlns:pages="clr-namespace:Rackline.Mobile.Pages"
              x:Class="Rackline.Mobile.Pages.DashboardPage"
              x:DataType="vm:DashboardViewModel"
-             Title="{loc:Tr Devices}">
-    <pages:RefreshingPage.ToolbarItems>
-        <ToolbarItem Text="{loc:Tr SignOut}" Order="Secondary" Command="{Binding SignOutCommand}" />
-    </pages:RefreshingPage.ToolbarItems>
+             Shell.NavBarIsVisible="False">
+    <Grid RowDefinitions="Auto,*">
+        <ctl:AppHeader Crumb="{Binding Crumb}" Initials="{Binding Initials}" AccountCommand="{Binding AccountCommand}" />
 
-    <Grid RowDefinitions="Auto,Auto,Auto,*" Padding="16,8,16,0" RowSpacing="8">
-        <!-- Counters -->
-        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
-            <Border Style="{StaticResource Card}">
-                <VerticalStackLayout>
-                    <Label Text="{Binding Ok}" FontSize="26" FontFamily="OpenSansSemibold" TextColor="#12B76A" />
-                    <Label Text="{loc:Tr Ok}" Style="{StaticResource Caption}" />
-                </VerticalStackLayout>
-            </Border>
-            <Border Grid.Column="1" Style="{StaticResource Card}">
-                <VerticalStackLayout>
-                    <Label Text="{Binding Warn}" FontSize="26" FontFamily="OpenSansSemibold" TextColor="#F79009" />
-                    <Label Text="{loc:Tr Warn}" Style="{StaticResource Caption}" />
-                </VerticalStackLayout>
-            </Border>
-            <Border Grid.Column="2" Style="{StaticResource Card}">
-                <VerticalStackLayout>
-                    <Label Text="{Binding Down}" FontSize="26" FontFamily="OpenSansSemibold" TextColor="#F04438" />
-                    <Label Text="{loc:Tr Down}" Style="{StaticResource Caption}" />
-                </VerticalStackLayout>
-            </Border>
-        </Grid>
+        <RefreshView Grid.Row="1" IsRefreshing="{Binding Refreshing}" Command="{Binding RefreshCommand}">
+            <ScrollView>
+                <VerticalStackLayout Padding="20,8,20,24" Spacing="14">
 
-        <!-- Filters -->
-        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <SearchBar Text="{Binding Search}" Placeholder="{loc:Tr Search}" />
-            <Picker Grid.Column="1" ItemsSource="{Binding Clients}" SelectedItem="{Binding SelectedClient}" MinimumWidthRequest="130" />
-        </Grid>
+                    <!-- Greeting -->
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="{Binding Greeting}" Style="{StaticResource H1}" />
+                        <Label Text="{Binding Subtitle}" Style="{StaticResource Caption}" FontSize="14" />
+                    </VerticalStackLayout>
 
-        <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
-            <Label Text="{Binding Error}" TextColor="#F04438" IsVisible="{Binding Error, Converter={StaticResource HasText}}" />
-            <Label Grid.Column="1" Text="{Binding Updated}" Style="{StaticResource Caption}" />
-        </Grid>
+                    <Label Text="{Binding Error}" TextColor="{StaticResource Red}" IsVisible="{Binding Error, Converter={StaticResource HasText}}" />
 
-        <!-- Devices: down first (the server's order) -->
-        <RefreshView Grid.Row="3" IsRefreshing="{Binding Refreshing}" Command="{Binding RefreshCommand}">
-            <CollectionView ItemsSource="{Binding Devices}" SelectionMode="None">
-                <CollectionView.EmptyView>
-                    <Label Text="{loc:Tr NoDevices}" Style="{StaticResource Caption}" HorizontalOptions="Center" Margin="0,40" />
-                </CollectionView.EmptyView>
-                <CollectionView.ItemTemplate>
-                    <DataTemplate x:DataType="c:WebDevice">
-                        <Border Style="{StaticResource Card}" Margin="0,0,0,8">
-                            <Border.GestureRecognizers>
-                                <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:DashboardViewModel}}, Path=OpenCommand, x:DataType=vm:DashboardViewModel}" CommandParameter="{Binding .}" />
-                            </Border.GestureRecognizers>
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                <Ellipse WidthRequest="12" HeightRequest="12" VerticalOptions="Center" Fill="{Binding Status, Converter={StaticResource StatusColor}}" />
-                                <VerticalStackLayout Grid.Column="1">
-                                    <Label Text="{Binding Host}" FontFamily="OpenSansSemibold" LineBreakMode="TailTruncation" />
-                                    <Label Style="{StaticResource Caption}" LineBreakMode="TailTruncation">
-                                        <Label.FormattedText>
-                                            <FormattedString>
-                                                <Span Text="{Binding Client}" />
-                                                <Span Text=" · " />
-                                                <Span Text="{Binding Ip}" />
-                                            </FormattedString>
-                                        </Label.FormattedText>
-                                    </Label>
-                                </VerticalStackLayout>
-                                <VerticalStackLayout Grid.Column="2" VerticalOptions="Center">
-                                    <Label HorizontalTextAlignment="End" Style="{StaticResource Caption}">
-                                        <Label.FormattedText>
-                                            <FormattedString>
-                                                <Span Text="CPU " />
-                                                <Span Text="{Binding Cpu, Converter={StaticResource Fmt}, ConverterParameter=percent}" />
-                                            </FormattedString>
-                                        </Label.FormattedText>
-                                    </Label>
-                                    <Label HorizontalTextAlignment="End" Style="{StaticResource Caption}">
-                                        <Label.FormattedText>
-                                            <FormattedString>
-                                                <Span Text="RAM " />
-                                                <Span Text="{Binding Mem, Converter={StaticResource Fmt}, ConverterParameter=percent}" />
-                                            </FormattedString>
-                                        </Label.FormattedText>
-                                    </Label>
-                                </VerticalStackLayout>
-                            </Grid>
+                    <!-- Client switcher -->
+                    <Border Style="{StaticResource Card}" Padding="12">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding ChooseClientCommand}" />
+                        </Border.GestureRecognizers>
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                            <Border WidthRequest="40" HeightRequest="40" StrokeShape="RoundRectangle 10" StrokeThickness="0"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoftLight}, Dark={StaticResource PrimarySoftDark}}">
+                                <Label Text="{Binding ClientBadge}" FontFamily="JakartaBold" FontSize="13" HorizontalOptions="Center" VerticalOptions="Center"
+                                       TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryLight}}" />
+                            </Border>
+                            <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="1">
+                                <Label Text="{Binding ClientName}" Style="{StaticResource Strong}" />
+                                <Label Text="{Binding ClientInfo}" Style="{StaticResource Caption}" FontSize="12" />
+                            </VerticalStackLayout>
+                            <Image Grid.Column="2" Source="ic_chevron.png" WidthRequest="18" HeightRequest="18" VerticalOptions="Center" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Tiles -->
+                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12">
+                        <Border Style="{StaticResource Card}">
+                            <VerticalStackLayout Spacing="6">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <Label Text="{loc:Tr Devices}" Style="{StaticResource Caption}" FontSize="14" VerticalOptions="Center" />
+                                    <Border Grid.Column="1" WidthRequest="28" HeightRequest="28" StrokeShape="RoundRectangle 8" StrokeThickness="0"
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoftLight}, Dark={StaticResource PrimarySoftDark}}">
+                                        <Ellipse WidthRequest="10" HeightRequest="10" Fill="#6366F1" HorizontalOptions="Center" VerticalOptions="Center" />
+                                    </Border>
+                                </Grid>
+                                <Label Text="{Binding DeviceCount}" FontFamily="JakartaBold" FontSize="30" />
+                                <Label Text="{Binding DeviceTypes}" Style="{StaticResource Caption}" FontSize="12" LineBreakMode="TailTruncation" />
+                            </VerticalStackLayout>
                         </Border>
-                    </DataTemplate>
-                </CollectionView.ItemTemplate>
-            </CollectionView>
+                        <Border Grid.Column="1" Style="{StaticResource Card}">
+                            <VerticalStackLayout Spacing="6">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <Label Text="{loc:Tr Online}" Style="{StaticResource Caption}" FontSize="14" VerticalOptions="Center" />
+                                    <Border Grid.Column="1" WidthRequest="28" HeightRequest="28" StrokeShape="RoundRectangle 8" StrokeThickness="0"
+                                            BackgroundColor="{AppThemeBinding Light=#ECFDF3, Dark=#0C3A29}">
+                                        <Ellipse WidthRequest="10" HeightRequest="10" Fill="{StaticResource Green}" HorizontalOptions="Center" VerticalOptions="Center" />
+                                    </Border>
+                                </Grid>
+                                <Label>
+                                    <Label.FormattedText>
+                                        <FormattedString>
+                                            <Span Text="{Binding Online}" FontFamily="JakartaBold" FontSize="30" />
+                                            <Span Text="  / " FontSize="15" TextColor="{AppThemeBinding Light={StaticResource SubtleLight}, Dark={StaticResource SubtleDark}}" />
+                                            <Span Text="{Binding DeviceCount}" FontSize="15" TextColor="{AppThemeBinding Light={StaticResource SubtleLight}, Dark={StaticResource SubtleDark}}" />
+                                        </FormattedString>
+                                    </Label.FormattedText>
+                                </Label>
+                                <Label Text="{Binding OnlineInfo}" Style="{StaticResource Caption}" FontSize="12" />
+                            </VerticalStackLayout>
+                        </Border>
+                        <Border Grid.Row="1" Style="{StaticResource Card}">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnAlertsTapped" />
+                            </Border.GestureRecognizers>
+                            <VerticalStackLayout Spacing="6">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <Label Text="{loc:Tr ActiveAlerts}" Style="{StaticResource Caption}" FontSize="14" VerticalOptions="Center" LineBreakMode="TailTruncation" />
+                                    <Border Grid.Column="1" WidthRequest="28" HeightRequest="28" StrokeShape="RoundRectangle 8" StrokeThickness="0"
+                                            BackgroundColor="{AppThemeBinding Light=#FEF3F2, Dark=#3A1A19}">
+                                        <Ellipse WidthRequest="10" HeightRequest="10" Fill="{StaticResource Red}" HorizontalOptions="Center" VerticalOptions="Center" />
+                                    </Border>
+                                </Grid>
+                                <Label Text="{Binding AlertCount}" FontFamily="JakartaBold" FontSize="30" />
+                                <Label Text="{Binding AlertInfo}" Style="{StaticResource Caption}" FontSize="12" LineBreakMode="TailTruncation" />
+                            </VerticalStackLayout>
+                        </Border>
+                        <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource Card}">
+                            <VerticalStackLayout Spacing="6">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <Label Text="{loc:Tr Attention}" Style="{StaticResource Caption}" FontSize="14" VerticalOptions="Center" LineBreakMode="TailTruncation" />
+                                    <Border Grid.Column="1" WidthRequest="28" HeightRequest="28" StrokeShape="RoundRectangle 8" StrokeThickness="0"
+                                            BackgroundColor="{AppThemeBinding Light=#FFFAEB, Dark=#2E2410}">
+                                        <Ellipse WidthRequest="10" HeightRequest="10" Fill="{StaticResource Orange}" HorizontalOptions="Center" VerticalOptions="Center" />
+                                    </Border>
+                                </Grid>
+                                <Label Text="{Binding Attention}" FontFamily="JakartaBold" FontSize="30" />
+                                <Label Text="{Binding AttentionInfo}" Style="{StaticResource Caption}" FontSize="12" LineBreakMode="TailTruncation" />
+                            </VerticalStackLayout>
+                        </Border>
+                    </Grid>
+
+                    <!-- Devices -->
+                    <Border Style="{StaticResource Card}" Padding="0">
+                        <VerticalStackLayout>
+                            <VerticalStackLayout Padding="16,16,16,12" Spacing="12">
+                                <Label Text="{loc:Tr Devices}" Style="{StaticResource H2}" />
+                                <Border Style="{StaticResource Input}">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                        <Image Source="ic_search.png" WidthRequest="16" HeightRequest="16" VerticalOptions="Center" />
+                                        <Entry Grid.Column="1" Text="{Binding Search}" Placeholder="{loc:Tr Search}" FontSize="14"
+                                               IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" ClearButtonVisibility="WhileEditing" />
+                                    </Grid>
+                                </Border>
+                                <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                                    <Border StrokeShape="RoundRectangle 10" StrokeThickness="0" Padding="3" HorizontalOptions="Start"
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource SegBgLight}, Dark={StaticResource SegBgDark}}">
+                                        <HorizontalStackLayout BindableLayout.ItemsSource="{Binding Types}" BindableLayout.ItemTemplate="{StaticResource SegmentTemplate}" Spacing="2" />
+                                    </Border>
+                                </ScrollView>
+                            </VerticalStackLayout>
+
+                            <Label Text="{loc:Tr NoDevices}" Style="{StaticResource Caption}" HorizontalOptions="Center" Margin="0,16,0,28" IsVisible="{Binding Empty}" />
+
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Devices}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="c:WebDevice">
+                                        <VerticalStackLayout>
+                                            <BoxView Style="{StaticResource Divider}" />
+                                            <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="8" Padding="16,12">
+                                                <Grid.GestureRecognizers>
+                                                    <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:DashboardViewModel}}, Path=OpenCommand, x:DataType=vm:DashboardViewModel}" CommandParameter="{Binding .}" />
+                                                </Grid.GestureRecognizers>
+                                                <Border Style="{StaticResource IconTile}">
+                                                    <Image Source="{Binding Type, Converter={StaticResource TypeIcon}}" WidthRequest="20" HeightRequest="20" />
+                                                </Border>
+                                                <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="1">
+                                                    <Label Text="{Binding Host}" Style="{StaticResource Strong}" LineBreakMode="TailTruncation" />
+                                                    <Label Style="{StaticResource Caption}" FontSize="12" LineBreakMode="TailTruncation">
+                                                        <Label.FormattedText>
+                                                            <FormattedString>
+                                                                <Span Text="{Binding Ip}" FontFamily="Mono" />
+                                                                <Span Text=" · " />
+                                                                <Span Text="{Binding Client}" />
+                                                            </FormattedString>
+                                                        </Label.FormattedText>
+                                                    </Label>
+                                                </VerticalStackLayout>
+                                                <ctl:StatusPill Grid.Column="2" Status="{Binding Status}" />
+
+                                                <!-- Load, as the desktop list's CPU / RAM bars -->
+                                                <Grid Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*,34,14,Auto,*,34" ColumnSpacing="6"
+                                                      IsVisible="{Binding ., Converter={StaticResource DeviceHas}, ConverterParameter=load}">
+                                                    <Label Text="CPU" FontSize="10" VerticalOptions="Center" TextColor="{AppThemeBinding Light={StaticResource SubtleLight}, Dark={StaticResource SubtleDark}}" />
+                                                    <ctl:MiniBar Grid.Column="1" Value="{Binding Cpu}" VerticalOptions="Center" />
+                                                    <Label Grid.Column="2" Text="{Binding Cpu, Converter={StaticResource Fmt}, ConverterParameter=percent}" FontSize="11" FontFamily="JakartaSemiBold" VerticalOptions="Center" HorizontalTextAlignment="End" />
+                                                    <Label Grid.Column="4" Text="RAM" FontSize="10" VerticalOptions="Center" TextColor="{AppThemeBinding Light={StaticResource SubtleLight}, Dark={StaticResource SubtleDark}}" />
+                                                    <ctl:MiniBar Grid.Column="5" Value="{Binding Mem}" VerticalOptions="Center" />
+                                                    <Label Grid.Column="6" Text="{Binding Mem, Converter={StaticResource Fmt}, ConverterParameter=percent}" FontSize="11" FontFamily="JakartaSemiBold" VerticalOptions="Center" HorizontalTextAlignment="End" />
+                                                </Grid>
+                                            </Grid>
+                                        </VerticalStackLayout>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
+                    </Border>
+                </VerticalStackLayout>
+            </ScrollView>
         </RefreshView>
     </Grid>
 </pages:RefreshingPage>

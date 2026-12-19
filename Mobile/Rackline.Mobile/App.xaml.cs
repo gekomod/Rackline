@@ -8,6 +8,7 @@ public partial class App : Application
 	{
 		InitializeComponent();
 		_shell = shell;
+		RequestedThemeChanged += (_, e) => Converters.StatusColorConverter.Theme = e.RequestedTheme;
 	}
 
 	protected override Window CreateWindow(IActivationState? activationState) => new(_shell);

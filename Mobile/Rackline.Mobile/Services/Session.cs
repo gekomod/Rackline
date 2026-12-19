@@ -29,6 +29,30 @@ public sealed class Session(RacklineApi api)
 
     public event Action? Changed;
 
+    /// <summary>"Anna Kowalczyk" → "AK" for the avatar.</summary>
+    public string Initials
+    {
+        get
+        {
+            var name = Last?.User ?? SavedEmail;
+            var parts = name.Split([' ', '.', '@'], StringSplitOptions.RemoveEmptyEntries);
+            return parts.Length switch
+            {
+                0 => "?",
+                1 => parts[0][..Math.Min(2, parts[0].Length)].ToUpperInvariant(),
+                _ => $"{char.ToUpperInvariant(parts[0][0])}{char.ToUpperInvariant(parts[1][0])}",
+            };
+        }
+    }
+
+    /// <summary>The avatar menu: who is signed in, to which server, and signing out.</summary>
+    public async Task AccountAsync()
+    {
+        var title = $"{Last?.User ?? SavedEmail}\n{SavedServer}";
+        var choice = await Shell.Current.DisplayActionSheetAsync(title, Strings.Get("Cancel"), Strings.Get("SignOut"));
+        if (choice == Strings.Get("SignOut")) await SignOutAsync();
+    }
+
     public string SavedServer => Preferences.Get(ServerKey, ServerAddress.Default);
     public string SavedEmail => Preferences.Get(EmailKey, "");
 

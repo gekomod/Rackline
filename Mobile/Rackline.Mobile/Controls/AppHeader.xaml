@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The desktop app's title bar: logo mark, "Rackline", the page name, and the account avatar on the right. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Rackline.Mobile.Controls.AppHeader"
+             x:Name="Root">
+    <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8" Padding="20,14,20,6">
+        <Border WidthRequest="26" HeightRequest="26" StrokeShape="RoundRectangle 7" StrokeThickness="0" VerticalOptions="Center">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#6366F1" Offset="0" />
+                    <GradientStop Color="#4F46E5" Offset="1" />
+                </LinearGradientBrush>
+            </Border.Background>
+            <Border WidthRequest="10" HeightRequest="10" StrokeShape="RoundRectangle 3" Stroke="White" StrokeThickness="2" BackgroundColor="Transparent" />
+        </Border>
+        <Label Grid.Column="1" Text="Rackline" FontFamily="JakartaBold" FontSize="16" VerticalOptions="Center" />
+        <Label x:Name="CrumbLabel" Grid.Column="2" Style="{StaticResource Caption}" FontSize="14" VerticalOptions="Center" />
+        <Border x:Name="Avatar" Grid.Column="3" WidthRequest="34" HeightRequest="34" StrokeShape="RoundRectangle 17" StrokeThickness="0"
+                BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoftLight}, Dark={StaticResource PrimarySoftDark}}">
+            <Label x:Name="InitialsLabel" FontFamily="JakartaSemiBold" FontSize="13" HorizontalOptions="Center" VerticalOptions="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryLight}}" />
+            <Border.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnAvatarTapped" />
+            </Border.GestureRecognizers>
+        </Border>
+    </Grid>
+</ContentView>

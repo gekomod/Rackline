@@ -12,9 +12,9 @@
     <ShellContent Route="login" ContentTemplate="{DataTemplate pages:LoginPage}" Shell.NavBarIsVisible="False" Shell.TabBarIsVisible="False" />
 
     <TabBar Route="main">
-        <ShellContent Route="devices" Title="{loc:Tr Devices}" Icon="{FontImageSource Glyph='▦', Size=20, Color={AppThemeBinding Light=#4F46E5, Dark=#A5B4FC}}"
+        <ShellContent Route="devices" Title="{loc:Tr Overview}" Icon="tab_overview.png"
                       ContentTemplate="{DataTemplate pages:DashboardPage}" />
-        <ShellContent Route="alerts" Title="{loc:Tr Alerts}" Icon="{FontImageSource Glyph='⚠', Size=20, Color={AppThemeBinding Light=#4F46E5, Dark=#A5B4FC}}"
+        <ShellContent Route="alerts" Title="{loc:Tr Alerts}" Icon="tab_alerts.png"
                       ContentTemplate="{DataTemplate pages:AlertsPage}" />
     </TabBar>
 </Shell>

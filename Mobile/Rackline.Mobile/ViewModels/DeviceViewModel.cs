@@ -5,8 +5,25 @@ using Rackline.Mobile.Services;
 
 namespace Rackline.Mobile.ViewModels;
 
-public sealed partial class DeviceViewModel(Session session) : ObservableObject, IQueryAttributable
+public sealed partial class DeviceViewModel : ObservableObject, IQueryAttributable
 {
+    private readonly Session session;
+    public System.Collections.ObjectModel.ObservableCollection<SegmentItem> Ranges { get; } = new();
+
+    public DeviceViewModel(Session session)
+    {
+        this.session = session;
+        Ranges.Add(new SegmentItem("60", Strings.Get("Hour"), "", SelectRange) { Selected = true });
+        Ranges.Add(new SegmentItem("1440", Strings.Get("Day"), "", SelectRange));
+    }
+
+    private async void SelectRange(SegmentItem item)
+    {
+        SegmentItem.Mark(Ranges, item.Key);
+        Minutes = int.Parse(item.Key, System.Globalization.CultureInfo.InvariantCulture);
+        await LoadHistoryAsync();
+    }
+
     [ObservableProperty] private string _host = "";
     [ObservableProperty] private WebDevice? _device;
     [ObservableProperty] private int _minutes = 60;
@@ -16,11 +33,8 @@ public sealed partial class DeviceViewModel(Session session) : ObservableObject,
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(PollCommand))] private bool _busy;
 
     public bool HasTop => Device?.Top.Count > 0;
-    public bool IsHour => Minutes == 60;
-    public bool IsDay => Minutes == 1440;
 
     partial void OnDeviceChanged(WebDevice? value) => OnPropertyChanged(nameof(HasTop));
-    partial void OnMinutesChanged(int value) { OnPropertyChanged(nameof(IsHour)); OnPropertyChanged(nameof(IsDay)); }
 
     public void ApplyQueryAttributes(IDictionary<string, object> query)
     {
@@ -35,13 +49,6 @@ public sealed partial class DeviceViewModel(Session session) : ObservableObject,
         var error = await session.RunAsync(session.RefreshAsync);
         Pick();
         await LoadHistoryAsync(error);
-    }
-
-    [RelayCommand]
-    private async Task RangeAsync(string minutes)
-    {
-        Minutes = int.Parse(minutes, System.Globalization.CultureInfo.InvariantCulture);
-        await LoadHistoryAsync();
     }
 
     private bool CanPoll() => !Busy;

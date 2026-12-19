@@ -4,126 +4,159 @@
              xmlns:vm="clr-namespace:Rackline.Mobile.ViewModels"
              xmlns:c="clr-namespace:Rackline.Mobile.Client;assembly=Rackline.Mobile.Client"
              xmlns:loc="clr-namespace:Rackline.Mobile.Services"
+             xmlns:ctl="clr-namespace:Rackline.Mobile.Controls"
              xmlns:pages="clr-namespace:Rackline.Mobile.Pages"
              x:Class="Rackline.Mobile.Pages.DevicePage"
              x:DataType="vm:DeviceViewModel"
-             Title="{Binding Host}">
+             Title="{loc:Tr Devices}">
     <ScrollView>
-        <VerticalStackLayout Padding="16,8,16,24" Spacing="8">
-            <Label Text="{Binding Message}" IsVisible="{Binding Message, Converter={StaticResource HasText}}">
+        <VerticalStackLayout Padding="20,4,20,28" Spacing="14">
+
+            <!-- Device -->
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                <Border Style="{StaticResource IconTile}" WidthRequest="52" HeightRequest="52" StrokeShape="RoundRectangle 14">
+                    <Image Source="{Binding Device.Type, Converter={StaticResource TypeIcon}}" WidthRequest="26" HeightRequest="26" />
+                </Border>
+                <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="3">
+                    <Label Text="{Binding Host}" FontFamily="JakartaBold" FontSize="22" LineBreakMode="TailTruncation" />
+                    <HorizontalStackLayout Spacing="10">
+                        <Label Text="{Binding Device.Ip}" Style="{StaticResource Mono}" FontSize="13" VerticalOptions="Center" />
+                        <ctl:StatusPill Status="{Binding Device.Status}" />
+                    </HorizontalStackLayout>
+                </VerticalStackLayout>
+            </Grid>
+
+            <Label Text="{Binding Message}" IsVisible="{Binding Message, Converter={StaticResource HasText}}" Style="{StaticResource Caption}">
                 <Label.Triggers>
                     <DataTrigger TargetType="Label" Binding="{Binding MessageIsError}" Value="True">
-                        <Setter Property="TextColor" Value="#F04438" />
+                        <Setter Property="TextColor" Value="{StaticResource Red}" />
                     </DataTrigger>
                 </Label.Triggers>
             </Label>
 
-            <!-- State -->
-            <Border Style="{StaticResource Card}">
-                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="16" RowSpacing="6">
-                    <Label Text="{loc:Tr State}" Style="{StaticResource Caption}" />
-                    <HorizontalStackLayout Grid.Column="1" Spacing="8">
-                        <Ellipse WidthRequest="10" HeightRequest="10" VerticalOptions="Center" Fill="{Binding Device.Status, Converter={StaticResource StatusColor}}" />
-                        <Label Text="{Binding Device.Status, Converter={StaticResource StatusText}}" FontFamily="OpenSansSemibold" />
-                    </HorizontalStackLayout>
-                    <Label Grid.Row="1" Text="{loc:Tr Address}" Style="{StaticResource Caption}" />
-                    <Label Grid.Row="1" Grid.Column="1" Text="{Binding Device.Ip}" />
-                    <Label Grid.Row="2" Text="{loc:Tr Client}" Style="{StaticResource Caption}" />
-                    <Label Grid.Row="2" Grid.Column="1" Text="{Binding Device.Client}" />
-                    <Label Grid.Row="3" Text="{loc:Tr Model}" Style="{StaticResource Caption}" />
-                    <Label Grid.Row="3" Grid.Column="1" Text="{Binding Device.Model}" />
-                    <Label Grid.Row="4" Text="{loc:Tr Location}" Style="{StaticResource Caption}" />
-                    <Label Grid.Row="4" Grid.Column="1" Text="{Binding Device.Location}" />
-                    <Label Grid.Row="5" Text="{loc:Tr Uptime}" Style="{StaticResource Caption}" />
-                    <Label Grid.Row="5" Grid.Column="1" Text="{Binding Device.Uptime}" />
-                    <Label Grid.Row="6" Text="{loc:Tr LastPoll}" Style="{StaticResource Caption}" />
-                    <Label Grid.Row="6" Grid.Column="1" Text="{Binding Device.Seen, TargetNullValue='—'}" />
-                </Grid>
-            </Border>
-
-            <!-- Resources -->
-            <Label Text="{loc:Tr Resources}" Style="{StaticResource Section}" />
-            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
-                <Border Style="{StaticResource Card}">
-                    <VerticalStackLayout>
-                        <Label Text="{Binding Device.Cpu, Converter={StaticResource Fmt}, ConverterParameter=percent}" FontSize="20" FontFamily="OpenSansSemibold" />
+            <!-- Load -->
+            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                <Border Style="{StaticResource Card}" Padding="14">
+                    <VerticalStackLayout Spacing="6">
                         <Label Text="{loc:Tr Cpu}" Style="{StaticResource Caption}" />
+                        <Label Text="{Binding Device.Cpu, Converter={StaticResource Fmt}, ConverterParameter=percent}" FontFamily="JakartaBold" FontSize="22" />
+                        <ctl:MiniBar Value="{Binding Device.Cpu}" />
                     </VerticalStackLayout>
                 </Border>
-                <Border Grid.Column="1" Style="{StaticResource Card}">
-                    <VerticalStackLayout>
-                        <Label Text="{Binding Device.Mem, Converter={StaticResource Fmt}, ConverterParameter=percent}" FontSize="20" FontFamily="OpenSansSemibold" />
+                <Border Grid.Column="1" Style="{StaticResource Card}" Padding="14">
+                    <VerticalStackLayout Spacing="6">
                         <Label Text="{loc:Tr Memory}" Style="{StaticResource Caption}" />
+                        <Label Text="{Binding Device.Mem, Converter={StaticResource Fmt}, ConverterParameter=percent}" FontFamily="JakartaBold" FontSize="22" />
+                        <ctl:MiniBar Value="{Binding Device.Mem}" />
                     </VerticalStackLayout>
                 </Border>
-                <Border Grid.Column="2" Style="{StaticResource Card}">
-                    <VerticalStackLayout>
-                        <Label Text="{Binding Device.Temp, Converter={StaticResource Fmt}, ConverterParameter=temp}" FontSize="20" FontFamily="OpenSansSemibold" />
-                        <Label Text="{loc:Tr Temperature}" Style="{StaticResource Caption}" />
+                <Border Grid.Column="2" Style="{StaticResource Card}" Padding="14">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{loc:Tr Temperature}" Style="{StaticResource Caption}" LineBreakMode="TailTruncation" />
+                        <Label Text="{Binding Device.Temp, Converter={StaticResource Fmt}, ConverterParameter=temp}" FontFamily="JakartaBold" FontSize="22" />
                     </VerticalStackLayout>
                 </Border>
             </Grid>
-
-            <!-- WAN -->
-            <Label Text="{loc:Tr Wan}" Style="{StaticResource Section}" />
-            <Border Style="{StaticResource Card}">
-                <Grid ColumnDefinitions="*,*">
-                    <VerticalStackLayout>
-                        <Label Text="{Binding Device.WanIn, Converter={StaticResource Fmt}, ConverterParameter=bps}" FontFamily="OpenSansSemibold" />
-                        <Label Text="{loc:Tr WanIn}" Style="{StaticResource Caption}" />
-                    </VerticalStackLayout>
-                    <VerticalStackLayout Grid.Column="1">
-                        <Label Text="{Binding Device.WanOut, Converter={StaticResource Fmt}, ConverterParameter=bps}" FontFamily="OpenSansSemibold" />
-                        <Label Text="{loc:Tr WanOut}" Style="{StaticResource Caption}" />
-                    </VerticalStackLayout>
-                </Grid>
-            </Border>
 
             <!-- History -->
-            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" Margin="0,10,0,0">
-                <Label Text="{loc:Tr History}" Style="{StaticResource Section}" Margin="0" VerticalOptions="Center" />
-                <Button Grid.Column="1" Text="{loc:Tr Hour}" Command="{Binding RangeCommand}" CommandParameter="60" Padding="14,4" MinimumHeightRequest="32">
-                    <Button.Triggers>
-                        <DataTrigger TargetType="Button" Binding="{Binding IsHour}" Value="False">
-                            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=#EAECF0, Dark=#344054}" />
-                            <Setter Property="TextColor" Value="{AppThemeBinding Light=#344054, Dark=#EAECF0}" />
-                        </DataTrigger>
-                    </Button.Triggers>
-                </Button>
-                <Button Grid.Column="2" Text="{loc:Tr Day}" Command="{Binding RangeCommand}" CommandParameter="1440" Padding="14,4" MinimumHeightRequest="32">
-                    <Button.Triggers>
-                        <DataTrigger TargetType="Button" Binding="{Binding IsDay}" Value="False">
-                            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=#EAECF0, Dark=#344054}" />
-                            <Setter Property="TextColor" Value="{AppThemeBinding Light=#344054, Dark=#EAECF0}" />
-                        </DataTrigger>
-                    </Button.Triggers>
-                </Button>
-            </Grid>
-            <Border Style="{StaticResource Card}" Padding="8">
-                <VerticalStackLayout>
-                    <GraphicsView x:Name="Chart" HeightRequest="180" />
-                    <HorizontalStackLayout Spacing="16" HorizontalOptions="Center">
+            <Border Style="{StaticResource Card}">
+                <VerticalStackLayout Spacing="10">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Text="{loc:Tr History}" Style="{StaticResource H2}" VerticalOptions="Center" />
+                        <Border Grid.Column="1" StrokeShape="RoundRectangle 10" StrokeThickness="0" Padding="3"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource SegBgLight}, Dark={StaticResource SegBgDark}}">
+                            <HorizontalStackLayout BindableLayout.ItemsSource="{Binding Ranges}" BindableLayout.ItemTemplate="{StaticResource SegmentTemplate}" Spacing="2" />
+                        </Border>
+                    </Grid>
+                    <HorizontalStackLayout Spacing="16">
                         <HorizontalStackLayout Spacing="6">
-                            <BoxView WidthRequest="12" HeightRequest="3" Color="#4F46E5" VerticalOptions="Center" />
+                            <Ellipse WidthRequest="8" HeightRequest="8" Fill="#6366F1" VerticalOptions="Center" />
                             <Label Text="{loc:Tr Cpu}" Style="{StaticResource Caption}" />
                         </HorizontalStackLayout>
                         <HorizontalStackLayout Spacing="6">
-                            <BoxView WidthRequest="12" HeightRequest="3" Color="#12B76A" VerticalOptions="Center" />
+                            <Ellipse WidthRequest="8" HeightRequest="8" Fill="#2DD4BF" VerticalOptions="Center" />
                             <Label Text="{loc:Tr Memory}" Style="{StaticResource Caption}" />
                         </HorizontalStackLayout>
                     </HorizontalStackLayout>
+                    <GraphicsView x:Name="Chart" HeightRequest="190" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- WAN -->
+            <Border Style="{StaticResource Card}" IsVisible="{Binding Device, Converter={StaticResource DeviceHas}, ConverterParameter=wan}">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="{loc:Tr Wan}" Style="{StaticResource H2}" />
+                    <Grid ColumnDefinitions="*,*">
+                        <HorizontalStackLayout Spacing="8">
+                            <Ellipse WidthRequest="8" HeightRequest="8" Fill="#6366F1" VerticalOptions="Center" />
+                            <Label Style="{StaticResource Caption}" FontSize="14" VerticalOptions="Center">
+                                <Label.FormattedText>
+                                    <FormattedString>
+                                        <Span Text="{loc:Tr WanIn}" />
+                                        <Span Text="  " />
+                                        <Span Text="{Binding Device.WanIn, Converter={StaticResource Fmt}, ConverterParameter=bps}" FontFamily="JakartaBold"
+                                              TextColor="{AppThemeBinding Light={StaticResource TextLight}, Dark={StaticResource TextDark}}" />
+                                    </FormattedString>
+                                </Label.FormattedText>
+                            </Label>
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Grid.Column="1" Spacing="8">
+                            <Ellipse WidthRequest="8" HeightRequest="8" Fill="#2DD4BF" VerticalOptions="Center" />
+                            <Label Style="{StaticResource Caption}" FontSize="14" VerticalOptions="Center">
+                                <Label.FormattedText>
+                                    <FormattedString>
+                                        <Span Text="{loc:Tr WanOut}" />
+                                        <Span Text="  " />
+                                        <Span Text="{Binding Device.WanOut, Converter={StaticResource Fmt}, ConverterParameter=bps}" FontFamily="JakartaBold"
+                                              TextColor="{AppThemeBinding Light={StaticResource TextLight}, Dark={StaticResource TextDark}}" />
+                                    </FormattedString>
+                                </Label.FormattedText>
+                            </Label>
+                        </HorizontalStackLayout>
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Details -->
+            <Border Style="{StaticResource Card}" Padding="0">
+                <VerticalStackLayout>
+                    <Label Text="{loc:Tr DeviceInfo}" Style="{StaticResource H2}" Margin="16,16,16,8" />
+                    <Grid ColumnDefinitions="Auto,*" Padding="16,10">
+                        <Label Text="{loc:Tr Client}" Style="{StaticResource Caption}" FontSize="14" />
+                        <Label Grid.Column="1" Text="{Binding Device.Client, Converter={StaticResource Dash}}" HorizontalTextAlignment="End" FontFamily="JakartaMedium" />
+                    </Grid>
+                    <BoxView Style="{StaticResource Divider}" />
+                    <Grid ColumnDefinitions="Auto,*" Padding="16,10">
+                        <Label Text="{loc:Tr Model}" Style="{StaticResource Caption}" FontSize="14" />
+                        <Label Grid.Column="1" Text="{Binding Device.Model, Converter={StaticResource Dash}}" HorizontalTextAlignment="End" FontFamily="JakartaMedium" />
+                    </Grid>
+                    <BoxView Style="{StaticResource Divider}" />
+                    <Grid ColumnDefinitions="Auto,*" Padding="16,10">
+                        <Label Text="{loc:Tr Location}" Style="{StaticResource Caption}" FontSize="14" />
+                        <Label Grid.Column="1" Text="{Binding Device.Location, Converter={StaticResource Dash}}" HorizontalTextAlignment="End" FontFamily="JakartaMedium" />
+                    </Grid>
+                    <BoxView Style="{StaticResource Divider}" />
+                    <Grid ColumnDefinitions="Auto,*" Padding="16,10">
+                        <Label Text="{loc:Tr Uptime}" Style="{StaticResource Caption}" FontSize="14" />
+                        <Label Grid.Column="1" Text="{Binding Device.Uptime, Converter={StaticResource Dash}}" HorizontalTextAlignment="End" FontFamily="JakartaMedium" />
+                    </Grid>
+                    <BoxView Style="{StaticResource Divider}" />
+                    <Grid ColumnDefinitions="Auto,*" Padding="16,10,16,14">
+                        <Label Text="{loc:Tr LastPoll}" Style="{StaticResource Caption}" FontSize="14" />
+                        <Label Grid.Column="1" Text="{Binding Device.Seen, Converter={StaticResource Seen}}" HorizontalTextAlignment="End" FontFamily="JakartaMedium" />
+                    </Grid>
                 </VerticalStackLayout>
             </Border>
 
             <!-- Top clients -->
-            <VerticalStackLayout IsVisible="{Binding HasTop}" Spacing="6">
-                <Label Text="{loc:Tr TopClients}" Style="{StaticResource Section}" />
-                <Border Style="{StaticResource Card}">
-                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Device.Top}" Spacing="6">
+            <Border Style="{StaticResource Card}" Padding="0" IsVisible="{Binding HasTop}">
+                <VerticalStackLayout>
+                    <Label Text="{loc:Tr TopClients}" Style="{StaticResource H2}" Margin="16,16,16,8" />
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Device.Top}">
                         <BindableLayout.ItemTemplate>
                             <DataTemplate x:DataType="c:WebClient">
-                                <Grid ColumnDefinitions="*,Auto">
-                                    <Label Text="{Binding Name}" LineBreakMode="TailTruncation" />
+                                <Grid ColumnDefinitions="*,Auto" Padding="16,9">
+                                    <Label Text="{Binding Name}" FontFamily="JakartaMedium" LineBreakMode="TailTruncation" />
                                     <Label Grid.Column="1" Style="{StaticResource Caption}">
                                         <Label.FormattedText>
                                             <FormattedString>
@@ -138,11 +171,12 @@
                             </DataTemplate>
                         </BindableLayout.ItemTemplate>
                     </VerticalStackLayout>
-                </Border>
-            </VerticalStackLayout>
+                    <BoxView HeightRequest="8" Color="Transparent" />
+                </VerticalStackLayout>
+            </Border>
 
-            <Button Text="{loc:Tr PollNow}" Command="{Binding PollCommand}" Margin="0,12,0,0" />
-            <ActivityIndicator IsRunning="{Binding Busy}" IsVisible="{Binding Busy}" Color="#4F46E5" />
+            <Button Text="{loc:Tr PollNow}" Command="{Binding PollCommand}" />
+            <ActivityIndicator IsRunning="{Binding Busy}" IsVisible="{Binding Busy}" />
         </VerticalStackLayout>
     </ScrollView>
 </pages:RefreshingPage>

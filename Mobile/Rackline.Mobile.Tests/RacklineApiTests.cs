@@ -48,6 +48,7 @@ public class RacklineApiTests
         Assert.Equal("a@b.pl", doc.RootElement.GetProperty("email").GetString());
         Assert.Equal("secret", doc.RootElement.GetProperty("password").GetString());
         Assert.Null(login.Headers.Authorization);
+        Assert.Equal(body!.Length, login.Content!.Headers.ContentLength);   // not chunked
         Assert.Equal("Bearer", h.Requests[1].Request.Headers.Authorization!.Scheme);
         Assert.Equal("tok123", h.Requests[1].Request.Headers.Authorization!.Parameter);
     }

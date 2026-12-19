@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text.Json;
 
 namespace Rackline.Mobile.Client;
@@ -47,7 +46,8 @@ public sealed class RacklineApi(HttpClient http)
     {
         using var req = new HttpRequestMessage(method, new Uri(BaseAddress.AbsoluteUri.TrimEnd('/') + path));   // keeps a path prefix (server behind a proxy)
         if (authorized && Token != null) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token);
-        if (body != null) req.Content = JsonContent.Create(body, options: Json);
+        // A buffered body with Content-Length: some reverse proxies refuse chunked requests.
+        if (body != null) req.Content = new StringContent(JsonSerializer.Serialize(body, Json), System.Text.Encoding.UTF8, "application/json");
 
         HttpResponseMessage res;
         RejectedFingerprint = null;
