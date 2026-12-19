@@ -12,6 +12,8 @@ public sealed class RacklineApi(HttpClient http)
 
     public Uri BaseAddress { get; set; } = new(ServerAddress.Default);
     public string? Token { get; set; }
+    /// <summary>Set by the TLS check (<see cref="CertificateCheck.CreateHandler"/>) when it refused the server's certificate.</summary>
+    public string? RejectedFingerprint { get; set; }
 
     public async Task<LoginResult> LoginAsync(string email, string password, CancellationToken ct = default)
     {
@@ -48,9 +50,11 @@ public sealed class RacklineApi(HttpClient http)
         if (body != null) req.Content = JsonContent.Create(body, options: Json);
 
         HttpResponseMessage res;
+        RejectedFingerprint = null;
         try { res = await http.SendAsync(req, ct); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (OperationCanceledException) { throw new ApiException(ApiException.Text("timeout")); }
+        catch (HttpRequestException) when (RejectedFingerprint is { } fp) { throw new UntrustedCertificateException(ApiException.Text("certificate"), fp); }
         catch (HttpRequestException) { throw new ApiException(ApiException.Text("connection")); }
 
         using (res)

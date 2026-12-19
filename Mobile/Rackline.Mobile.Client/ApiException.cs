@@ -16,6 +16,7 @@ public class ApiException(string message, int? status = null, string? reason = n
         ["server"] = ("Serwer zwrócił błąd {0}. Spróbuj ponownie za chwilę.", "The server returned error {0}. Try again in a moment."),
         ["format"] = ("Nieoczekiwana odpowiedź serwera. Czy to na pewno adres Rackline Server?", "Unexpected server response. Is this a Rackline Server address?"),
         ["expired"] = ("Sesja wygasła — zaloguj się ponownie.", "Your session has expired — please sign in again."),
+        ["certificate"] = ("Serwer przedstawił certyfikat, którego telefon nie zna. Porównaj odcisk z wynikiem polecenia rackline-server id.", "The server presented a certificate the phone does not know. Compare the fingerprint with the output of rackline-server id."),
         ["address"] = ("Podaj poprawny adres serwera, np. https://cloud.rackline.pl.", "Enter a valid server address, e.g. https://cloud.rackline.pl."),
     };
 

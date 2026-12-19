@@ -21,8 +21,12 @@ public sealed class FakeHandler : HttpMessageHandler
         return this;
     }
 
+    /// <summary>Runs before each answer (e.g. what a TLS callback would record).</summary>
+    public Action? BeforeSend { get; set; }
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
+        BeforeSend?.Invoke();
         var body = request.Content == null ? null : await request.Content.ReadAsStringAsync(ct);
         Requests.Add((request, body));
         return _responses.Dequeue()();
