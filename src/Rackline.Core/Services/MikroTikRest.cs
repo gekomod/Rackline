@@ -195,6 +195,10 @@ public sealed class MikroTikRest : IDisposable
             live.Interfaces.Add(stat);
         }
         ApplyRates(live, previous);
+        // 3.23: the Internet link (PPPoE / DHCP client, the port towards the ONT, pings to the gateway and the ONT).
+        if (device.Type == DeviceType.Router)
+            try { live.Wan = await MikroTikWan.CollectAsync(api, live.Interfaces, ct); }
+            catch (RestException ex) when (!ex.AuthFailed && !ex.Unreachable) { }
 
         // Neighbours (MNDP / CDP / LLDP as seen by RouterOS)
         foreach (var n in await api.ListAsync("ip/neighbor", ct))

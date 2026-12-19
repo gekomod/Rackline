@@ -445,6 +445,8 @@ public sealed class PollingService : IDisposable
             : L.T("urządzenie odrzuciło uwierzytelnienie.");
     }
 
+    private readonly WanWatch _wan = new();
+
     private void Apply(Device d, DeviceProbe.Result? result, string? error, bool pingOk)
     {
         var db = _store.Db;
@@ -455,6 +457,11 @@ public sealed class PollingService : IDisposable
 
         if (result != null)
         {
+            // 3.23: Internet link — dropped sessions, the ONT port, loss to the gateway (before the new reading replaces the old).
+            var old = d.Live;
+            var rebooted = old != null && result.Live.UptimeSeconds > 0 && result.Live.UptimeSeconds < old.UptimeSeconds;
+            try { _wan.Check(db, d, old?.Wan, result.Live.Wan, rebooted, (sev, msg, detail) => _metrics.AddEvent(d.Host, d.Client, "wan", sev, msg, detail)); }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException) { }
             d.Live = result.Live;
             d.SysDescr = result.SysDescr;
             d.Uptime = FormatUptime(result.Live.UptimeSeconds);

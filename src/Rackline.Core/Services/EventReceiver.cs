@@ -98,14 +98,18 @@ public sealed class EventReceiver : IDisposable
         return _store.Db.Devices.FirstOrDefault(d => !d.IsDemo && d.Ip == ip);
     }
 
+    /// <summary>When the event happened: now for the own ports, the collector's time for forwarded ones (<see cref="Ingest"/>).</summary>
+    [ThreadStatic] private static DateTime? _when;
+
     private void Record(IPAddress source, string kind, StatusKind severity, string message, string? detail, Func<Device, (string Key, string Message, StatusKind Severity)?>? alert = null,
         Func<Device, (string Key, string Detail)?>? resolve = null)
     {
         var ip = source.IsIPv4MappedToIPv6 ? source.MapToIPv4().ToString() : source.ToString();
+        var when = _when;
         _ui.Post(() =>
         {
             var d = DeviceFor(source);
-            try { _history.AddEvent(d?.Host ?? ip, d?.Client ?? "", kind, severity, message, detail); }
+            try { _history.AddEvent(d?.Host ?? ip, d?.Client ?? "", kind, severity, message, detail, when); }
             catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException or InvalidOperationException) { return; }
             if (d == null) return;
             var changed = false;
@@ -158,16 +162,42 @@ public sealed class EventReceiver : IDisposable
             try { rx = await udp.ReceiveAsync(_cts.Token); }
             catch (Exception) { return; }   // socket closed / restarted
             if (!Allow("s" + rx.RemoteEndPoint.Address)) continue;
-            var msg = Parse(Encoding.UTF8.GetString(rx.Buffer));
-            if (msg.Severity > S.SyslogStoreLevel) continue;   // debug (7) by default not stored
-            SyslogCount++;
-            var text = msg.Text.Length > 0 ? msg.Text : L.T("(pusty komunikat)");
-            var detail = $"{SeverityName[msg.Severity]}{(msg.App != null ? " · " + msg.App : "")}{(msg.Host != null ? " · " + msg.Host : "")}";
-            var alertLevel = S.SyslogAlertLevel;
-            Record(rx.RemoteEndPoint.Address, "syslog", SeverityOf(msg.Severity), text, detail,
-                alert: msg.Severity <= alertLevel ? _ => ("Syslog:", "Syslog: " + (text.Length > 90 ? text[..90] + "…" : text), msg.Severity <= 2 ? StatusKind.Down : StatusKind.Warn) : null);
-            if (SyslogCount % 20 == 1) _ui.Post(() => StatusChanged?.Invoke());
+            HandleSyslog(rx.RemoteEndPoint.Address, rx.Buffer);
         }
+    }
+
+    private void HandleSyslog(IPAddress source, byte[] buffer)
+    {
+        var msg = Parse(Encoding.UTF8.GetString(buffer));
+        if (msg.Severity > S.SyslogStoreLevel) return;   // debug (7) by default not stored
+        SyslogCount++;
+        var text = msg.Text.Length > 0 ? msg.Text : L.T("(pusty komunikat)");
+        var detail = $"{SeverityName[msg.Severity]}{(msg.App != null ? " · " + msg.App : "")}{(msg.Host != null ? " · " + msg.Host : "")}";
+        var alertLevel = S.SyslogAlertLevel;
+        Record(source, "syslog", SeverityOf(msg.Severity), text, detail,
+            alert: msg.Severity <= alertLevel ? _ => ("Syslog:", "Syslog: " + (text.Length > 90 ? text[..90] + "…" : text), msg.Severity <= 2 ? StatusKind.Down : StatusKind.Warn) : null);
+        if (SyslogCount % 20 == 1) _ui.Post(() => StatusChanged?.Invoke());
+    }
+
+    /// <summary>
+    /// 3.23: a Syslog message or trap received by a collector in the company network (cloud, Rackline Server) — read like
+    /// one that came to the own port, at the time the collector received it. Any thread.
+    /// </summary>
+    public void Ingest(CapturedEvent e)
+    {
+        if (!IPAddress.TryParse(e.Source, out var source)) return;
+        byte[] data;
+        try { data = Convert.FromBase64String(e.Data); }
+        catch (FormatException) { return; }
+        var when = DateTimeOffset.FromUnixTimeMilliseconds(e.T).LocalDateTime;
+        if (when > DateTime.Now.AddMinutes(5) || when < DateTime.Now.AddDays(-7)) when = DateTime.Now;
+        _when = when;
+        try
+        {
+            if (e.Kind == "syslog" && data.Length <= 8192) HandleSyslog(source, data);
+            else if (e.Kind == "trap") HandleTrapDatagram(source, data, null);
+        }
+        finally { _when = null; }
     }
 
     // ── SNMP traps ─────────────────────────────────────────────
@@ -181,52 +211,56 @@ public sealed class EventReceiver : IDisposable
 
     private async Task ReceiveTraps(UdpClient udp)
     {
-        var registry = new UserRegistry();
         while (!_cts.IsCancellationRequested)
         {
             UdpReceiveResult rx;
             try { rx = await udp.ReceiveAsync(_cts.Token); }
             catch (Exception) { return; }
             if (!Allow("t" + rx.RemoteEndPoint.Address)) continue;
-            IList<ISnmpMessage> messages;
-            try { messages = MessageFactory.ParseMessages(rx.Buffer, 0, rx.Buffer.Length, registry); }
-            catch (Exception ex) when (ex is SnmpException or ArgumentException or InvalidCastException or OverflowException or NullReferenceException)
-            {
-                Record(rx.RemoteEndPoint.Address, "trap", StatusKind.Muted, L.T("Nieczytelny trap SNMP (np. SNMPv3 z szyfrowaniem)"), null);
-                continue;
-            }
-            foreach (var m in messages)
-            {
-                TrapCount++;
-                string oid; IList<Variable> vars;
-                switch (m)
-                {
-                    case TrapV1Message v1:
-                        oid = v1.Generic == GenericCode.EnterpriseSpecific ? $"{v1.Enterprise}.0.{v1.Specific}" : $"1.3.6.1.6.3.1.1.5.{(int)v1.Generic + 1}";
-                        vars = v1.Variables();
-                        break;
-                    case TrapV2Message v2:
-                        vars = v2.Variables();
-                        oid = vars.FirstOrDefault(v => v.Id.ToString() == SnmpTrapOid)?.Data.ToString() ?? v2.Enterprise.ToString();
-                        break;
-                    case InformRequestMessage inform:
-                        vars = inform.Variables();
-                        oid = vars.FirstOrDefault(v => v.Id.ToString() == SnmpTrapOid)?.Data.ToString() ?? "inform";
-                        try
-                        {
-                            var response = new ResponseMessage(inform.RequestId(), inform.Version, inform.Parameters.UserName, ErrorCode.NoError, 0, inform.Variables());
-                            var bytes = response.ToBytes();
-                            await udp.SendAsync(bytes, bytes.Length, rx.RemoteEndPoint);
-                        }
-                        catch (Exception ex) when (ex is SnmpException or SocketException) { }
-                        break;
-                    default:
-                        continue;
-                }
-                HandleTrap(rx.RemoteEndPoint.Address, oid, vars);
-            }
-            if (TrapCount % 10 == 1) _ui.Post(() => StatusChanged?.Invoke());
+            var replies = new List<byte[]>();
+            HandleTrapDatagram(rx.RemoteEndPoint.Address, rx.Buffer, replies);
+            foreach (var bytes in replies)
+                try { await udp.SendAsync(bytes, bytes.Length, rx.RemoteEndPoint); }
+                catch (SocketException) { }
         }
+    }
+
+    /// <summary>One trap datagram; <paramref name="replies"/> collects the answers to informs (null: the collector answered them).</summary>
+    private void HandleTrapDatagram(IPAddress source, byte[] buffer, List<byte[]>? replies)
+    {
+        IList<ISnmpMessage> messages;
+        try { messages = MessageFactory.ParseMessages(buffer, 0, buffer.Length, new UserRegistry()); }
+        catch (Exception ex) when (ex is SnmpException or ArgumentException or InvalidCastException or OverflowException or NullReferenceException)
+        {
+            Record(source, "trap", StatusKind.Muted, L.T("Nieczytelny trap SNMP (np. SNMPv3 z szyfrowaniem)"), null);
+            return;
+        }
+        foreach (var m in messages)
+        {
+            TrapCount++;
+            string oid; IList<Variable> vars;
+            switch (m)
+            {
+                case TrapV1Message v1:
+                    oid = v1.Generic == GenericCode.EnterpriseSpecific ? $"{v1.Enterprise}.0.{v1.Specific}" : $"1.3.6.1.6.3.1.1.5.{(int)v1.Generic + 1}";
+                    vars = v1.Variables();
+                    break;
+                case TrapV2Message v2:
+                    vars = v2.Variables();
+                    oid = vars.FirstOrDefault(v => v.Id.ToString() == SnmpTrapOid)?.Data.ToString() ?? v2.Enterprise.ToString();
+                    break;
+                case InformRequestMessage inform:
+                    vars = inform.Variables();
+                    oid = vars.FirstOrDefault(v => v.Id.ToString() == SnmpTrapOid)?.Data.ToString() ?? "inform";
+                    try { replies?.Add(new ResponseMessage(inform.RequestId(), inform.Version, inform.Parameters.UserName, ErrorCode.NoError, 0, inform.Variables()).ToBytes()); }
+                    catch (SnmpException) { }
+                    break;
+                default:
+                    continue;
+            }
+            HandleTrap(source, oid, vars);
+        }
+        if (TrapCount % 10 == 1) _ui.Post(() => StatusChanged?.Invoke());
     }
 
     private void HandleTrap(IPAddress source, string oid, IList<Variable> vars)

@@ -16,8 +16,11 @@ public sealed partial class SettingsViewModel
         "\n" + L.T($"NetFlow / sFlow: {Hub.Flows.Status} · pakiety {Hub.Flows.Datagrams} · przepływy {Hub.Flows.Records}") +
         (Hub.Flows.UnknownExporters.Count > 0 ? L.T($"   ·   spoza inwentarza: {string.Join(", ", Hub.Flows.UnknownExporters.Take(5))}") : "");
 
-    /// <summary>IPv4 address of this computer to enter on the devices.</summary>
-    public string ThisAddress => LocalAddress();
+    /// <summary>The IPv4 address to enter on the devices: this computer, Rackline Server, or the collector (cloud).</summary>
+    public string ThisAddress =>
+        !Shell.IsRemote ? LocalAddress()
+        : App.Client.IsServer && Uri.TryCreate(App.Client.ServerUrl, UriKind.Absolute, out var u) ? u.Host
+        : CollectorLanIps.FirstOrDefault() ?? L.T("<adres komputera z kolektorem>");
 
     public static string LocalAddress() => NetworkInterface.GetAllNetworkInterfaces()
         .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
@@ -25,14 +28,20 @@ public sealed partial class SettingsViewModel
         .FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a) && !a.ToString().StartsWith("169.254"))?.ToString() ?? L.T("<IP tego komputera>");
 
     public string ReceiverHowTo =>
-        $"MikroTik: /system logging action add name=rackline target=remote remote={ThisAddress} remote-port={Db.Settings.SyslogPort}; /system logging add topics=critical,error,warning,info action=rackline\n" +
+        // 3.23: one level per rule — RouterOS needs ALL topics of a rule, "critical,error,warning,info" matched nothing.
+        $"MikroTik: /system logging action add name=rackline target=remote remote={ThisAddress} remote-port={Db.Settings.SyslogPort} bsd-syslog=yes; " +
+        "/system logging add topics=critical action=rackline; /system logging add topics=error,!critical action=rackline; " +
+        "/system logging add topics=warning,!critical,!error action=rackline; /system logging add topics=info,!critical,!error,!warning action=rackline\n" +
         $"MikroTik trapy: /snmp set trap-target={ThisAddress} trap-generators=interfaces,start-trap trap-version=2\n" +
         $"Allied Telesis / Cisco: log host {ThisAddress}   ·   snmp-server host {ThisAddress} version 2c <community>\n" +
         L.T($"iDRAC / iLO: ustawienia alertów → SNMP trap destination {ThisAddress}, Remote Syslog {ThisAddress}\n") +
         $"Linux (rsyslog): *.warning @{ThisAddress}:{Db.Settings.SyslogPort}\n" +
         $"NetFlow (MikroTik): /ip traffic-flow set enabled=yes; /ip traffic-flow target add dst-address={ThisAddress} port={Db.Settings.FlowPort} version=9   ·   sFlow: {ThisAddress}:{Db.Settings.SflowPort}";
 
-    private RelayCommand? _receiver, _flowExport;
+    private RelayCommand? _receiver, _flowExport, _logExport;
+    /// <summary>3.23: remote Syslog on every MikroTik at once.</summary>
+    public RelayCommand LogExportCommand => _logExport ??= new RelayCommand(() =>
+        _ = LogExportUi.ConfigureAsync(Shell, Db.Devices.Where(d => Services.LogExport.Kind(d) != null && Shell.InScopeAll(d.Client)).ToList()), () => Shell.CanChange);
     /// <summary>3.21.1: NetFlow export on every MikroTik / Cisco / FortiGate router and switch at once.</summary>
     public RelayCommand FlowExportCommand => _flowExport ??= new RelayCommand(() =>
         _ = FlowExportUi.ConfigureAsync(Shell, Db.Devices.Where(d => Services.FlowExport.Kind(d) != null && Shell.InScopeAll(d.Client)).ToList()), () => Shell.CanChange);

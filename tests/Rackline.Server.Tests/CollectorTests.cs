@@ -187,6 +187,48 @@ public sealed class CollectorTests : IDisposable
     }
 
     [Fact]
+    public async Task Syslog_and_traps_received_by_the_collector_reach_the_cloud_device()
+    {
+        var a = await Company("Firma A", "admin@a.pl", "router");
+        int Free() { using var u = new System.Net.Sockets.UdpClient(0); return ((IPEndPoint)u.Client.LocalEndPoint!).Port; }
+        var (sp, tp) = (Free(), Free());
+        await a.Thread.InvokeAsync(() =>
+        {
+            var d = a.Store.Db.Devices.Single(x => x.Host == "router");
+            d.Ip = "127.0.0.1"; d.Access = "ping"; d.SnmpEnabled = false;
+            a.Store.Db.Settings.LinkQualityTargets = "127.0.0.1";
+            a.Store.Db.Settings.SyslogPort = sp; a.Store.Db.Settings.TrapPort = tp;
+            a.Store.Save();
+        });
+        var app = await Login("admin@a.pl");
+        var key = (await (await app.PostAsJsonAsync("/api/collectors", new { name = "Biuro" })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("key").GetString()!;
+        var client = new CollectorClient(_s.Server.CreateHandler(), new Uri("http://localhost/"), key, new StringWriter());
+        await client.RoundAsync(CancellationToken.None);   // opens the Syslog / trap ports from the company's settings
+        Assert.Contains($"UDP {sp}", client.Events.Status);
+
+        using var udp = new System.Net.Sockets.UdpClient();
+        var syslog = System.Text.Encoding.UTF8.GetBytes("<10>Dec 19 10:00:00 Biuro-GW system,error,critical login failure for user admin from 203.0.113.7 via ssh");
+        var trap = new Lextm.SharpSnmpLib.Messaging.TrapV2Message(0, Lextm.SharpSnmpLib.VersionCode.V2, new Lextm.SharpSnmpLib.OctetString("public"),
+            new Lextm.SharpSnmpLib.ObjectIdentifier("1.3.6.1.6.3.1.1.5.3"), 0,
+            new List<Lextm.SharpSnmpLib.Variable> { new(new Lextm.SharpSnmpLib.ObjectIdentifier("1.3.6.1.2.1.31.1.1.1.1.1"), new Lextm.SharpSnmpLib.OctetString("ether1")) }).ToBytes();
+        for (var i = 0; i < 40 && client.Events.Pending < 2; i++)
+        {
+            if (i % 10 == 0) { await udp.SendAsync(syslog, new IPEndPoint(IPAddress.Loopback, sp)); await udp.SendAsync(trap, new IPEndPoint(IPAddress.Loopback, tp)); }
+            await Task.Delay(50);
+        }
+        await client.RoundAsync(CancellationToken.None);
+        Assert.Equal(0, client.Events.Pending);
+
+        var events = a.Hub.History.Events(DateTime.Now.AddHours(-1), DateTime.Now.AddMinutes(1), host: "router");
+        Assert.Contains(events, e => e.Kind == "syslog" && e.Message.Contains("login failure"));
+        Assert.Contains(events, e => e.Kind == "trap" && e.Message.Contains("ether1"));
+        var alerts = await a.Thread.InvokeAsync(() => a.Store.Db.Alerts.Where(x => x.Host == "router" && !x.IsResolved).Select(x => x.Key).ToList());
+        Assert.Contains(alerts, k => k != null && k.StartsWith("Syslog:"));
+        Assert.Contains("Port ether1 bez linku", alerts);
+        client.Events.Dispose();
+    }
+
+    [Fact]
     public async Task Test_now_in_the_cloud_goes_to_the_collector_or_takes_the_apps_result()
     {
         var a = await Company("Firma A", "admin@a.pl", "10.0.0.1");

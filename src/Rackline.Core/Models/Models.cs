@@ -616,6 +616,8 @@ public sealed class DeviceLive
     public double? WanInBps { get; set; }
     public double? WanOutBps { get; set; }
     public List<IfStat> Interfaces { get; set; } = new();
+    /// <summary>3.23: the Internet link of a router (PPPoE / DHCP, the port towards the ONT, the operator's gateway).</summary>
+    public WanStatus? Wan { get; set; }
     /// <summary>Neighbours discovered via LLDP, CDP or the MikroTik neighbour table.</summary>
     public List<Neighbor> Neighbors { get; set; } = new();
     /// <summary>ARP table (IP → MAC) — routers / L3 switches.</summary>
@@ -733,6 +735,35 @@ public sealed class Neighbor
     public string? Ip { get; set; }
     public string Platform { get; set; } = "";
     public string? Mac { get; set; }
+}
+
+/// <summary>
+/// 3.23: a router's Internet link as the router itself sees it — the line signal (dBm) lives only in the ONT, so Rackline
+/// shows what proves a failing line from the router's side: dropped sessions, the port towards the ONT, the gateway.
+/// </summary>
+public sealed class WanStatus
+{
+    public string Kind { get; set; } = "";            // PPPoE | DHCP
+    public string Interface { get; set; } = "";       // pppoe-out1
+    public bool Up { get; set; }
+    public long? SessionSeconds { get; set; }
+    /// <summary>The session's drops since the router started (RouterOS "link-downs").</summary>
+    public long? Reconnects { get; set; }
+    public string? AcName { get; set; }
+    public string? PublicIp { get; set; }
+    public string? Gateway { get; set; }
+    /// <summary>The physical port the session runs over (towards the ONT / modem).</summary>
+    public string? Port { get; set; }
+    public bool? PortUp { get; set; }
+    public long? PortSpeedMbps { get; set; }
+    public long? PortLinkDowns { get; set; }
+    public ulong? PortErrorsDelta { get; set; }
+    public double? GatewayMs { get; set; }
+    public double? GatewayLoss { get; set; }
+    /// <summary>The ONT's management address when the router has an address in its network (Huawei: 192.168.100.1).</summary>
+    public string? OntIp { get; set; }
+    public double? OntMs { get; set; }
+    public double? OntLoss { get; set; }
 }
 
 public sealed class IfStat

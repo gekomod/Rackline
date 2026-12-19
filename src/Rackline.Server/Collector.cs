@@ -139,7 +139,8 @@ public sealed class CollectorKeys
 
 /// <summary>Server → collector: what to poll. Devices and credentials are records with their secrets in plain text ("new1:").</summary>
 public sealed record CollectorConfig(string Company, int PollSeconds, int SnmpTimeoutMs, List<JsonElement> Devices, List<JsonElement> Credentials,
-    string LinkTargets, bool SpeedEnabled, int SpeedHour, bool SpeedNow = false, bool FlowEnabled = false, int FlowPort = 2055, int SflowPort = 6343);
+    string LinkTargets, bool SpeedEnabled, int SpeedHour, bool SpeedNow = false, bool FlowEnabled = false, int FlowPort = 2055, int SflowPort = 6343,
+    bool SyslogEnabled = false, int SyslogPort = 514, bool TrapsEnabled = false, int TrapPort = 162);
 
 /// <summary>Collector → server: one device read.</summary>
 public sealed record CollectorReading(string Host, DeviceLive? Live, string? SysDescr, string? Error, bool PingOk,
@@ -148,7 +149,7 @@ public sealed record CollectorReading(string Host, DeviceLive? Live, string? Sys
 public sealed record CollectorQuality(string Target, QualitySample Sample);
 
 public sealed record CollectorReport(string? Version, string? Machine, List<CollectorReading> Readings, List<CollectorQuality>? Quality = null, SpeedResult? Speed = null,
-    List<FlowBatch>? Flows = null, string? LanIp = null);
+    List<FlowBatch>? Flows = null, string? LanIp = null, List<CapturedEvent>? Events = null);
 
 // ── Server side ────────────────────────────────────────────────────────────
 
@@ -240,7 +241,8 @@ public static class CollectorApi
         var s = db.Settings;
         return new CollectorConfig(e.Id, Math.Max(15, s.PollIntervalSeconds), s.SnmpTimeoutMs,
             devices.Select(Plain).ToList(), db.Credentials.Where(c => credIds.Contains(c.Id)).Select(Plain).ToList(),
-            s.LinkQualityTargets, s.SpeedTestEnabled, s.SpeedTestHour, TakeSpeedRequest(e.Id), s.FlowEnabled, s.FlowPort, s.SflowPort);
+            s.LinkQualityTargets, s.SpeedTestEnabled, s.SpeedTestHour, TakeSpeedRequest(e.Id), s.FlowEnabled, s.FlowPort, s.SflowPort,
+            s.SyslogEnabled, s.SyslogPort, s.TrapsEnabled, s.TrapPort);
     }
 
     /// <summary>Every "…Enc" secret → "new1:" + its plain text (the collector encrypts it again with its own key).</summary>
@@ -287,6 +289,12 @@ public static class CollectorApi
         // 3.21.1: NetFlow / sFlow received by the collector in the company network.
         if (report.Flows is { Count: > 0 } flows)
             await e.Thread.InvokeAsync(() => FlowCollector.Store(e.Store.Db.Devices, e.Hub.History, flows.Take(500), ip => { lock (e.Hub.Flows.UnknownExporters) if (e.Hub.Flows.UnknownExporters.Count < 50) e.Hub.Flows.UnknownExporters.Add(ip); }));
+        // 3.23: Syslog and SNMP traps received by the collector — the company engine never listens on 514 / 162 itself.
+        if (report.Events is { Count: > 0 } events)
+        {
+            foreach (var ev in events.Take(EventCapture.MaxPending)) e.Hub.Receiver.Ingest(ev);
+            await e.Thread.InvokeAsync(() => { });   // the events are on the timeline when the report is answered
+        }
         await poller.FinishRoundAsync();
     }
 }
@@ -304,6 +312,8 @@ public sealed class CollectorClient
     private DateTime? _speedLast;
     /// <summary>3.21.1: NetFlow / sFlow from the devices of this network, sent with every report.</summary>
     public FlowCollector Flows { get; } = new();
+    /// <summary>3.23: Syslog and SNMP traps from the devices of this network, sent with every report.</summary>
+    public EventCapture Events { get; } = new();
 
     public CollectorClient(string url, string key, string? fingerprint, TextWriter log)
     {
@@ -338,7 +348,7 @@ public sealed class CollectorClient
     public async Task<int> RunAsync(CancellationToken ct)
     {
         try { return await LoopAsync(ct); }
-        finally { Flows.Dispose(); }
+        finally { Flows.Dispose(); Events.Dispose(); }
     }
 
     private async Task<int> LoopAsync(CancellationToken ct)
@@ -390,6 +400,9 @@ public sealed class CollectorClient
         var listening = Flows.Status;
         Flows.Listen(config.FlowEnabled, config.FlowPort, config.SflowPort);
         if (Flows.Status != listening) _log.WriteLine($"NetFlow / sFlow: {Flows.Status}");
+        var events = Events.Status;
+        Events.Listen(config.SyslogEnabled, config.SyslogPort, config.TrapsEnabled, config.TrapPort);
+        if (Events.Status != events) _log.WriteLine($"Syslog / SNMP traps: {Events.Status}");
 
         var readings = new System.Collections.Concurrent.ConcurrentBag<CollectorReading>();
         await Parallel.ForEachAsync(_devices.Values.ToList(), new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (d, token) =>
@@ -417,9 +430,15 @@ public sealed class CollectorClient
             speed = await SpeedTest.MeasureAsync(Environment.MachineName, ct);
         }
 
-        var report = new CollectorReport(AppInfo.Version, Environment.MachineName, readings.ToList(), quality, speed, Flows.Take(), FlowExport.LocalAddressTowards(_devices.Values.Select(d => d.Ip)));
-        using var rr = await _http.PostAsJsonAsync("api/collector/report", report, CollectorApi.Json, ct);
-        rr.EnsureSuccessStatusCode();
+        var captured = Events.Take();
+        var report = new CollectorReport(AppInfo.Version, Environment.MachineName, readings.ToList(), quality, speed, Flows.Take(), FlowExport.LocalAddressTowards(_devices.Values.Select(d => d.Ip)),
+            captured.Count > 0 ? captured : null);
+        try
+        {
+            using var rr = await _http.PostAsJsonAsync("api/collector/report", report, CollectorApi.Json, ct);
+            rr.EnsureSuccessStatusCode();
+        }
+        catch { Events.Return(captured); throw; }   // the logs wait for the next report
         var ok = report.Readings.Count(x => x.Live != null || x.PingOk);
         _log.WriteLine($"{DateTime.Now:HH:mm:ss} {config.Company}: {ok}/{report.Readings.Count} devices answered" + (speed is { Ok: true } ? $", speed ↓{speed.DownBps / 1e6:0} ↑{speed.UpBps / 1e6:0} Mb/s" : ""));
         return config;

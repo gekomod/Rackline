@@ -1399,6 +1399,15 @@ public sealed class DeviceDetailViewModel : PageViewModel
     public bool IsOverview => Tab == "Przegląd";
     public bool IsInterfaces => Tab == "Interfejsy";
     public bool IsEvents => Tab == "Zdarzenia";
+    /// <summary>3.23: Syslog from this device arrived in the last 7 days.</summary>
+    public bool HasLogs { get; private set; }
+    public bool CanLogExport => CanChange && !Device.IsDemo && LogExport.Kind(Device) != null;
+    public string LogsNote => HasLogs ? "" : CanLogExport
+        ? L.T("Brak logów z tego urządzenia w ostatnich 7 dniach. „Włącz wysyłanie logów” ustawi zdalny Syslog na routerze.")
+        : L.T("Brak logów z tego urządzenia w ostatnich 7 dniach — ustaw na nim zdalny Syslog (polecenia w Ustawieniach → Sondy).");
+    private RelayCommand? _logExport;
+    public RelayCommand LogExportCommand => _logExport ??= new RelayCommand(() => _ = LogExportUi.ConfigureAsync(Shell, new[] { Device }), () => CanLogExport);
+    private static string EventKind(string kind) => kind switch { "syslog" => "Syslog", "trap" => L.T("Trap SNMP"), "wan" => L.T("Łącze WAN"), _ => kind };
     public bool IsNeighbors => Tab == "Sąsiedzi";
     public IReadOnlyList<NeighborRow> Neighbors { get; private set; } = Array.Empty<NeighborRow>();
 
@@ -1424,6 +1433,33 @@ public sealed class DeviceDetailViewModel : PageViewModel
     public bool ShowInterfacesOnOverview => HasData && (Interfaces.Count > 0 || IsNetworkDevice && Device.Live == null);
     public bool ShowSshActions => Device.Access is not ("check" or "hv" or "xiaomi") && Device.Type is not (DeviceType.Ups or DeviceType.Service);
     public IReadOnlyList<KeyValue> Info { get; private set; } = Array.Empty<KeyValue>();
+    // ── 3.23: Internet link ──
+    public bool HasWan => WanRows.Count > 0;
+    public IReadOnlyList<KeyValue> WanRows { get; private set; } = Array.Empty<KeyValue>();
+    public string WanNote { get; private set; } = "";
+
+    /// <summary>The router's own view of its Internet link; the line signal (dBm) is only in the ONT.</summary>
+    private void BuildWan(DeviceLive? live)
+    {
+        if (live?.Wan is not { } w) { WanRows = Array.Empty<KeyValue>(); WanNote = ""; return; }
+        static string Ms(double? ms, double? loss) => ms is { } m ? $"{m:0.#} ms" + (loss is > 0 ? L.T($" · strata {loss:0}%") : "") : loss is { } l ? L.T($"brak odpowiedzi ({l:0}% strat)") : "—";
+        var rows = new List<KeyValue>
+        {
+            new(w.Kind == "PPPoE" ? L.T("Sesja PPPoE") : L.T("WAN (DHCP)"), (w.Up ? L.T("połączona") : L.T("rozłączona")) + $" · {w.Interface}"),
+        };
+        if (w.SessionSeconds is { } ss) rows.Add(new(L.T("Czas sesji"), Rackline.Infrastructure.Format.Minutes(ss / 60.0)));
+        if (w.Reconnects is { } rc) rows.Add(new(L.T("Zerwania od startu routera"), rc.ToString()));
+        if (w.PublicIp is { } ip) rows.Add(new(L.T("Adres publiczny"), ip));
+        if (w.AcName is { } ac) rows.Add(new(L.T("Koncentrator (AC)"), ac));
+        if (w.Gateway is { } gw) rows.Add(new(L.T("Brama operatora"), $"{gw} · {Ms(w.GatewayMs, w.GatewayLoss)}"));
+        if (w.Port is { } port)
+            rows.Add(new(L.T($"Port {port}"), (w.PortUp == false ? L.T("brak linku") : w.PortSpeedMbps is { } sp ? $"{sp} Mb/s" : L.T("link"))
+                + (w.PortLinkDowns is > 0 ? L.T($" · zaniki {w.PortLinkDowns}") : "") + (w.PortErrorsDelta is > 0 ? L.T($" · błędy +{w.PortErrorsDelta}") : "")));
+        if (w.OntIp is { } ont) rows.Add(new(L.T("ONT"), $"{ont} · {Ms(w.OntMs, w.OntLoss)}"));
+        WanRows = rows;
+        WanNote = w.Kind != "PPPoE" || w.Port == null || w.OntIp != null ? ""
+            : L.T($"Sygnału światłowodu (dBm) router nie zna — jest tylko w ONT. Żeby Rackline sprawdzał, czy ONT Huawei żyje: /ip address add address=192.168.100.2/24 interface={w.Port}");
+    }
     public IReadOnlyList<DeviceEvent> Events { get; private set; } = Array.Empty<DeviceEvent>();
 
     public RelayCommand RefreshCommand { get; }
@@ -1638,9 +1674,16 @@ public sealed class DeviceDetailViewModel : PageViewModel
         }
         Info = info;
 
-        Events = Db.Alerts.Where(a => a.Host == d.Host)
-            .SelectMany(a => a.Timeline.Select(t => new DeviceEvent { Time = t.Time, Message = $"{a.Message} — {t.Message}" }))
-            .Take(12).ToList();
+        BuildWan(live);
+        // 3.23: the device's own logs (Syslog, traps, WAN link) from the timeline, with the alerts.
+        List<EventEntry> logs;
+        try { logs = Hub.History.Events(DateTime.Now.AddDays(-7), DateTime.Now.AddMinutes(1), d.Host, limit: 200).Where(e => e.Kind is "syslog" or "trap" or "wan").Take(40).ToList(); }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException or InvalidOperationException) { logs = new(); }
+        HasLogs = logs.Any(e => e.Kind == "syslog");
+        Events = logs.Select(e => (When: e.Time, Ev: new DeviceEvent { Time = e.Time.ToString("dd.MM HH:mm:ss"), Message = $"{EventKind(e.Kind)} · {e.Message}" }))
+            .Concat(Db.Alerts.Where(a => a.Host == d.Host).Take(12)
+                .SelectMany(a => a.Timeline.Select(t => (When: a.Raised ?? DateTime.MinValue, Ev: new DeviceEvent { Time = t.Time, Message = $"{a.Message} — {t.Message}" }))))
+            .OrderByDescending(x => x.When).Take(60).Select(x => x.Ev).ToList();
         if (Events.Count == 0) Events = new List<DeviceEvent> { new() { Time = "—", Message = L.T("Brak zdarzeń") } };
 
         Neighbors = (live?.Neighbors ?? new List<Neighbor>())

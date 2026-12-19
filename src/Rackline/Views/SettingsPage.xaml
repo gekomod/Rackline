@@ -143,12 +143,14 @@
                 <Border Style="{StaticResource Card}" Padding="20" Margin="0,18,0,0">
                     <StackPanel>
                         <Grid>
-                            <StackPanel Margin="0,0,330,0">
+                            <StackPanel Margin="0,0,350,0">
                                 <TextBlock Text="Syslog, trapy SNMP i przepływy" Style="{StaticResource CardTitle}"/>
                                 <TextBlock Text="Urządzenia same wysyłają zdarzenia do tego komputera — od razu, bez czekania na odczyt. Trafiają do Zdarzenia; ważne tworzą alerty. NetFlow / sFlow z routerów i zapór pokazuje najaktywniejsze hosty na karcie urządzenia (Przepływy)." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
-                                <Button Style="{StaticResource BtnBase}" Content="Włącz eksport na urządzeniach…" Command="{Binding FlowExportCommand}" Margin="0,0,8,0"
+                                <Button Style="{StaticResource BtnBase}" Content="Włącz logi…" Command="{Binding LogExportCommand}" Margin="0,0,8,0"
+                                        ToolTip="Ustawia przez SSH zdalny Syslog na MikroTikach (poziomy critical, error, warning, info)"/>
+                                <Button Style="{StaticResource BtnBase}" Content="Włącz NetFlow…" Command="{Binding FlowExportCommand}" Margin="0,0,8,0"
                                         ToolTip="Wysyła konfigurację NetFlow przez SSH do routerów i przełączników MikroTik, Cisco i FortiGate"/>
                                 <Button Style="{StaticResource BtnBase}" Content="Ustawienia" Command="{Binding ReceiverSettingsCommand}"/>
                             </StackPanel>
