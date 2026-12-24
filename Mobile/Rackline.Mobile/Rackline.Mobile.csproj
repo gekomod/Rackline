@@ -3,6 +3,8 @@
 	<PropertyGroup>
 		<!-- Android builds on Windows; iOS needs macOS (a Mac or the GitHub Actions workflow mobile-ios.yml). -->
 		<TargetFrameworks>net10.0-android;net10.0-ios</TargetFrameworks>
+		<!-- Linux (the APK workflow) has no iOS workload. -->
+		<TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('linux'))">net10.0-android</TargetFrameworks>
 		<OutputType>Exe</OutputType>
 		<RootNamespace>Rackline.Mobile</RootNamespace>
 		<UseMaui>true</UseMaui>
