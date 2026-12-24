@@ -41,6 +41,7 @@ public static class MauiProgram
 		s.AddTransient<LoginViewModel>().AddTransient<LoginPage>();
 		s.AddTransient<DashboardViewModel>().AddTransient<DashboardPage>();
 		s.AddTransient<DeviceViewModel>().AddTransient<DevicePage>();
+		s.AddTransient<EditDeviceViewModel>().AddTransient<EditDevicePage>();
 		s.AddTransient<AlertsViewModel>().AddTransient<AlertsPage>();
 
 		return builder.Build();

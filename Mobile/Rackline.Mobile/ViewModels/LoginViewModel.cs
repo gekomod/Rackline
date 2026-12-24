@@ -11,7 +11,12 @@ public sealed partial class LoginViewModel(Session session) : ObservableObject
     [ObservableProperty] private string _email = session.SavedEmail;
     [ObservableProperty] private string _password = "";
     [ObservableProperty] private string _error = "";
-    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(SignInCommand))] private bool _busy;
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(SignInCommand))] [NotifyPropertyChangedFor(nameof(Idle), nameof(ButtonText))] private bool _busy;
+    /// <summary>What is happening right now, shown next to the spinner.</summary>
+    [ObservableProperty] private string _progress = "";
+
+    public bool Idle => !Busy;
+    public string ButtonText => Strings.Get(Busy ? "SigningIn" : "SignIn");
 
     private bool _started;
 
@@ -21,6 +26,7 @@ public sealed partial class LoginViewModel(Session session) : ObservableObject
         if (session.Notice is { } notice) { Error = notice; session.Notice = null; }
         if (_started) return;
         _started = true;
+        Progress = Strings.Get("Restoring");
         Busy = true;
         try
         {
@@ -36,10 +42,11 @@ public sealed partial class LoginViewModel(Session session) : ObservableObject
     {
         Error = "";
         if (string.IsNullOrWhiteSpace(Email) || string.IsNullOrEmpty(Password)) { Error = Strings.Get("FillIn"); return; }
+        Progress = Strings.Get("Connecting");
         Busy = true;
         try
         {
-            await session.SignInAsync(Server, Email, Password);
+            await session.SignInAsync(Server, Email, Password, () => Progress = Strings.Get("LoadingDevices"));
             Password = "";
             Server = session.SavedServer;
             await Shell.Current.GoToAsync("//main/devices");

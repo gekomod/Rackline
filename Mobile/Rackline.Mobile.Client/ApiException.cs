@@ -11,6 +11,9 @@ public class ApiException(string message, int? status = null, string? reason = n
 
     private static readonly Dictionary<string, (string Pl, string En)> Texts = new()
     {
+        ["deviceAddress"] = ("Podaj adres IP lub nazwę DNS (bez spacji).", "Enter an IP address or DNS name (no spaces)."),
+        ["gone"] = ("Tego urządzenia nie ma już na serwerze.", "This device is no longer on the server."),
+        ["conflict"] = ("Ktoś zmienił to urządzenie w międzyczasie. Otwórz edycję ponownie.", "Someone changed this device in the meantime. Open the editor again."),
         ["connection"] = ("Nie można połączyć się z serwerem. Sprawdź adres i połączenie z siecią.", "Cannot reach the server. Check the address and your network connection."),
         ["timeout"] = ("Serwer nie odpowiedział na czas. Spróbuj ponownie.", "The server did not answer in time. Try again."),
         ["server"] = ("Serwer zwrócił błąd {0}. Spróbuj ponownie za chwilę.", "The server returned error {0}. Try again in a moment."),

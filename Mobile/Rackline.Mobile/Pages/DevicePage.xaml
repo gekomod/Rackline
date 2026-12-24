@@ -9,6 +9,9 @@
              x:Class="Rackline.Mobile.Pages.DevicePage"
              x:DataType="vm:DeviceViewModel"
              Title="{loc:Tr Devices}">
+    <ContentPage.ToolbarItems>
+        <ToolbarItem Text="{loc:Tr Edit}" Command="{Binding EditCommand}" />
+    </ContentPage.ToolbarItems>
     <ScrollView>
         <VerticalStackLayout Padding="20,4,20,28" Spacing="14">
 

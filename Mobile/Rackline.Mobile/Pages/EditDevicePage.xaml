@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Rackline.Mobile.ViewModels"
+             xmlns:loc="clr-namespace:Rackline.Mobile.Services"
+             x:Class="Rackline.Mobile.Pages.EditDevicePage"
+             x:DataType="vm:EditDeviceViewModel"
+             Title="{loc:Tr EditDevice}">
+    <ScrollView>
+        <VerticalStackLayout Padding="20,4,20,28" Spacing="14">
+            <Label Text="{Binding Host}" FontFamily="JakartaBold" FontSize="22" LineBreakMode="TailTruncation" />
+
+            <Border Style="{StaticResource Card}">
+                <VerticalStackLayout Spacing="14">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{loc:Tr Address}" Style="{StaticResource FieldLabel}" />
+                        <Border Style="{StaticResource Input}">
+                            <Entry Text="{Binding Ip}" IsEnabled="{Binding CanEditAddress}" Keyboard="Url" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" />
+                        </Border>
+                    </VerticalStackLayout>
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{loc:Tr Client}" Style="{StaticResource FieldLabel}" />
+                        <Border Style="{StaticResource Input}">
+                            <Picker ItemsSource="{Binding Clients}" SelectedIndex="{Binding ClientIndex}" IsEnabled="{Binding CanEdit}" />
+                        </Border>
+                    </VerticalStackLayout>
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{loc:Tr Type}" Style="{StaticResource FieldLabel}" />
+                        <Border Style="{StaticResource Input}">
+                            <Picker ItemsSource="{Binding Types}" SelectedIndex="{Binding TypeIndex}" IsEnabled="{Binding CanEditAddress}" />
+                        </Border>
+                    </VerticalStackLayout>
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{loc:Tr Model}" Style="{StaticResource FieldLabel}" />
+                        <Border Style="{StaticResource Input}">
+                            <Entry Text="{Binding Model}" IsEnabled="{Binding CanEdit}" />
+                        </Border>
+                    </VerticalStackLayout>
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{loc:Tr Location}" Style="{StaticResource FieldLabel}" />
+                        <Border Style="{StaticResource Input}">
+                            <Entry Text="{Binding Location}" IsEnabled="{Binding CanEdit}" />
+                        </Border>
+                    </VerticalStackLayout>
+                    <Label Text="{loc:Tr CheckNote}" Style="{StaticResource Caption}" IsVisible="{Binding ServiceCheck}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Label Text="{Binding Error}" TextColor="{StaticResource Red}" IsVisible="{Binding Error, Converter={StaticResource HasText}}" />
+            <HorizontalStackLayout Spacing="10" HorizontalOptions="Center" IsVisible="{Binding Busy}">
+                <ActivityIndicator IsRunning="{Binding Busy}" WidthRequest="22" HeightRequest="22" VerticalOptions="Center" />
+                <Label Text="{Binding Progress}" Style="{StaticResource Caption}" FontSize="14" VerticalOptions="Center" />
+            </HorizontalStackLayout>
+            <Button Text="{loc:Tr Save}" Command="{Binding SaveCommand}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

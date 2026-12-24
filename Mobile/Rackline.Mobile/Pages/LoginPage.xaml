@@ -30,19 +30,19 @@
                     <VerticalStackLayout Spacing="6">
                         <Label Text="{loc:Tr Server}" Style="{StaticResource FieldLabel}" />
                         <Border Style="{StaticResource Input}">
-                            <Entry Text="{Binding Server}" Keyboard="Url" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" ReturnType="Next" />
+                            <Entry x:Name="ServerEntry" IsEnabled="{Binding Idle}" Text="{Binding Server}" Keyboard="Url" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" ReturnType="Next" />
                         </Border>
                     </VerticalStackLayout>
                     <VerticalStackLayout Spacing="6">
                         <Label Text="{loc:Tr Email}" Style="{StaticResource FieldLabel}" />
                         <Border Style="{StaticResource Input}">
-                            <Entry Text="{Binding Email}" Keyboard="Email" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" ReturnType="Next" />
+                            <Entry x:Name="EmailEntry" IsEnabled="{Binding Idle}" Text="{Binding Email}" Keyboard="Email" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" ReturnType="Next" />
                         </Border>
                     </VerticalStackLayout>
                     <VerticalStackLayout Spacing="6">
                         <Label Text="{loc:Tr Password}" Style="{StaticResource FieldLabel}" />
                         <Border Style="{StaticResource Input}">
-                            <Entry Text="{Binding Password}" IsPassword="True" ReturnType="Go" ReturnCommand="{Binding SignInCommand}" />
+                            <Entry x:Name="PasswordEntry" IsEnabled="{Binding Idle}" Text="{Binding Password}" IsPassword="True" ReturnType="Go" ReturnCommand="{Binding SignInCommand}" />
                         </Border>
                     </VerticalStackLayout>
 
@@ -51,8 +51,13 @@
                         <Label Text="{Binding Error}" FontSize="13" TextColor="{AppThemeBinding Light=#B42318, Dark=#FDA29B}" />
                     </Border>
 
-                    <Button Text="{loc:Tr SignIn}" Command="{Binding SignInCommand}" Margin="0,4,0,0" />
-                    <ActivityIndicator IsRunning="{Binding Busy}" IsVisible="{Binding Busy}" />
+                    <!-- Progress sits above the button, so the keyboard does not cover it. -->
+                    <HorizontalStackLayout Spacing="10" HorizontalOptions="Center" IsVisible="{Binding Busy}">
+                        <ActivityIndicator IsRunning="{Binding Busy}" WidthRequest="22" HeightRequest="22" VerticalOptions="Center" />
+                        <Label Text="{Binding Progress}" Style="{StaticResource Caption}" FontSize="14" VerticalOptions="Center" />
+                    </HorizontalStackLayout>
+
+                    <Button Text="{Binding ButtonText}" Command="{Binding SignInCommand}" Margin="0,4,0,0" />
                 </VerticalStackLayout>
             </Border>
         </VerticalStackLayout>

@@ -27,8 +27,8 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      - name: Install the MAUI iOS workload
-        run: dotnet workload install maui-ios
+      - name: Install the MAUI workloads
+        run: dotnet workload install maui-ios maui-android   # restore covers both targets of the app project
 
       - name: Client tests
         run: dotnet test Mobile/Rackline.Mobile.Tests

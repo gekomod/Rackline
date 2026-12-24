@@ -42,7 +42,15 @@ public sealed partial class DeviceViewModel : ObservableObject, IQueryAttributab
         Pick();
     }
 
-    public async Task AppearAsync() => await LoadHistoryAsync();
+    [RelayCommand]
+    private Task EditAsync() =>
+        Device == null ? Task.CompletedTask : Shell.Current.GoToAsync("edit", new Dictionary<string, object> { ["host"] = Host });
+
+    public async Task AppearAsync()
+    {
+        Pick();   // back from the editor: show what was saved
+        await LoadHistoryAsync();
+    }
 
     public async Task RefreshAsync()
     {

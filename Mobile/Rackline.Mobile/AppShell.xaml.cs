@@ -8,5 +8,6 @@ public partial class AppShell : Shell
 	{
 		InitializeComponent();
 		Routing.RegisterRoute("device", typeof(DevicePage));
+		Routing.RegisterRoute("edit", typeof(EditDevicePage));
 	}
 }

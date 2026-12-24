@@ -40,6 +40,33 @@ public sealed class RacklineApi(HttpClient http)
     public Task PollAsync(CancellationToken ct = default) =>
         SendAsync<object>(HttpMethod.Post, "/api/poll", null, ct);
 
+    /// <summary>Who is signed in, with the role and the client scope.</summary>
+    public Task<UserInfo> MeAsync(CancellationToken ct = default) =>
+        SendAsync<UserInfo>(HttpMethod.Get, "/api/me", null, ct);
+
+    /// <summary>One device row and the client names, from the same snapshot the desktop app syncs.</summary>
+    public async Task<DeviceRecord> DeviceAsync(string host, CancellationToken ct = default)
+    {
+        var db = await SendAsync<JsonElement>(HttpMethod.Get, "/api/db", null, ct);
+        if (db.ValueKind != JsonValueKind.Object || !db.TryGetProperty("tables", out var tables)
+            || !tables.TryGetProperty("devices", out var devices)) throw new ApiException(ApiException.Text("format"));
+        var clients = !tables.TryGetProperty("clients", out var c) ? []
+            : c.EnumerateArray().Select(r => r.GetProperty("key").GetString() ?? "").Where(n => n.Length > 0).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+        foreach (var row in devices.EnumerateArray())
+            if (row.GetProperty("key").GetString() == host)
+                return new DeviceRecord(host, row.GetProperty("v").GetInt64(), row.GetProperty("data").GetRawText(), clients);
+        throw new ApiException(ApiException.Text("gone"), 404);
+    }
+
+    /// <summary>Writes the edited fields; needs the permission to edit devices.</summary>
+    public async Task SaveDeviceAsync(DeviceRecord device, DeviceFields fields, CancellationToken ct = default)
+    {
+        var body = new { changes = new[] { new { table = "devices", key = device.Host, json = device.Changed(fields), baseVersion = device.Version } } };
+        var r = await SendAsync<JsonElement>(HttpMethod.Put, "/api/records", body, ct);
+        if (r.ValueKind == JsonValueKind.Object && r.TryGetProperty("conflicts", out var conflicts) && conflicts.GetArrayLength() > 0)
+            throw new ApiException(ApiException.Text("conflict"), 409);
+    }
+
     // "O" carries the offset (or Z), so a server in another time zone (the cloud in UTC) reads the same instant.
     private static string Stamp(DateTime t) => Uri.EscapeDataString(t.ToString("O", CultureInfo.InvariantCulture));
 

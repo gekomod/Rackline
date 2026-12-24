@@ -5,6 +5,7 @@ Aplikacja na Androida i iPhone'a do podglądu urządzeń i alertów z **Rackline
 - logowanie kontem Rackline (adres serwera, e-mail, hasło; w telefonie zostaje tylko token sesji, nigdy hasło),
 - liczniki OK / Ostrzeżenie / Awaria, lista urządzeń (awarie na górze), filtr po kliencie, wyszukiwarka,
 - szczegóły urządzenia: stan, CPU, pamięć, temperatura, łącze WAN, najaktywniejsi klienci, wykres 1 h / 24 h, „Odpytaj teraz”,
+- edycja urządzenia („Edytuj” w szczegółach): adres IP, klient, typ, model, lokalizacja — wymaga uprawnienia do edycji urządzeń; przy teście usługi adres i typ zmienia się tylko w aplikacji na komputerze,
 - otwarte alerty i zdarzenia z ostatnich 24 h,
 - odświeżanie pociągnięciem w dół i co 60 s, gdy ekran jest widoczny; język polski / angielski wg telefonu; jasny i ciemny motyw.
 

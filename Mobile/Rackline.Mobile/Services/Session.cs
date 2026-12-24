@@ -72,7 +72,8 @@ public sealed class Session(RacklineApi api)
         catch (ApiException) { return true; }
     }
 
-    public async Task SignInAsync(string server, string email, string password)
+    /// <param name="signedIn">Called once the server has accepted the password, before the devices are loaded.</param>
+    public async Task SignInAsync(string server, string email, string password, Action? signedIn = null)
     {
         var address = ServerAddress.Normalize(server);   // ArgumentException with a message for the user
         Api.BaseAddress = new Uri(address);
@@ -81,7 +82,10 @@ public sealed class Session(RacklineApi api)
         Preferences.Set(EmailKey, email.Trim());
         await SecureStorage.SetAsync(TokenKey, r.Token);
         Last = null;
-        await RefreshAsync();
+        signedIn?.Invoke();
+        // Signed in already: a failed first load is the dashboard's to report and retry, not a failed sign-in.
+        try { await RefreshAsync(); }
+        catch (ApiException ex) when (ex is not SessionExpiredException) { }
     }
 
     public async Task RefreshAsync()
